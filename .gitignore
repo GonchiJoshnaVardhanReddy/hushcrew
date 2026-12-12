@@ -1,0 +1,39 @@
+# Personal workspaces and credentials
+.hushcrew/
+.wardline/
+.env
+.env.*
+!.env.example
+*.sqlite
+*.sqlite-*
+*.sqlite3
+*.sqlite3-*
+*.db
+*.db-*
+*.pem
+*.key
+*.p12
+*.pfx
+*.log
+
+# Local runtimes, caches and development output
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+node_modules/
+build/
+dist/
+out/
+*.egg-info/
+
+# Editor and desktop files
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
