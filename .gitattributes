@@ -1,0 +1,10 @@
+* text=auto eol=lf
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.png binary
+*.ttf binary
+*.icns binary
+*.ico binary
+*.zip binary
+*.gz binary
+*.deb binary

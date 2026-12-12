@@ -1,0 +1,26 @@
+{
+  "uv-0.13.13-py3-none-win_arm64.whl": {
+    "sha": "126fb0b32079248bd3973834a04600d1c36e9c4dc7b8f8234922f604bb602caa",
+    "url": "https://files.pythonhosted.org/packages/d1/c1/6c34f305d24ad902bf4307b00d1002205dbd08f59fc04dbe82ddd705b229/uv-0.13.13-py3-none-win_arm64.whl"
+  },
+  "uv-0.13.13-py3-none-win_amd64.whl": {
+    "sha": "1ea07f3b99c765389a9373b132d221da89fe592571a10c561a7f0571c5a2292f",
+    "url": "https://files.pythonhosted.org/packages/59/e9/646732e4df8bf1bae092fc6ec6ba7342e761765e21be7abc9407d55d7212/uv-0.13.13-py3-none-win_amd64.whl"
+  },
+  "uv-0.13.13-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl": {
+    "sha": "282acd989aab172885143c209d8ecf3b5cce1d38a8756f243567853039f26dde",
+    "url": "https://files.pythonhosted.org/packages/98/42/8826fee580a06e9f8dff54ea832cd742f802f1d0e8e8472b3326b2b487ef/uv-0.13.13-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl"
+  },
+  "uv-0.13.13-py3-none-manylinux2014_aarch64.manylinux_2_17_aarch64.musllinux_1_1_aarch64.whl": {
+    "sha": "7b692e532e5246ff64ebe32dbe02fa5e06f80ef4a24dae7a96b8da6abecf837d",
+    "url": "https://files.pythonhosted.org/packages/17/0a/db9a78edac5ae72c12efb58c087d11897cbd18c36d1bf06093b92019cbf4/uv-0.13.13-py3-none-manylinux2014_aarch64.manylinux_2_17_aarch64.musllinux_1_1_aarch64.whl"
+  },
+  "uv-0.13.13-py3-none-macosx_11_0_arm64.whl": {
+    "sha": "c2fb77e3002ee32e993f964a0f5edb2df289bf4e20ca0cc4f0b82e0668910c02",
+    "url": "https://files.pythonhosted.org/packages/03/31/eaf2a50ef5d8a1f82ba4f3563735f38f080ff3fdf34760e27a1df5d8a409/uv-0.13.13-py3-none-macosx_11_0_arm64.whl"
+  },
+  "uv-0.13.13-py3-none-macosx_10_12_x86_64.whl": {
+    "sha": "ee224b944845c4ce7cb87e89e46fd6df93f18535809166150ebf605a03ed1a1c",
+    "url": "https://files.pythonhosted.org/packages/78/83/c6b88cc34991debf977ef01787a00545eb7c3fc0cdbc173488e544aef401/uv-0.13.13-py3-none-macosx_10_12_x86_64.whl"
+  }
+}

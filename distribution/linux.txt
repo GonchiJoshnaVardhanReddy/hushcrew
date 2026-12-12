@@ -1,0 +1,11 @@
+LINUX  •  x86-64 (glibc 2.34+) or ARM64 (glibc 2.39+)
+
+1. Extract the archive and open a terminal in hushcrew-Linux.
+2. Run sh install.sh as your regular user. You need curl, unzip, find,
+   cmp, sha256sum, certificates and Qt platform libraries.
+3. Choose hushcrew in the application menu. If needed, run
+   "$HOME/.local/share/hushcrew-desktop/hushcrew" in a terminal.
+
+To uninstall, select Uninstall hushcrew in your application menu, or
+run sh uninstall.sh in the extracted folder. Type y and press Return.
+Do not use sudo. Install either this edition or the Debian package.

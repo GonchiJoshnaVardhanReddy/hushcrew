@@ -1,0 +1,642 @@
+"""Run with python -m unittest discover -s tests. No external services are used."""
+import os
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from fastapi.testclient import TestClient
+import httpx
+
+import app
+import domain
+import providers
+
+
+class Workspace(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.folder = Path(directory.name)
+        self.enterContext(patch.dict(os.environ, HUSHCREW_DIR=directory.name))
+        app.session.clear()
+        app.attempts.clear()
+        self.client=self.enterContext(TestClient(app.app,base_url=app.BASE,
+            headers={"Origin":app.BASE, "X-Hushcrew":"1"}))
+        self.state={}
+        self.post("unlock",password="test passphrase",create=True)
+        self.post("provider",provider="guided")
+        self.profile=dict(name="Sam",job="Founder",company="Example",business="Payroll",focus="Review access")
+        self.post("question",**self.profile)
+        self.finish_profile()
+
+    def finish_profile(self):
+        data=self.state["onboarding"].copy()
+        data["detail"]="Owner decides."
+        self.post("profile",**data)
+
+    def post(self,action,expect=200,**payload):
+        response=self.client.post("/api/"+action,json={"rev":self.state.get("rev"),**payload})
+        self.assertEqual(response.status_code,expect,response.text[:250])
+        result=response.json()
+        self.state=result.get("state") or self.client.get("/api/state").json()
+        return result
+
+    def create(self,**params):
+        return self.post("create",group="Access review",title="Review access",priority="Normal",
+                         owner="Sam",notes="Missing owner reply",source="Record 2026",**params)["case"]
+
+    def test_unlock_restore_and_origin(self):
+        case=self.create()
+        self.post("lock")
+        self.post("draft",id=case,expect=401)
+        self.post("unlock",password="different passphrase",create=False,expect=400)
+        self.post("unlock",password="test passphrase",create=False)
+        self.assertEqual(self.state["cases"][0]["id"],case)
+        self.assertNotIn(b"Missing owner reply",(self.folder/"workspace.sqlite").read_bytes())
+        response=self.client.post("/api/lock",headers={"Origin":"https://example.org"},json={})
+        self.assertEqual(response.status_code,403)
+
+    def test_case_review_and_decision(self):
+        case=self.create()
+        self.post("draft",id=case)
+        item=self.state["cases"][0]["work"][0]
+        self.assertIn("Missing owner reply",item["text"])
+        self.post("draft",id=case,expect=400)
+        self.post("resolve",id=case,outcome="Verified",expect=400)
+        self.post("review",id=case,kind="work",item=item["id"],verdict="correct",reason="Matches record")
+        self.post("resolve",id=case,outcome="Verified",detail="Q4 review",signer="Owner",expect=400)
+        self.post("resolve",id=case,outcome="Verified",detail="Q4 review",signer="Owner",evidence="Dated receipt")
+        self.assertEqual(self.state["cases"][0]["state"],"Verified")
+        self.post("reopen",id=case)
+        self.assertEqual(len(self.state["cases"][0]["signoffs"]),1)
+
+    def test_third_error_budget_and_replay(self):
+        case=self.create()
+        original=self.state["cases"][0]["agent"]
+        for verdict in ("error","blocked","correct","error","error"):
+            self.post("draft",id=case)
+            item=self.state["cases"][0]["work"][-1]
+            review=dict(kind="work",id=case,item=item["id"],verdict=verdict,reason="Checked against record")
+            old=self.state["rev"]
+            self.post("review",**review)
+            self.post("review",**review,rev=old,expect=400)
+            self.post("review",**review,expect=400)
+        self.assertNotEqual(original,self.state["cases"][0]["agent"])
+        self.assertEqual(len(self.state["agents"]),3)
+        self.assertEqual(self.state["agents"][1]["score"],-4)
+        self.assertEqual(self.state["agents"][1]["strikes"],3)
+        self.assertEqual(self.state["usage"]["runs"],0)
+
+    def test_chief_replaced_across_cases(self):
+        for _ in range(3):
+            case=self.create()
+            entry=self.state["cases"][0]["decisions"][0]
+            self.post("review",kind="decisions",id=case,item=entry["id"],verdict="error",reason="Wrong role")
+        self.assertEqual(domain.active(self.state,"chief")["generation"],2)
+
+    def test_model_reservations_and_failure(self):
+        with patch("providers.models",return_value=[{"id":"demo"}]):
+            self.post("provider",provider="api",apiKey="example-value",model="demo")
+        self.assertNotIn("example-value",str(self.state))
+        with patch("providers.complete",return_value=("policy",12)):
+            case=self.create(smart=True)
+        self.assertEqual(self.state["agents"][-1]["role"],"policy")
+        with patch("providers.complete",side_effect=httpx.ConnectError("offline")):
+            self.post("draft",id=case,expect=400)
+        caps=self.state["caps"].copy()
+        caps["policy"]=1
+        self.post("limits",limit=12,caps=caps)
+        self.post("replace",id=self.state["agents"][-1]["id"],reason="Testing role budget")
+        self.post("draft",id=case,expect=400)
+        self.assertEqual(self.state["usage"]["runs"],2)
+        self.assertEqual(self.state["usage"]["tokens"],12)
+        self.assertEqual(self.state["cases"][0]["work"],[])
+        self.assertFalse(any(a["strikes"] for a in self.state["agents"]))
+
+    def test_dismiss_and_reopen(self):
+        case=self.create()
+        prior=self.state["cases"][0]["agent"]
+        self.post("dismiss",id=prior,expect=400)
+        self.post("resolve",id=case,outcome="Verified",detail="Record v1",signer="Owner",evidence="Approved")
+        self.post("dismiss",id=prior)
+        self.post("reopen",id=case)
+        self.assertNotEqual(prior,self.state["cases"][0]["agent"])
+        self.assertTrue(self.state["agents"][-1]["active"])
+
+    def test_handbook(self):
+        catalog=self.post("browse",id="builtin")["catalog"]
+        self.assertEqual(len(catalog["resources"]),3)
+        doc=self.post("browse",id="builtin",uri=catalog["resources"][0]["uri"])
+        self.assertIn("System and business owner",doc["catalog"]["text"])
+
+
+
+    def connect_model(self):
+        with patch("providers.models",return_value=[{"id":"default-test"}]):
+            self.post("provider",provider="api",apiKey="temporary-example",model="default-test")
+
+    def test_working_memory_and_approved_recall(self):
+        self.connect_model()
+        case=self.create()
+        original=self.state["cases"][0]["agent"]
+        self.post("remember",id=original,text="Check sign-off dates",scope="Access review")
+        with patch("providers.complete",return_value=("Test reply",11)) as call:
+            for i in range(6):
+                self.post("ask",id=case,to="agent",question="Question "+str(i))
+            ctx=call.call_args.args[2]
+            self.assertEqual(len(ctx["recent"]),8)
+            self.assertEqual(ctx["recent"][0]["text"],"Question 1")
+            self.assertEqual(ctx["approvedNotes"],["Check sign-off dates"])
+            self.post("lock")
+            self.post("unlock",password="test passphrase",create=False)
+            self.assertEqual(len(self.state["agents"][1]["working"][case]),8)
+            other=self.create()
+            self.post("ask",id=other,to="agent",question="Another question")
+            ctx=call.call_args.args[2]
+            self.assertNotIn("Question 5",str(ctx))
+            self.assertEqual(ctx["approvedNotes"],["Check sign-off dates"])
+            self.post("ask",id=case,to="chief",question="What did we decide?")
+            self.assertFalse(call.call_args.args[2]["approvedNotes"])
+            self.post("replace",id=original,reason="New assignment")
+            self.post("draft",id=case)
+            ctx=call.call_args.args[2]
+            self.assertFalse(ctx["recent"])
+            self.assertFalse(ctx["approvedNotes"])
+            self.assertIn("successor",call.call_args.args[1])
+            self.assertEqual(ctx["case"]["notes"],"Missing owner reply")
+
+    def test_configured_tools_and_model(self):
+        self.connect_model()
+        case=self.create()
+        agent=self.state["cases"][0]["agent"]
+        self.post("configure",id=agent,tools=["capacity"],format="Evidence",expect=400)
+        self.post("configure",id=agent,tools=["record","history"],format="Evidence")
+        with patch("providers.models",return_value=[{"id":"role-model"}]):
+            self.post("modelOverride",id=agent,model="role-model")
+        with patch("providers.complete",side_effect=[('["history"]',4),("Draft",9)]) as call:
+            self.post("ask",id=case,question="What is the latest decision?",plan=True)
+        run=self.state["runs"][0]
+        self.assertEqual(run["calls"],2)
+        self.assertEqual(run["tokens"],13)
+        self.assertEqual(call.call_args.args[0]["model"],"role-model")
+        self.assertEqual(self.state["model"],"default-test")
+        self.assertEqual(run["instructions"],domain.RULES+"\n"+call.call_args.args[1])
+        self.assertEqual([r["name"] for r in run["tools"]],["history"])
+        self.assertEqual(call.call_args.args[2]["toolResults"]["history"],"No human decision recorded.")
+        with patch("providers.complete",return_value=('["capacity"]',7)):
+            self.post("ask",id=case,question="Another question",plan=True,expect=400)
+        self.assertEqual(self.state["runs"][0]["status"],"Failed")
+        self.assertEqual(self.state["runs"][0]["tools"],[])
+        self.assertEqual(self.state["usage"]["runs"],3)
+
+    def test_builtin_mcp_executes(self):
+        case=self.create()
+        agent=self.state["cases"][0]["agent"]
+        self.post("configure",id=agent,tools=["checklist"],format="Brief")
+        self.post("draft",id=case)
+        step=self.state["runs"][0]["tools"][0]
+        self.assertEqual(step["name"],"checklist")
+        self.assertIn("Dated approval",step["result"])
+        self.assertIn("Dated approval",self.state["cases"][0]["work"][0]["text"])
+
+    def test_second_opinion_and_followups(self):
+        case=self.create()
+        self.post("task",id=case,title="Check dated approval",owner="Kim",due="2026-12-01")
+        self.post("draft",id=case)
+        self.post("peer",id=case)
+        self.post("peer",id=case,expect=400)
+        c=self.state["cases"][0]
+        self.assertNotEqual(c["agent"],c["opinions"][0]["author"])
+        self.assertIn("Kim",c["work"][0]["text"])
+        decision=dict(id=case,outcome="Verified",signer="Owner",evidence="Signed",detail="Q4")
+        self.post("review",id=case,item=c["work"][0]["id"],kind="work",verdict="correct",reason="Confirmed")
+        self.post("resolve",expect=400,**decision)
+        self.post("toggleTask",id=case,task=c["followups"][0]["id"])
+        self.post("resolve",expect=400,**decision)
+        self.post("review",id=case,item=c["opinions"][0]["id"],kind="opinions",verdict="correct",reason="Confirmed")
+        self.post("resolve",**decision)
+        self.assertEqual(self.state["cases"][0]["state"],"Verified")
+
+    def test_scoped_notes_and_clear(self):
+        case=self.create()
+        self.post("assign",id=case,role="policy")
+        author=self.state["cases"][0]["agent"]
+        self.post("draft",id=case)
+        item=self.state["cases"][0]["work"][0]
+        self.post("review",id=case,kind="work",item=item["id"],verdict="correct",reason="Looks right",
+                  saveLesson=True,lesson="Require approval dates.")
+        note=self.state["agents"][-1]["lessons"][0]
+        self.assertEqual(note["scope"],"Access review")
+        self.post("clearContext",id=author,case=case)
+        self.assertFalse(self.state["agents"][-1]["working"])
+        self.connect_model()
+        other=self.post("create",group="AI security",title="Governance",priority="Normal",
+                        owner="Sam",source="Q4",notes="AI policy")["case"]
+        self.post("assign",id=other,role="policy")
+        with patch("providers.complete",return_value=("Draft",4)) as call:
+            self.post("draft",id=other)
+            self.assertEqual(call.call_args.args[2]["approvedNotes"],[])
+        self.post("forget",id=author,lesson=note["id"])
+        self.assertFalse(domain.active(self.state,"policy")["lessons"])
+
+    def test_migration_first_release(self):
+        import vault
+        case=self.create()
+        st=vault.load(app.session["key"])
+        for k in ("policies","runs"):
+            del st[k]
+        for k in ("followups","messages","opinions"):
+            del st["cases"][0][k]
+        for agent in st["agents"]:
+            for k in ("working","lessons","models"):
+                del agent[k]
+            agent["memory"]=["Older comment"]
+        vault.save(st,app.session["key"])
+        self.state=self.client.get("/api/state").json()
+        self.assertEqual(self.state["agents"][0]["memory"],["Older comment"])
+        self.post("draft",id=case)
+        self.assertEqual(self.state["cases"][0]["state"],"Review")
+
+
+
+
+    def test_team_review_retry_and_no_duplicate_handoff(self):
+        self.connect_model()
+        case=self.create()
+        steps=[("First review",5),("Other view",4),httpx.ConnectError("unavailable")]
+        with patch("providers.complete",side_effect=steps):
+            self.post("teamReview",id=case,expect=400)
+        c=self.state["cases"][0]
+        self.assertEqual((len(c["work"]),len(c["opinions"]),len(c["messages"])),(1,1,0))
+        self.post("lock")
+        self.post("unlock",password="test passphrase",create=False)
+        with patch("providers.complete",return_value=("Chief summary",6)) as call:
+            self.post("teamReview",id=case)
+            self.assertEqual(call.call_count,1)
+            context=call.call_args.args[2]
+            self.assertEqual(context["specialistBrief"],"First review")
+            self.assertEqual(context["secondOpinion"],"Other view")
+            self.post("teamReview",id=case,expect=400)
+            self.assertEqual(call.call_count,1)
+        case_data=self.state["cases"][0]
+        self.assertEqual(case_data["state"],"Review")
+        self.assertEqual(case_data["messages"][0]["text"],"Chief summary")
+        self.assertEqual(self.state["usage"]["runs"],4)
+        self.assertEqual(self.state["usage"]["tokens"],15)
+        self.assertEqual(len({case_data[k][0]["author"] for k in ("work","opinions","messages")}),3)
+
+    def test_owner_assignment_cannot_strike_chief(self):
+        case=self.create()
+        self.post("assign",id=case,role="policy")
+        item=self.state["cases"][0]["decisions"][-1]
+        self.post("review",id=case,kind="decisions",item=item["id"],verdict="error",
+                  reason="I chose this role.",expect=400)
+        self.assertEqual(self.state["agents"][0]["strikes"],0)
+
+
+
+
+    def grade_latest(self,cid,verdict="correct"):
+        row=self.state["cases"][0]["work"][-1]
+        self.post("review",id=cid,kind="work",item=row["id"],verdict=verdict,reason="Check date in source")
+
+    def teach(self):
+        cid=self.create()
+        self.post("draft",id=cid)
+        self.grade_latest(cid)
+        return cid,self.state["rules"][0]["id"]
+
+    def test_review_learning_scope_and_approval(self):
+        cid,rid=self.teach()
+        row=self.state["rules"][0]
+        self.assertEqual(row["sources"][0]["case"],cid)
+        self.assertEqual(row["state"],"Pending")
+        self.assertNotIn("Missing owner reply",row["proposal"])
+        self.post("draft",id=cid)
+        self.assertFalse(self.state["runs"][0]["procedures"])
+        self.grade_latest(cid)
+        self.assertEqual(len(self.state["rules"]),1)
+        self.assertEqual(len(self.state["rules"][0]["sources"]),2)
+        self.post("approveRule",id=rid,text="Use dated receipts")
+        self.post("approveRule",id=rid,text="duplicate",expect=400)
+        self.post("ask",id=cid,to="agent",question="What is missing?")
+        self.assertFalse(self.state["runs"][0]["procedures"])
+        self.post("draft",id=cid)
+        self.assertIn("Use dated receipts",self.state["cases"][0]["work"][-1]["text"])
+        self.assertEqual(self.state["runs"][0]["procedures"],[rid])
+        self.grade_latest(cid)
+        self.assertEqual(self.state["rules"][0]["outcomes"]["correct"],1)
+
+    def test_review_error_pause_rollback_and_retirement(self):
+        cid,rid=self.teach()
+        self.post("approveRule",id=rid,text="Review date")
+        self.post("draft",id=cid)
+        self.grade_latest(cid,"error")
+        r1,r2=self.state["rules"]
+        self.assertEqual(r1["state"],"Paused")
+        self.assertEqual(r2["version"],2)
+        self.post("approveRule",id=r2["id"],text="Review expiry date")
+        self.post("restoreRule",id=rid)
+        self.assertEqual([r["state"] for r in self.state["rules"]],["Active","Archived"])
+        self.post("curation",enabled=False)
+        self.post("replace",id=r1["agent"],reason="Rotation")
+        self.post("restoreRule",id=rid,expect=400)
+        self.post("draft",id=cid)
+        self.assertFalse(self.state["runs"][0]["procedures"])
+        self.grade_latest(cid)
+        self.assertEqual(len(self.state["rules"]),2)
+        self.assertTrue(all(r["state"]=="Archived" for r in self.state["rules"]))
+
+    def test_review_reject_and_blocker(self):
+        cid,rid=self.teach()
+        self.post("rejectRule",id=rid)
+        self.post("restoreRule",id=rid,expect=400)
+        self.post("draft",id=cid)
+        self.grade_latest(cid,"blocked")
+        self.assertEqual(len(self.state["rules"]),1)
+        self.assertEqual(self.state["rules"][0]["state"],"Rejected")
+
+    def test_curator_pins_and_age(self):
+        cid,rid=self.teach()
+        self.post("approveRule",id=rid,text="Review date")
+        self.post("pinRule",id=rid)
+        row=self.state["rules"][0]
+        row["activated"]="2001-02-02T00:00:00+00:00"
+        app.academy.curate(self.state)
+        self.assertEqual(row["state"],"Active")
+        row["pinned"]=False
+        app.academy.curate(self.state)
+        self.assertEqual(row["state"],"Archived")
+
+    def test_review_reflection_requires_owner_and_uses_budget(self):
+        cid,rid=self.teach()
+        self.post("reflectRule",id=rid,expect=400)
+        self.connect_model()
+        with patch("providers.complete",return_value=("Cite decision date.",12)) as call:
+            self.post("reflectRule",id=rid)
+            self.assertEqual(set(call.call_args.args[2]),{"review","draft","workflow","task"})
+            self.assertNotIn("Missing owner reply",str(call.call_args.args[2]))
+            self.assertEqual(self.state["usage"]["runs"],1)
+            self.assertEqual(self.state["rules"][0]["state"],"Pending")
+            self.assertEqual(self.state["rules"][0]["proposal"],"Cite decision date.")
+            self.post("approveRule",id=rid,text="Cite date.")
+            self.post("draft",id=cid)
+            self.assertEqual(call.call_args.args[2]["reviewGuidance"],["Cite date."])
+
+    def test_handbook_revoked_and_explicit_grant(self):
+        self.create()
+        aid=self.state["cases"][0]["agent"]
+        grant=dict(id=aid,tools=["checklist"],format="Brief")
+        self.post("configure",**grant)
+        self.post("uninstall",id="handbook")
+        self.post("browse",id="builtin",expect=400)
+        self.post("configure",**grant,expect=400)
+        self.post("install",id="handbook")
+        self.assertEqual(self.state["policies"]["access"]["tools"],[])
+        self.post("configure",**grant)
+
+    def test_local_skill_limit_and_removal(self):
+        for name in ("access-card","checkpoints","ai-card","workload"):
+            self.post("install",id=name)
+        self.post("addSkill",group="Access review",name="Local",text="Request dated record")
+        sid=self.state["customSkills"][0]["id"]
+        self.post("install",id=sid)
+        self.post("removeSkill",id=sid,expect=400)
+        self.post("addSkill",group="Access review",name="Extra",text="Document owner")
+        self.post("install",id=self.state["customSkills"][1]["id"],expect=400)
+        cid=self.create()
+        self.assertFalse(self.state["runs"][0]["skillPacks"])
+        self.post("draft",id=cid)
+        self.assertEqual(len(self.state["runs"][0]["skillPacks"]),3)
+        self.assertIn("Request dated record",self.state["cases"][0]["work"][0]["text"])
+        self.post("uninstall",id=sid)
+        self.post("removeSkill",id=sid)
+        self.post("ask",id=cid,question="Summarize",to="agent")
+        self.assertEqual(len(self.state["runs"][0]["skillPacks"]),2)
+
+    def test_expiry_and_global_abstention(self):
+        cid=self.create()
+        a=self.state["cases"][0]["agent"]
+        self.post("remember",id=a,text="Oranges",scope="All workflows",expires="2020-01-01",expect=400)
+        self.post("remember",id=a,text="Oranges",scope="All workflows")
+        self.post("remember",id=a,text="Access",scope="All workflows",expires="2099-08-12",pinned=True)
+        user=self.state["agents"][1]
+        case=self.state["cases"][0]
+        self.assertEqual(len(app.memory.recall(user,case)),1)
+        user["lessons"][1]["expires"]="2002-09-02"
+        self.assertFalse(app.memory.recall(user,case))
+
+    def test_stage_visibility_and_invalid_json(self):
+        self.assertEqual(self.client.get("/api/live").json(),{"stage":{}})
+        cid=self.create()
+        self.connect_model()
+        seen=[]
+        async def simulated(*args):
+            seen.append(dict(app.runtime.live))
+            return "Synthetic answer",7
+        with patch("providers.complete",side_effect=simulated):
+            self.post("draft",id=cid)
+        self.assertEqual(set(seen[0]),{"agent","role","phase","number"})
+        self.assertEqual(seen[0]["role"],"access")
+        self.assertEqual(self.client.get("/api/live").json(),{"stage":{}})
+        bad=self.client.post("/api/ask",content="{",headers={"content-type":"application/json"})
+        self.assertEqual(bad.status_code,400)
+        self.post("lock")
+        self.assertEqual(self.client.get("/api/live").status_code,401)
+
+
+
+    def test_amended_record_requires_fresh_peer_input(self):
+        cid,rid=self.teach()
+        self.post("amend",id=cid,owner="Ava",note="Updated decision date")
+        self.post("peer",id=cid,expect=400)
+        self.post("teamReview",id=cid)
+        case=self.state["cases"][0]
+        self.assertEqual(case["work"][-1]["evidenceVersion"],1)
+        self.assertEqual(case["opinions"][-1]["draft"],case["work"][-1]["id"])
+
+    def test_assets_and_custom_connector_lifecycle(self):
+        home=self.client.get("/")
+        for name in ("crew.js","studio.js","studio.css","app.js"):
+            self.assertIn("/assets/"+name,home.text)
+            self.assertEqual(self.client.get("/assets/"+name).status_code,200)
+        catalog={"resources":[],"tools":["example"],"server":"Mock"}
+        with patch("connectors.browse",return_value=catalog):
+            result=self.post("addServer",url="https://example.org/mcp",name="Test",bearer="fixture-only")
+            self.assertNotIn("fixture-only",str(result))
+            self.assertEqual(self.post("browse",id=result["id"])["catalog"],catalog)
+            self.post("removeServer",id=result["id"])
+            self.assertFalse(self.state["connectors"])
+
+
+    def personalize(self,aid,**values):
+        config=dict(id=aid,name="Lora",color=3,voice="Coach",soul="Explain the evidence first.",user="Prefer short replies.")
+        self.post("identify",**dict(config,**values))
+
+    def test_first_meeting_resume_and_guide(self):
+        with tempfile.TemporaryDirectory() as dest,patch.dict(os.environ,HUSHCREW_DIR=dest):
+            self.post("unlock",password="test passphrase",create=True)
+            self.assertFalse(self.state["studio"]["named"])
+            self.personalize(self.state["agents"][0]["id"])
+            self.post("provider",provider="guided")
+            self.post("intake",step=3,value="jump",expect=400)
+            for i,txt in enumerate(["Cass","Founder","Demo","We review record approvals."]):
+                self.post("intake",step=i,value=txt)
+            self.post("lock")
+            self.post("unlock",password="test passphrase",create=False)
+            self.assertEqual(self.state["studio"]["step"],4)
+            self.assertEqual(self.state["agents"][0]["name"],"Lora")
+            self.post("question",**self.state["onboarding"],focus="Review evidence")
+            self.assertEqual(self.state["studio"]["step"],5)
+            self.finish_profile()
+            self.assertEqual(self.state["studio"]["guide"],0)
+            for n in [1,7,-1,0]:
+                self.post("guide",step=n)
+                self.assertEqual(self.state["studio"]["guide"],n)
+            self.post("guide",step=8,expect=400)
+            self.post("motion",paused=True)
+            self.assertTrue(self.state["studio"]["paused"])
+
+    def test_per_agent_personality_is_data_and_versioned(self):
+        self.connect_model()
+        cid=self.create()
+        aide=self.state["cases"][0]["agent"]
+        chief=self.state["agents"][0]["id"]
+        self.personalize(chief)
+        self.personalize(aide,name="Arc",voice="Direct",soul="Specialist style",user="For this reviewer")
+        with patch("providers.complete",return_value=("Answer",8)) as call:
+            self.post("draft",id=cid)
+            instruction,ctx=call.call_args.args[1:]
+            self.assertIn("Arc",instruction)
+            self.assertIn("Lead with the decision",instruction)
+            self.assertNotIn("Specialist style",instruction)
+            self.assertEqual(ctx["preferences"],{"SOUL.md":"Specialist style","USER.md":"For this reviewer"})
+            self.assertNotIn("Prefer short replies",str(ctx))
+            self.assertEqual(self.state["runs"][0]["identityVersion"],2)
+            self.personalize(aide,name="Sky")
+            self.assertEqual(self.state["runs"][0]["agentName"],"Arc")
+            self.post("chiefChat",question="Which review is next?")
+            self.assertEqual(call.call_args.args[2]["preferences"]["USER.md"],"Prefer short replies.")
+            self.assertNotIn("Missing owner reply",str(call.call_args.args[2]))
+            self.assertNotIn("For this reviewer",str(call.call_args.args[2]))
+            self.assertIn("Answer",self.state["agents"][0]["thread"][0]["answer"])
+
+    def test_name_collision_and_eligibility(self):
+        leader=self.state["agents"][0]["id"]
+        self.personalize(leader,name="Rook")
+        self.create()
+        reviewer=self.state["agents"][1]
+        self.assertNotEqual(reviewer["name"],"Rook")
+        for invalid in [dict(name="rook"),dict(name=""),dict(color=15),dict(name="line\nbreak"),
+                        dict(voice="Extra"),dict(user="a"*1401)]:
+            self.personalize(reviewer["id"],expect=400,**invalid)
+        old_tools=self.state["policies"]["access"].copy()
+        self.personalize(reviewer["id"],name="Tara",soul="Prefer concise reviews.")
+        self.assertEqual(self.state["policies"]["access"],old_tools)
+        self.post("replace",id=reviewer["id"],reason="New shift")
+        self.personalize(reviewer["id"],name="Zuri",expect=400)
+        self.assertEqual(self.state["agents"][-1]["persona"]["user"],"")
+
+    def test_auto_review_handoff_and_opt_out(self):
+        self.post("autoReview",enabled=True)
+        cid=self.create()
+        c=self.state["cases"][0]
+        self.assertEqual(c["automation"],"Ready for human review")
+        self.assertEqual(c["state"],"Review")
+        self.assertTrue(all(len(c[k])==1 for k in ("work","opinions","messages")))
+        self.assertFalse(c["work"][0]["grade"])
+        self.assertEqual(self.state["agents"][0]["thread"][-1]["case"],cid)
+        self.create(auto=False)
+        self.assertFalse(self.state["cases"][0]["work"])
+        self.post("autoReview",enabled=False)
+        self.create(fromChief=True,auto=True)
+        self.assertEqual(len(self.state["cases"][0]["opinions"]),1)
+        self.assertEqual(self.state["usage"]["runs"],0)
+        self.post("create",auto="yes",expect=400)
+
+    def test_auto_partial_work_recover_no_duplicate(self):
+        self.connect_model()
+        with patch("providers.complete",side_effect=[("Initial brief",10),TimeoutError()]):
+            cid=self.create(auto=True)
+        c=self.state["cases"][0]
+        self.assertEqual(c["automation"],"Paused")
+        self.assertEqual(len(c["work"]),1)
+        self.assertEqual(len(self.state["cases"]),1)
+        self.assertFalse(c["opinions"])
+        with patch("providers.complete",side_effect=[("Peer check",8),("Handoff",9)]) as model:
+            self.post("teamReview",id=cid)
+            self.assertEqual(model.call_count,2)
+        self.assertEqual(len(self.state["cases"][0]["work"]),1)
+        self.assertEqual(self.state["cases"][0]["automation"],"Ready for human review")
+        self.assertEqual(self.state["usage"]["runs"],4)
+
+    def test_chief_thread_budget_and_replacement(self):
+        self.post("chiefChat",question="Team and staff?")
+        self.assertIn("Security chief",self.state["agents"][0]["thread"][0]["answer"])
+        self.post("clearChat")
+        self.assertFalse(self.state["agents"][0]["thread"])
+        self.post("autoReview",enabled=True)
+        self.connect_model()
+        self.assertFalse(self.state["studio"]["auto"])
+        with patch("providers.complete",return_value=("Check priorities.",3)) as provider:
+            for i in range(8):
+                self.post("chiefChat",question="Status "+str(i))
+            self.assertEqual(len(provider.call_args.args[2]["recent"]),6)
+            self.post("limits",limit=8,caps=self.state["caps"])
+            self.post("chiefChat",question="Status again",expect=400)
+            self.assertEqual(provider.call_count,8)
+        self.post("replace",id=self.state["agents"][0]["id"],reason="Shift change")
+        self.assertFalse(self.state["agents"][-1]["thread"])
+
+    def test_upgrade_personas_preserves_03_work(self):
+        import vault
+        cid=self.create()
+        s=vault.load(app.session["key"])
+        del s["studio"]
+        for a in s["agents"]:
+            a.pop("persona",None)
+            a.pop("thread",None)
+        vault.save(s,app.session["key"])
+        self.state=self.client.get("/api/state").json()
+        self.assertTrue(self.state["studio"]["named"])
+        self.assertFalse(self.state["studio"]["auto"])
+        self.assertIn("persona",self.state["agents"][1])
+        self.assertEqual(self.state["cases"][0]["id"],cid)
+        self.post("draft",id=cid)
+
+
+
+class Adapters(unittest.IsolatedAsyncioTestCase):
+    async def test_stream(self):
+        state=domain.initial()
+        state.update(provider="api",model="demo")
+        state["private"]["api"]="dummy"
+        def respond(req):
+            self.assertEqual(str(req.url),providers.API+"/responses")
+            return httpx.Response(200,text=(
+                'data: {"type":"response.output_text.delta","delta":"Summary"}\n\n'
+                'data: {"type":"response.completed","response":{"usage":{"total_tokens":18}}}\n\n'))
+        with patch("providers.client",side_effect=lambda:httpx.AsyncClient(transport=httpx.MockTransport(respond))):
+            self.assertEqual(await providers.complete(state,"draft",{}),("Summary",18))
+
+    async def test_ollama(self):
+        state=domain.initial()
+        state.update(provider="ollama",model="local")
+        def respond(req):
+            if req.url.path.endswith("tags"):
+                return httpx.Response(200,json={"models":[{"name":"local"},{"name":"cloudmodel","remote_host":"remote"}]})
+            return httpx.Response(200,json={"message":{"content":"Draft"},"eval_count":5})
+        with patch("providers.client",side_effect=lambda:httpx.AsyncClient(transport=httpx.MockTransport(respond))):
+            self.assertEqual(await providers.complete(state,"draft",{}),("Draft",5))
+
+    async def test_consent_state_and_id(self):
+        s=domain.initial()
+        t,url=providers.start(s,app.BASE+"/auth/callback")
+        self.assertIn("code_challenge_method=S256",url)
+        with self.assertRaises(domain.Problem):
+            providers.issued_id(t,{"state":"different"})
+        with self.assertRaises(domain.Problem):
+            providers.session_data({},{"scope":"openid","access_token":"dummy"})
+        self.assertEqual(providers.issued_id(t,dict(state=t["state"],client_id="issued",code="sample")),"issued")
+

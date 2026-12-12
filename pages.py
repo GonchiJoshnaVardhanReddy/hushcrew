@@ -1,0 +1,534 @@
+"""Native workspace views. All changes go through the existing revisioned commands."""
+from datetime import date
+from widgets import *
+
+CLOSED={"Verified","Risk accepted"}
+PROVIDERS={"guided":"Guided mode","plan":"ChatGPT plan","ollama":"Ollama","api":"OpenAI API"}
+VOICES=["Calm","Direct","Coach","Analytical"]
+def short(text,count=45):
+    line=" ".join(str(text).split())
+    return line if len(line)<=count else line[:count-1]+"…"
+def find(rows,key):
+    return next(r for r in rows if r["id"]==key)
+def ref(c):
+    return "SEC-%03d"%c["number"]
+def badge(parent,status):
+    style={"Review":("#ad5a19","#fff0cf"),"Ready":("#177360","#d9f7ea"),"Verified":("#177360","#d9f7ea"),
+           "Urgent":("#af3853","#ffe4e9"),"High":("#aa5619","#fff0cf"),"Complete":("#177360","#d9f7ea")}
+    return tag(parent,status,*style.get(status,(PURPLE,"#eeebff")))
+
+class Pages:
+    def chief(self):
+        return next(a for a in self.s["agents"] if a["active"] and a["role"]=="chief")
+    def agent_name(self,key):
+        return next((a["name"] for a in self.s["agents"] if a["id"]==key),"Previous agent")
+    def role(self,key):
+        return self.s["roles"][key][0]
+    def ask_form(self,head,fields,action,tip="",accept="Save",extra=None,done=None,build=None):
+        dialog=Form(self,head,fields,accept,tip)
+        values=dialog.collect()
+        dialog.deleteLater()
+        if values is None:return
+        if build: values=build(values)
+        if extra:values.update(extra)
+        if callable(action):action(values)
+        else:self.send(action,values,done)
+    def confirm(self,text,action,data,done=None):
+        if W.QMessageBox.question(self,"hushcrew",text)==W.QMessageBox.Yes:
+            self.send(action,data,done)
+    def overview(self,b):
+        s=self.s
+        cases=[c for c in s["cases"] if c["state"] not in CLOSED]
+        team=[a for a in s["agents"] if a["active"]]
+        chief=self.chief()
+        hero=row(b,style="deep",pad=(25,14,14,14),gap=12)
+        text=box(hero,gap=10,stretch=1)
+        label(text,short(s["profile"]["company"],26).upper()+"   /   "+PROVIDERS[s["provider"]].upper(),11,LIME,True)
+        label(text,"Hi, "+short(s["profile"]["name"].split()[0],16)+".",28,"white",True,True)
+        label(text,short(chief["name"],18)+" is your security chief. "+("Your queue is clear." if not cases else "Your crew has %d open case%s."%(len(cases),"" if len(cases)==1 else "s")),14,ICE,False,True)
+        f=row(text)
+        button(f,"Chat with "+short(chief["name"],13),lambda:self.go("chat"),"lime")
+        f.addStretch()
+        avatar(hero,chief,164,True)
+        stats=row(b,gap=14)
+        count=sum(c["state"]=="Review" or any(not a["grade"] for a in c.get("opinions",[])) for c in cases)
+        for metric,value,detail,color in [
+          ("Open cases",len(cases),str(sum(c["priority"]=="Urgent" for c in cases))+" urgent",PURPLE),
+          ("Awaiting review",count,"Human decision", "#bb611e"),
+          ("Model requests",s["usage"]["runs"],"of %d this month"%s["limit"],"#137563")]:
+            card=box(stats,"card",(18,14,16,14),7,stretch=1)
+            label(card,metric,13,MUTED,True)
+            n=row(card)
+            label(n,value,26,color,True)
+            label(n,detail,12,MUTED,False,True,1)
+        if "attention" in s["installed"]:
+            issues=[ref(c)+"  ·  "+short(c["title"]) for c in cases if c["priority"]=="Urgent"]
+            issues+=["Run paused  ·  "+r["kind"] for r in s["runs"] if r["status"] in ("Interrupted","Failed")]
+            issues+=[ref(c)+"  ·  Risk acceptance expired" for c in s["cases"] if c["state"]=="Risk accepted"
+                     and c.get("signoffs") and c["signoffs"][-1]["detail"]<=date.today().isoformat()]
+            if issues:
+                strip=box(b,"guide",13)
+                title(strip,"Needs attention")
+                small(strip,"\n".join(issues[:3]))
+        panels=row(b,gap=14)
+        recent=box(panels,"card",18,10,stretch=3)
+        teamview=box(panels,"card",18,11,stretch=2)
+        h=row(recent)
+        title(h,"Recent cases")
+        h.addStretch()
+        button(h,"View all",lambda:self.go("cases"),"link")
+        if not s["cases"]:
+            small(recent,"Add a record with a source and an owner. Your chief can choose a specialist to review it.")
+            button(recent,"Create first case",self.new_case)
+        for c in s["cases"][:4]:
+            sep(recent)
+            line=row(recent,gap=8)
+            desc=box(line,gap=4,stretch=1)
+            label(desc,short(c["title"],54),14,INK,True,True)
+            small(desc,ref(c)+"   ·   "+short(self.agent_name(c["agent"]),18)+"   ·   "+c["state"])
+            button(line,"Open",lambda k=c["id"]:self.go("case",k),"link")
+        recent.addStretch()
+        h=row(teamview)
+        title(h,"On duty")
+        h.addStretch()
+        button(h,"Team  →",lambda:self.go("team"),"link")
+        for person in team[:5]:
+            line=row(teamview,gap=10)
+            avatar(line,person,38)
+            desc=box(line,gap=2,stretch=1)
+            label(desc,short(person["name"],18),14,INK,True,True)
+            small(desc,self.role(person["role"]))
+            button(line,"›",lambda k=person["id"]:self.go("agent",k),"link").setAccessibleName("View "+person["name"])
+        teamview.addStretch()
+    def chat(self,b):
+        a=self.chief()
+        top=row(b,style="card",pad=16)
+        avatar(top,a,60,action=True)
+        info=box(top,gap=3,stretch=1)
+        title(info,a["name"])
+        small(info,"Security chief   ·   "+a["persona"]["voice"]+"   ·   "+PROVIDERS[self.s["provider"]])
+        button(top,"Delegate",lambda:self.new_case(True),"primary")
+        if a["thread"]: button(top,"Clear",lambda:self.confirm("Clear this conversation? Cases will stay.","clearChat",{}))
+        ask=box(b,"card",16)
+        if self.s["provider"]=="guided":small(ask,"Ask about priorities, staffing, budget or learning. Delegate a case for a full team review.")
+        entry=row(ask)
+        q=edit(entry,hint="Ask "+a["name"]+" a question…")
+        q.setObjectName("chatQuestion")
+        q.setMaxLength(1200)
+        q.setFocus()
+        submit=lambda:self.send("chiefChat",dict(question=q.text()))
+        q.returnPressed.connect(submit)
+        button(entry,"Send",submit,"primary")
+        presets=row(ask)
+        for text in ("What’s open?","Who’s on the team?","Check my budget"):
+            button(presets,text,lambda t=text:self.send("chiefChat",dict(question=t)),"link")
+        presets.addStretch()
+        for turn in reversed(a["thread"]):
+            card=box(b,"card",19)
+            label(card,turn["question"],15,INK,True,True)
+            small(card,turn["by"]+"  ·  "+turn["method"]+"  ·  "+turn["at"][:16].replace("T"," ")+" UTC")
+            label(card,turn["answer"],14,INK,False,True)
+            if turn["case"]:button(card,"Open case",lambda k=turn["case"]:self.go("case",k))
+    def new_case(self,delegate=False):
+        s=self.s
+        fields=[("title","Case title","text"),("group","Workflow",list(s["groups"])),("priority","Priority",["Low","Normal","High","Urgent"],"Normal"),
+              ("owner","Human owner","text",s["profile"]["name"]),("source","Source reference","text"),("notes","Sanitized record","area")]
+        if not delegate:
+            fields+=[("auto","Run brief, second opinion and handoff now","check",s["studio"]["auto"])]
+            if s["provider"]!="guided":fields+=[("smart","Use one model request to select the specialist","check",False)]
+        self.ask_form("Delegate a review" if delegate else "New case",fields,"create",
+            "Exclude secrets and personal identifiers. A full team review can use three model requests. You decide the final outcome.",
+            "Delegate" if delegate else "Create case",{"fromChief":True,"auto":True} if delegate else None,
+            lambda r:self.go("case",r["case"]))
+    def cases(self,b):
+        top=row(b,gap=12)
+        self.searchbox=q=edit(top,self.query,"Find by title, ID, owner or source…")
+        q.setClearButtonEnabled(True)
+        opts=select(top,["All","Open","Review","Closed","Urgent"],self.filter)
+        opts.setMaximumWidth(142)
+        cards=box(b,gap=10)
+        blank=small(cards,"No matching cases. Choose New case to add a record.")
+        rows=[]
+        for c in self.s["cases"]:
+            line=row(cards,style="card",pad=15)
+            info=box(line,gap=4,stretch=1)
+            title(info,c["title"])
+            small(info,f'{ref(c)}   ·   {c["group"]}   ·   {c["owner"]}   ·   {self.agent_name(c["agent"])}')
+            badge(line,c["priority"])
+            badge(line,c["state"])
+            button(line,"Open",lambda k=c["id"]:self.go("case",k))
+            rows.append((c,line.parentWidget()))
+        def refresh(*_):
+            self.query=q.text()
+            self.filter=opts.currentData()
+            shown=0
+            for c,widget in rows:
+                valid={"All":True,"Open":c["state"] not in CLOSED,"Review":c["state"]=="Review",
+                     "Closed":c["state"] in CLOSED,"Urgent":c["priority"]=="Urgent"}[self.filter]
+                valid=valid and self.query.casefold() in " ".join([ref(c),c["title"],c["owner"],c["source"],c["group"]]).casefold()
+                widget.setVisible(valid)
+                shown+=int(valid)
+            blank.setVisible(not shown)
+        q.textChanged.connect(refresh)
+        opts.currentIndexChanged.connect(refresh)
+        refresh()
+    def case(self,b):
+        c=find(self.s["cases"],self.param)
+        cid=dict(id=c["id"])
+        closed=c["state"] in CLOSED
+        opts={r:self.role(r) for r in self.s["groups"][c["group"]]}
+        def form(head,fields,cmd,accept="Save",extra=None):
+            self.ask_form(head,fields,cmd,accept=accept,extra={**cid,**(extra or {})})
+        head=row(b)
+        button(head,"←  All cases",lambda:self.go("cases"),"link")
+        label(head,ref(c)+"   /   "+c["group"],13,MUTED,True)
+        head.addStretch()
+        badge(head,c["priority"])
+        badge(head,c["state"])
+        card=box(b,"card",19)
+        title(card,c["title"])
+        small(card,"Assigned to "+self.agent_name(c["agent"])+"   ·   Owner "+c["owner"]+"   ·   "+c["source"])
+        label(card,c["notes"],14,INK,False,True)
+        if c.get("automation")=="Paused":small(card,"Review paused. Check your connection and request limits, then resume the review.")
+        actions=row(card,gap=7)
+        if closed:button(actions,"Reopen",lambda:self.send("reopen",cid))
+        else:
+            last=c["work"][-1] if c["work"] else None
+            pending=last and not last["grade"]
+            if not pending:
+                button(actions,"Assign",lambda:form("Reassign case",[("role","Role",opts)],"assign"))
+                button(actions,"Add evidence",lambda:form("Add evidence",[("owner","Owner","text",c["owner"]),("note","Additional evidence","area")],"amend"))
+                button(actions,"Draft brief",lambda:self.send("draft",cid))
+            if pending and not any(o["draft"]==last["id"] for o in c["opinions"]):
+                button(actions,"Second opinion",lambda:self.send("peer",cid))
+            if not last or (pending and not any(m.get("handoff")==last["id"] for m in c["messages"])) or (last["grade"] and c["state"]=="Assigned"):
+                button(actions,"Resume review" if c.get("automation")=="Paused" else "Team review",lambda:self.send("teamReview",cid),"primary")
+            actions.addStretch()
+            more=row(card)
+            button(more,"Ask a question",lambda:form("Ask about this case",[("to","Recipient",{"agent":"Assigned specialist","chief":"Chief"}),("question","Question","area"),
+                ("plan","Use a model request to plan enabled tools","check",False)],"ask","Ask"))
+            button(more,"Add follow-up",lambda:form("Follow-up",[("title","Task","text"),("owner","Owner","text",c["owner"]),("due","Due date (YYYY-MM-DD)","text")],"task"))
+            if not pending:button(more,"Sign off",lambda:form("Record a decision",[("outcome","Decision",["Needs work","Inconclusive","Verified","Risk accepted"]),
+              ("signer","Signer","text",self.s["profile"]["name"]),("evidence","Evidence reference","text"),("detail","Decision note or future expiry date for accepted risk","text")],"resolve","Record"))
+            more.addStretch()
+        for t in c["followups"]:
+            f=row(b,style="card",pad=14)
+            label(f,t["title"]+"   ·   "+t["owner"]+"   ·   "+t["due"],14,INK,False,True,1)
+            if not closed:button(f,"Reopen task" if t["done"] else "Mark done",lambda k=t["id"]:self.send("toggleTask",dict(cid,task=k)))
+            else:badge(f,"Done" if t["done"] else "Open")
+        for sign in reversed(c.get("signoffs",[])):
+            rec=box(b,"guide",14)
+            title(rec,sign["outcome"]+"   ·   "+sign["by"])
+            small(rec,sign["evidence"]+"\n"+sign["detail"])
+        for key,caption in (("work","Specialist brief"),("opinions","Second opinion"),("messages","Case conversation"),("decisions","Assignment")):
+            for item in reversed(c[key]):
+                itemcard=box(b,"card",19)
+                h=row(itemcard)
+                title(h,caption+"   ·   "+self.agent_name(item["author"]))
+                h.addStretch()
+                if item["grade"]:badge(h,item["grade"]["verdict"].capitalize())
+                elif item["method"]!="Owner override":
+                    button(h,"Grade",lambda k=key,i=item["id"]:form("Grade this record",[
+                        ("verdict","Result",{"correct":"Correct   +2","escalate":"Good escalation   +1","blocked":"Blocked   0","error":"Material error   −2 and a strike"}),
+                        ("reason","Reason","area"),("saveLesson","Save a private lesson","check"),("lesson","Lesson (if selected)","area")],"review","Record grade",dict(kind=k,item=i)),"primary")
+                small(itemcard,item["method"]+"   ·   "+item["at"][:16].replace("T"," ")+" UTC")
+                if item.get("question"):label(itemcard,item["question"],14,INK,True,True)
+                label(itemcard,item["text"],14,INK,False,True)
+                if item["grade"]:small(itemcard,"Reviewer feedback   ·   "+item["grade"]["reason"])
+
+    def team(self,b):
+        s=self.s
+        people={a["role"]:a for a in s["agents"] if a["active"]}
+        head=row(b)
+        title(head,f"{len(people)} on duty   /   {len(s['roles'])} roles")
+        head.addStretch()
+        if "workload" in s["installed"]:button(head,"Workload",self.workload)
+        small(b,"Choose a crew member to edit their personality, model, tools or memory. Your chief can recruit specialists when a case needs them.")
+        for i,role in enumerate(sorted(ROLES,key=lambda k:k not in people)):
+            if i%2==0:line=row(b,gap=14)
+            card=box(line,"card",17,12,stretch=1)
+            a=people.get(role)
+            top=row(card)
+            if a:avatar(top,a,65)
+            else:put(top,Sprite(role,ROLES.index(role),56))
+            info=box(top,gap=4,stretch=1)
+            title(info,a["name"] if a else self.role(role))
+            small(info,self.role(role) if a else "Available to hire")
+            small(card,s["roles"][role][1])
+            card.addStretch()
+            f=row(card)
+            if a:
+                badge(f,str(a["score"])+" pts")
+                label(f,f'{a["strikes"]}/3 strikes',12,MUTED)
+                f.addStretch()
+                button(f,"Profile",lambda k=a["id"]:self.go("agent",k))
+            else:
+                f.addStretch()
+                button(f,"Hire",lambda r=role:self.send("hire",dict(role=r)),"primary")
+        retired=[a for a in s["agents"] if not a["active"]]
+        if retired:
+            title(b,"Former crew")
+            for a in retired:
+                l=row(b,style="card",pad=14)
+                label(l,a["name"]+"   ·   "+self.role(a["role"])+"   ·   "+a["reason"],14,INK,False,True,1)
+                button(l,"History",lambda k=a["id"]:self.go("agent",k))
+    def agent(self,b):
+        a=find(self.s["agents"],self.param)
+        p=a["persona"]
+        role=a["role"]
+        key=dict(id=a["id"])
+        s=self.s
+        top=row(b)
+        button(top,"←  Team",lambda:self.go("team"),"link")
+        top.addStretch()
+        tag(top,"Appointment "+str(a["generation"]))
+        hero=row(b,style="deep",pad=17,gap=20)
+        avatar(hero,a,154,True,True)
+        copy=box(hero,gap=7,stretch=1)
+        label(copy,a["name"],23,"#ffffff",True,True)
+        label(copy,self.role(role)+"   ·   "+p["voice"],14,LIME,True,True)
+        label(copy,f'{a["score"]} points    /    {a["strikes"]} of 3 strikes',14,ICE)
+        if a["active"]:
+            f=row(copy)
+            button(f,"Customize",lambda:self.ask_form("Customize "+a["name"],[
+                ("name","Name","text",a["name"]),("voice","Voice",VOICES,p["voice"]),
+                ("color","Suit",dict(enumerate(SUITS)),p["color"]),
+                ("soul","SOUL.md  ·  Personality and writing style","area",p["soul"]),
+                ("user","USER.md  ·  How to work with you","area",p["user"])],"identify",
+                "Each note allows 1,400 characters. Connected models receive this text. Exports are unencrypted. Leave out secrets.","Save identity",key),"lime")
+            f.addStretch()
+        info=box(b,"card",18)
+        title(info,"Personality")
+        label(info,p["soul"] or "No personality notes yet.",14,INK,False,True)
+        small(info,p["user"] or "Add collaboration preferences in USER.md.")
+        tools=s["policies"][role]
+        policy=box(b,"card",18)
+        title(policy,"Role settings")
+        small(policy,"Format   ·   "+tools["format"]+"\nTools   ·   "+(", ".join(s["toolNames"][t] for t in tools["tools"]) or "None")+
+              "\nModel   ·   "+(a.get("models",{}).get(s["provider"]) or s["model"] or "Guided mode"))
+        f=row(policy)
+        if a["active"]:
+            names=s["eligibleTools"][role]
+            button(f,"Format & tools",lambda:self.ask_form("Role settings",[("format","Output format",s["formats"],tools["format"])]+
+                [(t,s["toolNames"][t],"check",t in tools["tools"]) for t in names],"configure",
+                "Settings apply to the role and its successors. Install Review handbook to use the checklist.","Save",key,
+                build=lambda data:dict(format=data["format"],tools=[t for t in names if data[t]])))
+            if s["provider"]!="guided":button(f,"Choose model",lambda:self.models(s["provider"],appointment=a["id"]))
+        if a["id"] in s["prompts"]:button(f,"System prompt",lambda:show_text(self,"Role instructions",s["prompts"][a["id"]]))
+        button(f,"Memory",lambda:self.go("notes",a["id"]))
+        f.addStretch()
+        if a["active"]:
+            foot=box(b,"card",18)
+            title(foot,"Appointment")
+            small(foot,"Only a human-confirmed material error adds a strike. The third retires this appointment. A new appointment inherits open cases and the role policy.")
+            f=row(foot)
+            button(f,"Replace",lambda:self.ask_form("Replace "+a["name"],[("reason","Reason","area")],"replace",
+                "Personal notes, scores and identity stay with this appointment.","Replace",key,lambda r:self.go("team")),"danger")
+            if role!="chief":
+                button(f,"Dismiss",lambda:self.confirm("Dismiss this specialist?","dismiss",key,lambda r:self.go("team")),"danger")
+            f.addStretch()
+    def notes(self,b):
+        a=find(self.s["agents"],self.param)
+        h=row(b)
+        button(h,"←  Profile",lambda:self.go("agent",a["id"]),"link")
+        title(h,a["name"]+"’s memory")
+        h.addStretch()
+        scopes=["All workflows"]+[g for g,roles in self.s["groups"].items() if a["role"]=="chief" or a["role"] in roles]
+        if a["active"]:button(h,"Add note",lambda:self.ask_form("Private note",[("scope","Applies to",scopes),("text","Note","area"),
+            ("expires","Optional expiry (YYYY-MM-DD)","text"),("pinned","Prioritize this note","check")],"remember",
+            "Keep sensitive data out of model context.","Save note",dict(id=a["id"])),"primary")
+        title(b,"Long-term notes")
+        if not a["lessons"]:small(b,"No saved notes. You can also save a lesson when grading a case.")
+        for note in a["lessons"]:
+            card=box(b,"card",15)
+            small(card,note["scope"]+("   ·   Pinned" if note["pinned"] else "")+("   ·   Until "+note["expires"] if note.get("expires") else ""))
+            label(card,note["text"],14,INK,False,True)
+            if a["active"]:button(card,"Forget",lambda k=note["id"]:self.confirm("Remove this private note?","forget",dict(id=a["id"],lesson=k)),"danger")
+        title(b,"Recent context")
+        if not a["working"]:small(b,"Recent case conversations will appear here.")
+        for cid,items in a["working"].items():
+            c=find(self.s["cases"],cid)
+            card=box(b,"card",15)
+            title(card,ref(c)+"   ·   "+c["title"])
+            for item in items:label(card,item["kind"]+"   ·   "+item["text"],14,INK,False,True)
+            if a["active"]:button(card,"Clear recent context",lambda k=cid:self.confirm("Clear working memory for this case? The original case will stay.","clearContext",dict(id=a["id"],case=k)))
+    def learning(self,b):
+        s=self.s
+        header=row(b)
+        title(header,"Reusable checks")
+        header.addStretch()
+        enabled=s["curation"]["enabled"]
+        button(header,"Pause suggestions" if enabled else "Resume suggestions",lambda:self.send("curation",dict(enabled=not enabled)))
+        small(b,"Review what the team learned from graded work. Approving a check makes it available to that appointment on matching future cases.")
+        if not s["rules"]:small(b,"There are no suggestions yet. Grade a brief to provide feedback.")
+        for rule in sorted(s["rules"],key=lambda r:r["state"]!="Pending"):
+            card=box(b,"card",18)
+            h=row(card)
+            title(h,rule["name"])
+            h.addStretch()
+            state=rule["state"]
+            badge(h,state)
+            small(card,self.agent_name(rule["agent"])+"   ·   v"+str(rule["version"])+"   ·   "+str(rule["uses"])+" uses")
+            content=rule.get("text") or rule["proposal"]
+            label(card,content,14,INK,False,True)
+            f=row(card,gap=5)
+            key={"id":rule["id"]}
+            if state=="Pending":
+                button(f,"Review",lambda k=key,t=content:self.ask_form("Approve a check",[("text","Final wording","area",t)],"approveRule",accept="Approve",extra=k),"primary")
+                if s["provider"]!="guided":button(f,"Suggest revision",lambda k=key:self.send("reflectRule",k))
+                button(f,"Reject",lambda k=key:self.confirm("Reject this suggestion?","rejectRule",k))
+            if state=="Active":
+                button(f,"Unpin" if rule["pinned"] else "Pin",lambda k=key:self.send("pinRule",k))
+            if state in ("Active","Paused"):
+                button(f,"Archive",lambda k=key:self.send("archiveRule",k))
+            if state in ("Paused","Archived") and rule.get("approvedAt"):
+                button(f,"Restore",lambda k=key:self.send("restoreRule",k))
+            f.addStretch()
+            if rule["sources"]:
+                button(f,"Source case",lambda k=rule["sources"][-1]["case"]:self.go("case",k),"link")
+    def market(self,b):
+        h=row(b)
+        title(h,"Skills, plugins & MCP")
+        h.addStretch()
+        button(h,"Add skill",lambda:self.ask_form("New skill",[("name","Name","text"),("group","Workflow",list(self.s["groups"])),
+              ("text","Instruction","area")],"addSkill","Local skills are short instructions. They do not execute code.","Create"))
+        button(h,"MCP servers",lambda:self.go("connections"),"primary")
+        if "decisions" in self.s["installed"]:button(h,"Decision register",self.decisions)
+        if "workload" in self.s["installed"]:button(h,"Workload",self.workload)
+        for entry in self.s["catalog"]:
+            card=box(b,"card",16)
+            h=row(card)
+            tag(h,entry["category"])
+            title(h,entry["name"])
+            h.addStretch()
+            installed=entry["id"] in self.s["installed"]
+            if not installed and entry["origin"]=="Local owner":
+                button(h,"Delete",lambda k=entry["id"]:self.confirm("Delete this skill?","removeSkill",dict(id=k)),"danger")
+            button(h,"Uninstall" if installed else "Install",lambda k=entry["id"],on=installed:self.send("uninstall" if on else "install",dict(id=k)),"" if installed else "primary")
+            small(card,entry["text"])
+    def connections(self,b):
+        h=row(b)
+        button(h,"←  Marketplace",lambda:self.go("market"),"link")
+        title(h,"MCP servers")
+        h.addStretch()
+        button(h,"Connect",lambda:self.ask_form("Connect an MCP server",[("name","Server name","text"),("url","Streamable HTTP URL","text"),("bearer","Optional bearer token","secret")],
+            "addServer","Only connect trusted services. Discovery contacts the server. Custom tools are listed for inspection only.","Connect"),"primary")
+        servers=list(self.s["connectors"])
+        if "handbook" in self.s["installed"]:servers.insert(0,dict(id="builtin",name="Review handbook",url="Built in   ·   Local resources"))
+        if not servers:small(b,"Install the handbook or connect a server to browse resources.")
+        for conn in servers:
+            card=box(b,"card",17)
+            title(card,conn["name"])
+            small(card,conn["url"])
+            f=row(card)
+            button(f,"Browse",lambda k=conn["id"]:self.send("browse",dict(id=k),lambda r:self.catalog(k,r["catalog"])))
+            if conn["id"]!="builtin":
+                button(f,"Disconnect",lambda k=conn["id"]:self.confirm("Remove this local connection?","removeServer",dict(id=k)),"danger")
+            f.addStretch()
+    def catalog(self,key,data):
+        tools="Listed tools   ·   "+(", ".join(data.get("tools",[])) or "None")
+        resources={r["uri"]:short(r["name"],42) for r in data.get("resources",[])}
+        if not resources:show_text(self,"MCP catalog",tools+"\nNo readable resources listed.")
+        else:self.ask_form("MCP resources",[("uri","Text resource",resources)],"browse",short(tools,220),"Read",dict(id=key),
+            lambda r:show_text(self,r["catalog"]["name"],r["catalog"]["text"]))
+    def workload(self):
+        rows=[]
+        for a in self.s["agents"]:
+            if a["active"]:
+                count=sum(c["agent"]==a["id"] and c["state"] not in CLOSED for c in self.s["cases"])
+                used=self.s["usage"]["roles"].get(a["role"],0)
+                rows.append(f'{a["name"]}   ·   {self.role(a["role"])}\n{count} open   ·   {a["strikes"]} strikes   ·   {used} of {self.s["caps"][a["role"]]} role requests')
+        show_text(self,"Team workload","\n\n".join(rows))
+    def decisions(self):
+        rows=[f'{ref(c)}   ·   {c["title"]}\n{d["outcome"]}   ·   {d["by"]}   ·   {d["at"][:10]}\n{d["evidence"]}\n{d["detail"]}'
+              for c in self.s["cases"] for d in c.get("signoffs",[])]
+        show_text(self,"Decision register","\n\n".join(rows) or "No human decisions yet.")
+    def runs(self,b):
+        small(b,"Inspect the instructions, selected tools and usage behind each recorded step.")
+        if not self.s["runs"]:small(b,"No agent runs yet. Create a case to start.")
+        for run in self.s["runs"]:
+            line=row(b,style="card",pad=15)
+            info=box(line,gap=5,stretch=1)
+            title(info,ref(run)+"   ·   "+run["kind"])
+            small(info,(run.get("agentName") or self.agent_name(run["agent"]))+"   ·   "+run["at"][:16].replace("T"," ")+" UTC   ·   "+str(run["calls"])+" model calls")
+            badge(line,run["status"])
+            button(line,"Details",lambda r=run:show_text(self,r["kind"],json.dumps(r,indent=2,ensure_ascii=False)))
+            button(line,"Case",lambda k=run["case"]:self.go("case",k),"link")
+    def history(self,b):
+        title(b,"Local activity   ·   UTC")
+        for event in self.s["log"]:
+            r=row(b,style="card",pad=14)
+            label(r,event["at"][:16].replace("T"," "),12,MUTED)
+            content=box(r,gap=4,stretch=1)
+            label(content,event["action"],14,INK,True,True)
+            small(content,event["detail"])
+
+    def provider_buttons(self,parent):
+        button(parent,"Use Guided mode   ·   offline",lambda:self.send("provider",dict(provider="guided")),"primary")
+        button(parent,"Choose an Ollama model",lambda:self.models("ollama"))
+        button(parent,"Use OpenAI API",lambda:self.ask_form("OpenAI API",[("key","API key"+(" (leave blank to reuse saved key)" if self.s["hasKey"] else ""),"secret")],
+            lambda data:self.models("api",data["key"]),"The key is stored in your encrypted workspace only after you select a model.","Get models"))
+        if self.s["plan"]:
+            button(parent,"Choose a ChatGPT model",lambda:self.models("plan"))
+        else:
+            button(parent,"Connect ChatGPT plan",lambda:self.confirm("Open the provider’s sign-in page in your browser? Availability depends on account and provider support.",
+                "connect",{},lambda r:W.QMessageBox.information(self,"Connect your account","Finish sign-in in your browser, then return to hushcrew.")))
+    def models(self,provider,key="",appointment=None):
+        def pick_model(response):
+            choices={m["id"]:short(m["name"],48) for m in response.get("models",[])}
+            if not choices:return self.error("No models were returned. Check the connection or download an Ollama model.")
+            if appointment:
+                choices={"":"Workspace default",**choices}
+                self.ask_form("Agent model",[("model","Model",choices)],"modelOverride",extra={"id":appointment})
+            else:
+                self.ask_form(PROVIDERS[provider],[("model","Choose a model",choices,self.s["model"])],"provider",
+                    "Connected models may receive workspace context. Check your account’s pricing and usage.","Use model",dict(provider=provider,apiKey=key))
+        self.send("models",dict(provider=provider,apiKey=key),pick_model)
+    def settings(self,b):
+        s=self.s
+        profile=s["profile"]
+        c=box(b,"card",18)
+        h=row(c)
+        title(h,"Workspace")
+        h.addStretch()
+        button(h,"Edit brief",lambda:self.ask_form("Your workspace",[(k,name,kind,profile.get(k,"")) for k,name,kind in [
+            ("name","Name","text"),("company","Company","text"),("job","Job","text"),("business","Business","area"),
+            ("focus","Security goals","area"),("question","Chief’s question","area"),("detail","Your answer","area")]],"profile"))
+        small(c,profile["name"]+"   ·   "+profile["job"]+"   ·   "+profile["company"]+"\n"+profile["focus"])
+        for caption,on,action,key in (("Automatic review for new cases",s["studio"]["auto"],"autoReview","enabled"),
+                        ("Character animations",not s["studio"]["paused"],"motion","paused")):
+            f=row(c)
+            label(f,caption,14,INK,True,True,1)
+            badge(f,"On" if on else "Off")
+            button(f,"Turn off" if on else "Turn on",lambda a=action,k=key,n=on:self.send(a,{k:n if a=="motion" else not n}))
+        small(c,"An automatic review can use three model requests. Model changes turn off automatic review.")
+        limits=box(b,"card",18)
+        f=row(limits)
+        title(f,"Monthly request limits")
+        f.addStretch()
+        button(f,"Edit limits",lambda:self.ask_form("Monthly request limits",[("limit","Workspace","number",s["limit"])]+
+            [(k,self.role(k),"number",s["caps"][k]) for k in ROLES],"limits",
+            "Request limits reset each UTC month. Zero pauses connected model requests. These are counts, not currency.",
+            build=lambda data:dict(limit=data["limit"],caps={k:data[k] for k in ROLES})))
+        used=s["usage"]["runs"]
+        small(limits,f'{used} of {s["limit"]} requests used   ·   {s["usage"]["tokens"]} reported tokens')
+        meter=put(limits,W.QProgressBar())
+        meter.setFixedHeight(6)
+        meter.setTextVisible(False)
+        meter.setRange(0,max(1,s["limit"]))
+        meter.setValue(min(used,meter.maximum()))
+        conn=box(b,"card",18)
+        title(conn,"Model connection")
+        small(conn,PROVIDERS[s["provider"]]+"   ·   "+(s["model"] or "Local templates"))
+        self.provider_buttons(conn)
+        for p,on in [("api",s["hasKey"]),("plan",s["plan"])]:
+            if on:button(conn,"Disconnect "+PROVIDERS[p],lambda k=p:self.confirm("Remove this connection from the workspace? Check linked accounts with your provider separately.","disconnect",dict(provider=k)),"danger")
+        about=box(b,"card",18)
+        title(about,"hushcrew by rahasec   ·   0.5.0")
+        from start import workspace_dir
+        small(about,"Your workspace is stored at "+str(workspace_dir())+". Quit the app before backing up this folder.")
+        f=row(about)
+        button(f,"Desktop help",lambda:show_text(self,"Desktop help",(ROOT/"HELP.md").read_text(encoding="utf-8")))
+        button(f,"Quick guide",lambda:self.guide(0))
+        button(f,"Lock workspace",self.lock)
+        f.addStretch()

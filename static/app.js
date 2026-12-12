@@ -1,0 +1,529 @@
+"use strict";
+const $=selector=>document.querySelector(selector);
+const root=$("#root"), panel=$("#panel"), toast=$("#toast");
+const safe=value=>String(value??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const icon=(name,size=18)=>`<svg height="${size}" width="${size}" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${symbols[name].map(([tag,attrs])=>`<${tag} ${Object.entries(attrs).map(([k,v])=>`${k}="${v}"`).join(' ')}/>`).join("")}</svg>`;
+const logo=()=>`<div class="brand"><span>${icon("ShieldCheck",24)}</span>hushcrew <small>by rahasec</small></div>`;
+const orbit=(mini=false)=>`<canvas class="orbit ${mini?"mini":""}" aria-hidden="true" width="${mini?576:1040}" height="${mini?576:1040}"></canvas>`;
+const bot=(role="chief",cls="")=>sprite(role,"avatar "+cls);
+const btn=(action,label,glyph="",cls="secondary",id="")=>`<button type="button" class="${cls}" data-act="${action}" data-id="${safe(id)}">${glyph?icon(glyph,17):""}${safe(label)}</button>`;
+const send=(text,glyph="ArrowRight")=>`<button class="primary" type="submit">${safe(text)}${icon(glyph,17)}</button>`;
+const input=(name,label,placeholder="",value="",max=100,extra="")=>`<label>${safe(label)}<input name="${name}" maxlength="${max}" placeholder="${safe(placeholder)}" value="${safe(value)}" ${extra} required></label>`;
+const area=(name,label,placeholder="",value="",max=600,rows=3,required=true)=>`<label>${safe(label)}<textarea name="${name}" maxlength="${max}" rows="${rows}" placeholder="${safe(placeholder)}" ${required?"required":""}>${safe(value)}</textarea></label>`;
+const options=(items,value)=>items.map(x=>{
+  const [id,name]=Array.isArray(x)?x:[x,x];
+  return `<option value="${safe(id)}" ${value===id?"selected":""}>${safe(name)}</option>`;
+}).join("");
+const select=(name,label,items,value)=>`<label>${label}<select name="${name}" required>${options(items,value)}</select></label>`;
+const when=t=>new Date(t).toLocaleString(undefined,{month:"short",day:"numeric",hour:"numeric",minute:"2-digit"});
+const providerLabel={api:"OpenAI API",plan:"ChatGPT plan",ollama:"Local Ollama",guided:"Guided mode"};
+const usageLink=`<a href="https://chatgpt.com/settings/usage" target="_blank" rel="noopener noreferrer">Manage usage ↗</a>`;
+let state={}, page="desk", activeID="", step=1, selected="", busy=false, toastTimer, filter="All", query="", draftSetup={}, linking=false;
+let serverID="", catalog={}, previousForm={}, attachment=null;
+const agent=id=>state.agents.find(a=>a.id===id);
+const chief=()=>state.agents.find(a=>a.role==="chief"&&a.active);
+const openCases=()=>state.cases.filter(c=>!closed(c));
+const closed=c=>["Verified","Risk accepted"].includes(c.state);
+const currentCase=()=>state.cases.find(c=>c.id===activeID);
+const nameOf=role=>state.roles[role][0];
+const caseNumber=c=>"SEC-"+String(c.number).padStart(3,"0");
+const needsReview=c=>c.state==="Review" || (!closed(c) && c.opinions.some(item=>!item.grade));
+const countReview=()=>state.cases.filter(needsReview).length;
+const heading=(title,text,actions="")=>`<div class="heading"><div><h1>${safe(title)}</h1><p>${safe(text)}</p></div>${actions}</div>`;
+
+function tell(message) {
+  clearTimeout(toastTimer);
+  const box=panel.open?$("#dialog-message"):toast;
+  box.textContent=message;
+  box.hidden=false;
+  if(box===toast) toastTimer=setTimeout(()=>toast.hidden=true,5500);
+}
+
+async function post(action, values={}) {
+  const stopWatch=watchJob(action);
+  try {return await sendCommand(action,values);}
+  finally {stopWatch();}
+}
+async function sendCommand(action,values) {
+  const response=await fetch("/api/"+action,{method:"POST",headers:{"Content-Type":"application/json","X-Hushcrew":"1"},
+    body:JSON.stringify({...values,rev:state.rev})});
+  const result=await response.json();
+  if (!response.ok) {
+    const fresh=await (await fetch("/api/state")).json();
+    state=fresh;
+    if (state.locked || String(result.error).includes("Workspace changed")) {reset(); render();}
+    throw new Error(result.error);
+  }
+  state=result.state;
+  return result;
+}
+
+function reset(){
+  panel.close(); panel.innerHTML=""; page="desk"; activeID=""; step=1; selected=""; query="";
+  resetHarbor(); board="Pending";shelf="All";linking=false;toast.hidden=true;toast.textContent="";draftSetup={}; previousForm={}; attachment=null; catalog={}; serverID=""; filter="All";
+}
+async function run(fn) {
+  if (busy) return;
+  busy=true;
+  const el=panel.open?panel:root;
+  el.setAttribute("aria-busy","true");
+  const timer=setTimeout(()=>document.body.classList.add("pending"),350);
+  try{await fn();}catch(error){tell(error.message||"Unable to complete the action.");}
+  finally{el.removeAttribute("aria-busy"); clearTimeout(timer); document.body.classList.remove("pending"); busy=false;}
+}
+function dialog(title,body) {
+  panel.innerHTML=`<div class="dialog-head"><h2>${safe(title)}</h2><button class="icon" aria-label="Close" data-act="close">${icon("X")}</button></div><div class="dialog-body">${body}<p id="dialog-message" role="alert" hidden></p></div>`;
+  if(!panel.open) panel.showModal();
+  panel.scrollTop=0;
+  paint();
+}
+function go(next="desk",id=""){
+  caseTab="brief"; page=next; activeID=id; panel.close(); document.body.classList.remove("menu");
+  if(next!=="cases"){filter="All";query="";}
+  render(); window.scrollTo(0,0);
+}
+function launch(content) {return introLayout(content,"Security operations","Welcome to hushcrew",false);}
+function login() {
+  const first=!state.exists;
+  return launch(`<div class="eyebrow">${first?"LOCAL SETUP":"PRIVATE WORKSPACE"}</div>
+    <h1>${first?"Create your workspace":"Welcome back"}</h1>
+    <p>${first?"Choose a passphrase to protect your cases, saved connections and team history.":"Unlock your security desk on this device."}</p>
+    <form data-form="unlock">
+    ${input("password","Passphrase","At least 10 characters","",512,`type="password" minlength="10" autocomplete="${first?"new":"current"}-password"`)}
+    ${first?input("again","Confirm passphrase","Enter it again","",512,'type="password" minlength="10" autocomplete="new-password"'):""}
+    ${send(first?"Create workspace":"Unlock workspace")}
+    ${first?'<small>Keep your passphrase somewhere safe. It can’t be reset.</small>':""}</form>`);
+}
+function connections() {
+  const choices=[
+    ["guided","ClipboardCheck","Guided mode","Local templates · no model needed"],
+    ["plan","Sparkles","ChatGPT plan","Use an eligible plan with OpenAI sign-in"],
+    ["api","KeyRound","OpenAI API","Your own API key and billing"],
+    ["ollama","Laptop","Ollama","Offline models installed on this device"]
+  ];
+  return `<div class="choices">${choices.map(([id,glyph,label,sub])=>`<button class="choice ${id===selected?"selected":""}" data-act="choose" data-id="${id}">
+    <span class="tile">${icon(glyph,21)}</span><span><strong>${label}</strong><small>${sub}</small></span>
+    ${icon(id===selected?"CircleCheck":"ChevronRight",18)}</button>`).join("")}</div>
+    <div id="connection-form">${providerFields()}</div>`;
+}
+function providerFields(){
+  if(selected==="guided") return `<form data-form="provider">${send("Use guided mode")}</form>`;
+  if(selected==="plan"&&!state.plan) return `<button data-oai-siwc-button class="primary full" data-act="oauth">Continue with ChatGPT ${icon("ArrowUpRight")}</button>`;
+  return `<form data-form="provider">
+  ${selected==="api"?`<label>OpenAI API key<input type="password" name="apiKey" maxlength="500" autocomplete="off" placeholder="${state.hasKey?"Saved · leave blank to reuse":"sk-…"}" ${state.hasKey?"":"required"}></label>`:""}
+  ${selected==="plan"?`<small>Using ChatGPT plan · ${safe(state.account)} · ${usageLink}</small>`:""}
+  ${selected==="ollama"?"<small>Looking for local models at 127.0.0.1:11434.</small>":""}
+  ${btn("models","Load models","RefreshCw")}
+  <div id="model-choice"></div></form>`;
+}
+function briefFields(p){
+  return `<div class="pair">${input("name","Your name","Sam",p.name,60)}${input("job","Your role","Founder",p.job)}</div>
+  ${input("company","Workspace name","Acme Studio",p.company,80)}
+  ${area("business","What do you do, and what needs protecting?","We run a small payroll app and protect employee records.",p.business,600,2)}
+  ${area("focus","What should we work on first?","Review access approvals and report follow-ups.",p.focus,600,2)}`;
+}
+function setup(){return welcome();}
+const nav=[["desk","Overview","LayoutDashboard"],["chiefchat","Chief chat","MessageSquareText"],["cases","Cases","ClipboardList"],["team","Security team","UsersRound"],["learning","Learning","BrainCircuit"],["runs","Agent runs","Workflow"],["activity","Activity","Activity"],["market","Marketplace","BookOpen"],["servers","MCP servers","Cable"],["settings","Settings","Settings2"]];
+const addCase=()=>btn("new","New case","Plus","primary");
+const addAgent=()=>btn("hire","Hire specialist","UserPlus","secondary");
+function shell(content) {
+  const p=state.profile, current=page==="case"?"cases":page;
+  return `<div class="shell"><aside class="side">${logo()}
+    <div class="workspace"><span class="initial">${safe(p.company.charAt(0).toUpperCase())}</span><div><b>${safe(p.company)}</b><small>Local workspace</small></div></div>
+    <nav>${nav.map(([id,label,glyph],i)=>`${i===7?'<div class="nav-rule"></div>':""}<button class="nav ${current===id?"here":""}" data-act="nav" data-id="${id}">${icon(glyph,18)}${label}${id==="cases"&&countReview()?`<em>${countReview()}</em>`:""}</button>`).join("")}</nav>
+    <div class="spacer"></div>
+    <button class="model-tag" data-act="change"><span class="dot"></span><span><b>${providerLabel[state.provider]}</b><small>${safe(state.model||"Local templates")}</small></span>${icon("Settings2",16)}</button>
+    <div class="user"><div><b>${safe(p.name)}</b><small>${safe(p.job)}</small></div><button data-act="lock" aria-label="Lock workspace" title="Lock workspace" class="icon">${icon("LockKeyhole",17)}</button></div>
+    </aside><button class="scrim" aria-label="Close menu" data-act="menu"></button>
+    <div class="body"><header><button class="icon hamburger" data-act="menu" aria-label="Menu">${icon("Menu")}</button>
+      <div class="crumb">${icon("ShieldCheck",17)} Security desk ${icon("ChevronRight",14)} <b>${nav.find(n=>n[0]===current)[1]}</b></div>
+      <div class="spacer"></div>${state.provider==="plan"?`<small>Using ChatGPT plan · ${usageLink}</small>`:""}
+      <button class="bare manual-btn" data-act="walk" data-id="0" aria-label="Replay guide">${icon("CircleHelp",17)} <span>Guide</span></button>
+      <button class="bare" data-act="motion4" aria-label="Toggle motion">${motionLabel()}</button>
+      <button class="bare" data-act="limits">${icon("Gauge",16)} ${state.usage.runs} / ${state.limit} runs</button></header>
+      <div class="content">${guidePanel()}${content}</div></div></div>`;
+}
+function events(n){
+  return `<div class="events">${state.log.slice(0,n).map(row=>`<div class="event"><i></i><div><strong>${safe(row.action)}</strong><p>${safe(row.detail)}</p><small>${when(row.at)}</small></div></div>`).join("")}</div>`;
+}
+function desk(){return overview();}
+function member(a) {
+  return `<button class="member" data-act="agent" data-id="${a.id}">${bot(a.role)}<div><strong>${safe(a.name)}</strong><small>${nameOf(a.role)}</small></div>${icon("ChevronRight",16)}</button>`;
+}
+function chip(label){
+  return `<span class="chip c-${label.replace(" ","-")}">${safe(label)}</span>`;
+}
+function rows(items) {
+  if(!items.length) return `<div class="empty">${icon("FolderOpen",35)}<h3>${state.cases.length?"No matching cases":"Your queue is clear"}</h3>
+    <p>${state.cases.length?"Try a different filter.":"Start with an internal security record or explore a sample access review."}</p>
+    ${state.cases.length?btn("filter","Clear filters","","secondary","All"):btn("sample","Try a sample case","FileText")}</div>`;
+  return `<div class="cases">${items.map(c=>`<button class="row" data-act="case" data-id="${c.id}">
+    <span class="priority p-${c.priority}" title="${c.priority} priority"></span>
+    <span class="text"><strong>${safe(c.title)}</strong><small>${caseNumber(c)} &nbsp;·&nbsp; ${c.group} &nbsp;·&nbsp; ${safe(c.owner)}</small></span>
+    ${chip(c.state)}${bot(agent(c.agent).role,"tiny")}${icon("ChevronRight",15)}</button>`).join("")}</div>`;
+}
+function matching(){
+  return state.cases.filter(c=>(filter==="All" || (filter==="Review"&&needsReview(c)) || c.state===filter || (filter==="Open"&&!closed(c))) &&
+    [c.title,c.owner,c.source,caseNumber(c),c.group,agent(c.agent).name].join(" ").toLowerCase().includes(query.toLowerCase()));
+}
+function casesPage(){
+  return `${heading("Cases","Track evidence, assignments and human decisions.",addCase())}
+    <section class="card"><div class="bar filters"><div class="search">${icon("Search",17)}<input id="query" placeholder="Search cases" aria-label="Search cases" value="${safe(query)}"></div>
+    <select aria-label="Filter by case status" id="filter">${options(["All","Open","Assigned","Review","Ready","Verified","Risk accepted"],filter)}</select></div><div id="results">${rows(matching())}</div></section>`;
+}
+
+
+function teamPage(){
+  const active=state.agents.filter(a=>a.active).sort((a,b)=>(b.role==="chief")-(a.role==="chief"));
+  const retired=state.agents.filter(a=>!a.active);
+  return `${heading("Security team","The chief appoints specialists when a case needs them.",addAgent())}
+  ${lineup(true)}<h2 class="appointed">Appointments</h2><div class="team">${active.map(a=>`<section class="card">${member(a)}
+    <div class="pad"><p>${safe(state.roles[a.role][1])}</p>
+    ${agentSummary(a)}<div class="numbers"><span>Score <b>${a.score}</b></span><span>Strikes <b>${a.strikes}/3</b></span><span>Open <b>${openCases().filter(c=>c.agent===a.id).length}</b></span></div></div></section>`).join("")}</div>
+    ${retired.length?`<section class="card space"><div class="bar"><h2>Retired agents</h2></div>${retired.map(member).join("")}</section>`:""}`;
+}
+function agentDialog(id) {
+  const a=agent(id);
+  dialog(a.name+" · "+nameOf(a.role),`${room(a.role,a.persona.color)}<div class="hello">${bot(a.role,"big")}<div><b>${a.active?"On duty":"Retired"}</b><small>Appointment ${a.generation} · ${when(a.hired)}</small></div></div>
+    ${a.active?`<div class="plugbar">${btn("identity","Customize","Pencil","primary",a.id)}${a.role==="chief"?btn("nav","Open chat","MessageSquareText","secondary","chiefchat"):""}</div><small>${safe(a.persona.voice)} · Identity v${a.persona.version} · ${swatches[a.persona.color]} suit</small>`:""}
+    <h3>Role instructions</h3><p>${safe(state.roles[a.role][1])}</p>
+    <dl><dt>Specialty</dt><dd>${state.roles[a.role][2]}</dd><dt>Access</dt><dd>${a.role==="chief"?"Assign approved roles":"Read assigned notes and draft briefs"}</dd><dt>Score</dt><dd>${a.score} points · ${a.strikes} / 3 strikes</dd>
+    <dt>Role budget</dt><dd>${state.usage.roles[a.role]||0} / ${state.caps[a.role]} monthly runs</dd></dl>
+    ${agentControls(a)}
+    <small>Three owner-confirmed errors trigger replacement. Positive scores never remove strikes. Role budgets carry over.</small>
+    ${a.active?`<div class="actions">${btn("replace","Replace agent","RefreshCw","secondary",id)}${a.role!=="chief"&&!openCases().some(c=>c.agent===id)?btn("dismiss","Dismiss","","bare",id):""}</div>`:`<p>${safe(a.reason)}</p>`}`);
+}
+const reviewLabels={work:"Review brief", decisions:"Rate assignment", messages:"Rate reply", opinions:"Review second opinion"};
+function record(item,kind){
+  const a=agent(item.author), grade=item.grade;
+  const labels={correct:"Correct +2",escalate:"Useful escalation +1",blocked:"Blocked · 0",error:"Material error −2"};
+  return `<article class="record">
+    ${item.question?`<div class="case-question">${safe(item.question)}</div>`:""}
+    <div class="inline">${bot(a.role,"tiny")}<div><b>${item.method==="Owner override"?"Owner assignment":safe(a.name)+" · "+nameOf(a.role)}</b>
+    <small>${safe(item.method)} · ${when(item.at)}</small></div></div><p class="pre">${safe(item.text)}</p>
+    ${item.method==="Owner override"?"":grade?`<div class="verdict"><b>${labels[grade.verdict]}</b> · ${safe(grade.reason)}<small>${safe(grade.reviewer)} · ${when(grade.at)}</small></div>`:
+      btn("grade",reviewLabels[kind],"ClipboardCheck","secondary",kind+"."+item.id)}
+    ${item.run?btn("trace","Inspect run","Workflow","bare trace-link",item.run):""}
+  </article>`;
+}
+function caseView(){
+  const c=currentCase(),a=agent(c.agent);
+  const pending=c.work.length&&!c.work.at(-1).grade;
+  const signoffs=(c.signoffs||[]).slice().reverse();
+  return `${btn("nav","Cases","ArrowLeft","bare","cases")}
+    ${heading(c.title,caseNumber(c)+" · "+c.group+" · "+c.priority+" priority",chip(c.state))}
+    <div class="columns"><div class="stack">
+    <section class="card"><div class="bar"><h2>Evidence</h2>${!closed(c)&&!pending?btn("amend","Add note","Plus","bare"):""}</div>
+      <div class="pad"><small>${safe(c.source)}</small><p class="pre">${safe(c.notes)}</p></div></section>
+    ${caseNavigation(c)}
+    ${workPanel(c)}
+    ${signoffs.length?`<section class="card"><div class="bar"><h2>Human decisions</h2></div>${signoffs.map(x=>`<article class="record"><b>${safe(x.outcome)} · ${safe(x.by)}</b><p>${safe(x.detail)} · ${safe(x.evidence)}</p><small>Recorded by ${safe(x.recordedBy)} · ${when(x.at)}</small></article>`).join("")}</section>`:""}</div>
+    <div class="stack"><section class="card"><div class="bar"><h2>Case owner</h2></div><div class="pad">
+    <b>${safe(c.owner)}</b><small>Assigned to ${safe(a.name)} · ${nameOf(a.role)}</small>
+    <div class="actions">${closed(c)?btn("reopen","Reopen","RotateCcw"):pending?'<small>Review the brief to continue.</small>':btn("resolve","Record decision","BadgeCheck")}</div>
+    ${btn("export","Export case","Download","bare")}</div></section>
+    <section class="card"><div class="bar"><h2>Assignments</h2>${!closed(c)&&!pending?btn("assign","Change","","bare"):""}</div>
+    ${c.decisions.slice().reverse().map(x=>record(x,"decisions")).join("")}</section></div></div>`;
+}
+
+function servers(){
+  const servers=[...(hasPack("handbook")?[{id:"builtin",name:"hushcrew handbook",url:"Built-in · local review templates"}]:[]),...state.connectors];
+  return `${heading("MCP servers","Browse resources and preview text before adding it to a case.",btn("addServer","Add server","Plus","primary"))}
+    <section class="card">${servers.map(x=>`<div class="server">${icon("Server",23)}<div class="text"><strong>${safe(x.name)}</strong><small>${safe(x.url)}</small></div>
+      ${btn("browse","Browse","BookOpen","secondary",x.id)}${x.id==="builtin"?"":btn("removeServer","Remove","","bare",x.id)}</div>`).join("")}</section>
+    <p class="hint">Supports Streamable HTTP and optional bearer authorization. Agents can call the bundled review checklist when enabled. External tools are listed for visibility. Only attached text enters a case.</p>`;
+}
+function settings(){
+  const p=state.profile;
+  return `${heading("Settings","Manage your model, workspace memory and monthly limits.")}
+  <div class="stack">${settingsTools()}<section class="card"><div class="bar"><h2>Model connection</h2>${btn("change","Change","RefreshCw")}</div>
+  <div class="pad"><b>${providerLabel[state.provider]} · ${safe(state.model||"Local templates")}</b>
+  ${state.plan?`<p>ChatGPT · ${safe(state.account)} · ${usageLink}</p>${btn("disconnect","Disconnect ChatGPT","","bare","plan")}`:""}
+  ${state.hasKey?btn("disconnect","Remove saved API key","","bare","api"):""}</div></section>
+  <section class="card"><div class="bar"><h2>Security brief</h2>${btn("edit","Edit","Pencil")}</div><div class="pad">
+  <strong>${safe(p.name)} · ${safe(p.job)} · ${safe(p.company)}</strong><p>${safe(p.business)}</p><h3>Current priority</h3><p>${safe(p.focus)}</p><h3>${safe(p.question)}</h3><p>${safe(p.detail)}</p></div></section>
+  <section class="card"><div class="bar"><h2>Monthly budget</h2>${btn("limits","Edit limits","SlidersHorizontal")}</div>
+  <div class="pad"><b>${state.usage.runs} of ${state.limit} model requests · ${state.usage.tokens.toLocaleString()} tokens reported</b>
+  <p>Limits count requests, including interrupted attempts. They reset on the first day of each month (UTC). Provider charges vary.</p></div></section></div>`;
+}
+function render(){
+  paused=preferences().paused;
+  if(state.locked) root.innerHTML=login();
+  else if(!state.profile.name) root.innerHTML=setup();
+  else {
+    const view={desk,chiefchat:chiefPage,market,learning,runs:runsPage,cases:casesPage,case:caseView,team:teamPage,servers,settings,activity:()=>heading("Activity","Local history of assignments, reviews and connection changes.")+`<section class="card">${events(state.log.length)}</section>`};
+    root.innerHTML=shell(view[page]());
+  }
+  rendered4();paint();
+}
+function newCase(data={}){
+  const p=state.profile;
+  dialog("New security case",`<form data-form="create">
+    ${input("title","Case title","Quarterly access review",data.title,130)}
+    <div class="pair">${select("group","Security workflow",Object.keys(state.groups),data.group||"Report follow-up")}
+    ${select("priority","Priority",["Low","Normal","High","Urgent"],data.priority||"Normal")}</div>
+    ${input("owner","Human owner","Responsible person or team",data.owner||p.name)}
+    ${input("source","Source reference","Report name, ticket or record ID",data.source,250)}
+    ${area("notes","Evidence and task","Paste sanitized case notes. Leave out credentials and secrets.",data.notes,12000,5)}
+    ${hasPack("handbook")||state.connectors.length?btn("attach","Add MCP resource","BookOpen","bare"):""}
+    ${state.provider==="guided"?`<small>${safe(chief().name)} will assign a specialist by role and review history.</small>`:
+      `<label class="check"><input type="checkbox" name="smart" ${data.smart?"checked":""}>Have ${safe(chief().name)} use ${safe(modelFor(chief()))} for routing · sends case and profile, 1 run</label><small>Unchecked uses local routing with no model request.</small>`}
+    ${caseAuto(data)}${send("Create and assign","ArrowRight")}</form>`);
+}
+function catalogDialog(){
+  dialog(catalog.server||"MCP resources",`<p>Choose a resource to preview its text.</p>
+    ${catalog.resources.length?catalog.resources.map((r,i)=>btn("resource",r.name,"FileText","choice",String(i))).join(""):"<small>No resources listed.</small>"}
+    ${catalog.tools.length?`<h3>Advertised tools · display only</h3><p>${safe(catalog.tools.join(", "))}</p>`:""}
+    ${attachment?btn("backCase","Back to case","ArrowLeft","bare"):""}`);
+}
+function decisionFields(outcome){
+  return outcome==="Risk accepted"?input("detail","Expiry date","","",10,'type="date"'):
+    input("detail",outcome==="Verified"?"Reviewed release or assessed state":"Next review step","", "",200);
+}
+function manage(){
+  dialog("Choose your model",connections());
+}
+function exportCase(){
+  const c=currentCase();
+  const authors=new Set([c.agent,...[...c.work,...c.decisions,...c.opinions,...c.messages].map(entry=>entry.author)]);
+  const roster=state.agents.filter(a=>authors.has(a.id)).map(({name,id,role})=>({name,id,role:nameOf(role)}));
+  const link=document.createElement("a");
+  link.download=caseNumber(c)+".json";
+  link.href=URL.createObjectURL(new Blob([JSON.stringify({case:c,roster},null,2)],{type:"application/json"}));
+  link.click(); setTimeout(()=>URL.revokeObjectURL(link.href),2000);
+}
+function confirmAction(title,description,action,id){
+  dialog(title,`<p>${safe(description)}</p><div class="actions">${btn(action,"Confirm","","primary",id)}${btn("close","Cancel")}</div>`);
+}
+async function click(action,id,origin) {
+  if(await harborClick(action,id,origin))return;
+  if(await studioClick(action,id))return;
+  const c=state.cases?currentCase():null;
+  switch(action) {
+    case "menu": document.body.classList.toggle("menu"); break;
+    case "close": panel.close(); break;
+    case "nav": go(id); break;
+    case "case": go("case",id); break;
+    case "lock": await post("lock"); reset(); render(); break;
+    case "change": selected=state.provider; manage(); break;
+    case "choose": selected=id; if(panel.open) manage(); else render(); break;
+    case "switch-setup": linking=true; render(); break;
+    case "previous": step=1; render(); break;
+    case "oauth": location.assign((await post("connect")).url); break;
+    case "welcome": await post("welcome"); if(!state.profile.name){panel.close(); render();}else manage(); break;
+    case "models": {
+      const form=(panel.open?panel:root).querySelector('form[data-form="provider"]');
+      const data=Object.fromEntries(new FormData(form));
+      const result=await post("models",{...data,provider:selected});
+      form.querySelector("#model-choice").innerHTML=result.models.length?
+        select("model","Model",result.models.map(m=>[m.id,m.name]),state.model)+send("Use this model"):
+        "<p>No models available. Check your account or install a local model in Ollama.</p>";
+      break;
+    }
+    case "filter":
+      if(id==="Team"){go("team"); break;}
+      query=""; filter=id; go("cases"); break;
+    case "start": newCase({title:state.profile.focus.slice(0,130)}); break;
+    case "new": newCase(); break;
+    case "sample": newCase({title:"Review support access approvals",group:"Access review",source:"Sample · access register Q4",notes:"The support lead reviewed four workspace members. Three approvals are dated. One record is awaiting a manager’s response. Document the next step for the owner."}); break;
+    case "hire": {
+      const available=Object.keys(state.roles).filter(role=>!state.agents.some(a=>a.active&&a.role===role));
+      dialog("Hire a specialist",available.length?`<form data-form="hire">${select("role","Role",available.map(r=>[r,nameOf(r)]))}
+        <p id="role-help">${state.roles[available[0]][1]}</p>${send("Hire specialist","UserPlus")}</form>`:"<p>All specialist roles are staffed.</p>");
+      break;
+    }
+    case "agent": agentDialog(id); break;
+    case "configure": configDialog(id); break;
+    case "override":{
+      const result=await post("models",{provider:state.provider});
+      const a=agent(id);
+      dialog("Model for "+a.name,`<form data-form="modelOverride" data-id="${id}">
+        ${select("model","Current provider",[["default","Workspace default · "+state.model],...result.models.map(m=>[m.id,m.name])],a.models[state.provider]||"default")}
+        <small>This appointment uses your current provider. A successor starts with the workspace default.</small>
+        ${send("Save model","Check")}</form>`);
+      break;
+    }
+    case "trace": dialog("Run details",traceBody(state.runs.find(r=>r.id===id)));break;
+    case "memory": dialog(agent(id).name+" · Memory",memoryBody(agent(id)));break;
+    case "note": noteDialog(id);break;
+    case "forget": case "clearContext":{
+      const [who,key]=id.split(".");
+      await post(action,{id:who,lesson:key,case:key});
+      render();dialog(agent(who).name+" · Memory",memoryBody(agent(who)));break;
+    }
+    case "caseTab":caseTab=id;render();break;
+    case "due":go("case",id);caseTab="followups";render();break;
+    case "teamReview":
+      try{await post("teamReview",{id:c.id});}finally{render();}
+      break;
+    case "peer":await post("peer",{id:c.id});render();break;
+    case "task":
+      dialog("New follow-up",`<form data-form="task">${input("title","Action","Confirm and record the sign-off","",160)}
+        ${input("owner","Responsible person","",c.owner)}
+        ${input("due","Due date","","",10,'type="date"')}${send("Create follow-up","Plus")}</form>`);break;
+    case "toggleTask":await post(action,{id:c.id,task:id});render();break;
+    case "dismiss": confirmAction("Dismiss "+agent(id).name+"?","Your chief can hire a new specialist later. Past grades stay in history.","release",id);break;
+    case "release": await post("dismiss",{id}); go("team");break;
+    case "replace": dialog("Replace "+agent(id).name,`<form data-form="replace" data-id="${id}"><p>A new agent will inherit open cases and the remaining role budget. The previous reviews stay in history.</p>${input("reason","Reason for replacement","","",200)}${send("Retire and replace","RefreshCw")}</form>`); break;
+    case "draft": case "reopen": await post(action,{id:c.id}); render(); break;
+    case "assign": dialog("Reassign specialist",`<form data-form="assign">${select("role","Qualified role",state.groups[c.group].map(r=>[r,nameOf(r)]),agent(c.agent).role)}${send("Assign specialist")}</form>`); break;
+    case "amend": dialog("Add evidence",`<form data-form="amend">${input("owner","Human owner","",c.owner)}${area("note","Additional notes","New evidence and reference","",3000,6)}${send("Save evidence")}</form>`); break;
+    case "grade": dialog(reviewLabels[id.split(".")[0]],`<form data-form="review" data-id="${id}">
+      ${select("verdict","Your assessment",[["correct","Correct · +2"],["escalate","Useful escalation · +1"],["blocked","Blocked or missing information · 0"],["error","Confirmed material error · −2 and one strike"]])}
+      ${area("reason","What supports your decision?","Include the relevant record or correction.","",400)}
+      <label class="check"><input type="checkbox" name="saveLesson">Save a separate lesson for this agent and workflow</label>
+      <div id="lesson-field"></div>
+      <small>Each grade is final. Three confirmed errors retire the agent and appoint a replacement.</small>${send("Record review","Check")}</form>`); break;
+    case "resolve": dialog("Record a human decision",`<form data-form="resolve">
+      ${select("outcome","Decision",["Needs work","Inconclusive","Verified","Risk accepted"])}
+      ${input("signer","Human reviewer","Person who made this decision")}
+      <div id="decision-extra">${decisionFields("Needs work")}</div>
+      ${area("evidence","Decision and evidence reference","Dated review record or sign-off reference")}
+      <label class="check"><input type="checkbox" required>I confirm the human decision and evidence above.</label>
+      ${send("Save decision","Check")}</form>`); break;
+    case "export": exportCase(); break;
+    case "edit": dialog("Edit security brief",`<form data-form="profile">${briefFields(state.profile)}${area("detail",state.profile.question,"",state.profile.detail)}${send("Save brief","Check")}</form>`); break;
+    case "limits": dialog("Monthly run limits",`<form data-form="limits"><small>Each model request uses one run. Set zero to pause. Replacement agents share their role's budget.</small>
+      ${input("limit","Workspace","",""+state.limit,6,'type="number" min="0" max="100000"')}
+      <div class="pair">${Object.keys(state.roles).map(role=>input(role,nameOf(role)+" · "+(state.usage.roles[role]||0)+" used","",state.caps[role],6,'type="number" min="0" max="100000"')).join("")}</div>${send("Save limits","Check")}</form>`);break;
+    case "disconnect":confirmAction("Remove connection?","Saved credentials for this provider will be cleared.","clear",id);break;
+    case "clear":{
+      const res=await post("disconnect",{provider:id});go("settings");
+      if(!res.revoked) tell("Cleared locally. Check ChatGPT settings to finish revoking access.");break;
+    }
+    case "addServer": dialog("Add MCP server",`<form data-form="addServer">
+      ${input("name","Name","Team handbook","",60)}
+      ${input("url","Streamable HTTP endpoint","https://example.org/mcp","",600,'type="url"')}
+      <label>Bearer token · optional<input type="password" name="bearer" autocomplete="off" maxlength="2000"></label>
+      <small>Use a trusted HTTPS address or http://127.0.0.1 with a port above 1023. Use a token issued for this server only.</small>
+      ${send("Connect and browse","Cable")}</form>`);break;
+    case "removeServer":confirmAction("Disconnect MCP server?","This removes its saved endpoint and bearer token.","remove",id);break;
+    case "remove":await post("removeServer",{id}); go("servers");break;
+    case "attach":
+      previousForm=Object.fromEntries(new FormData($('form[data-form="create"]'))); previousForm.auto=!!previousForm.auto;attachment={};
+      dialog("Choose a server",[...(hasPack("handbook")?[{id:"builtin",name:"hushcrew handbook"}]:[]),...state.connectors].map(x=>btn("browse",x.name,"Server","choice",x.id)).join("")+btn("backCase","Back","ArrowLeft","bare"));break;
+    case "browse":
+      if(!panel.open) attachment=null;
+      catalog=(await post("browse",{id})).catalog;serverID=id;catalogDialog();break;
+    case "backCase":newCase(previousForm);attachment=null;break;
+    case "backCatalog":catalogDialog();break;
+    case "resource":{
+      const item=(await post("browse",{id:serverID,uri:catalog.resources[+id].uri})).catalog;
+      if(attachment===null) previousForm={};
+      attachment=item;
+      dialog(item.name,`<p class="pre">${safe(item.text)}</p>${item.truncated?"<small>Preview limited to 12,000 characters.</small>":""}
+        <div class="actions">${btn("useResource","Use in case","FilePlus2","primary") }${btn("backCatalog","Back")}</div>`);break;
+    }
+    case "useResource": {
+      const notes=[previousForm.notes,attachment.text].filter(Boolean).join("\n\n");
+      if(notes.length>12000) throw Error("The combined text exceeds 12,000 characters. Shorten the case first.");
+      newCase({...previousForm,notes,source:previousForm.source||attachment.name});
+      attachment=null; break;
+    }
+  }
+}
+
+
+async function submit(form) {
+  const data=Object.fromEntries(new FormData(form)), action=form.dataset.form;
+  if(await harborSubmit(form,action,data))return;
+  switch(action){
+    case "approveRule":
+      await post(action,{id:form.dataset.id,text:data.text});board="Active";panel.close();render();tell("Approved for future matching runs.");break;
+    case "addSkill":
+      await post(action,data);shelf="Skill";panel.close();render();tell("Skill saved. Install it to start using it.");break;
+    case "unlock":
+      if(!state.exists&&data.password!==data.again)throw Error("Passphrases don’t match.");
+      await post("unlock",{password:data.password,create:!state.exists});
+      draftSetup=state.onboarding||{};
+      step=draftSetup.question?2:1;
+      go();break;
+    case "provider":
+      await post("provider",{...data,provider:selected});linking=false;panel.close();render();break;
+    case "question":
+      draftSetup=data;
+      await post("question",data);draftSetup=state.onboarding;step=2;render();break;
+    case "profile":
+      await post("profile",{...(state.profile.name?state.profile:draftSetup),...data});
+      go("settings");break;
+    case "limits":
+      await post(action,{limit:+data.limit,caps:Object.fromEntries(Object.keys(state.roles).map(r=>[r,+data[r]]))});
+      panel.close();render();break;
+    case "modelOverride":
+      await post(action,{id:form.dataset.id,model:data.model==="default"?"":data.model});
+      render();agentDialog(form.dataset.id);break;
+    case "configure":
+      await post("configure",{id:form.dataset.id,format:data.format,tools:new FormData(form).getAll("tools")});
+      render();agentDialog(form.dataset.id);break;
+    case "remember":
+      await post(action,{...data,id:form.dataset.id,pinned:!!data.pinned});
+      render();dialog(agent(form.dataset.id).name+" · Memory",memoryBody(agent(form.dataset.id)));break;
+    case "ask":case "task":
+      await post(action,{...data,id:activeID,plan:!!data.plan});panel.close();render();break;
+    case "hire": case "replace":
+      await post(action,{...data,id:form.dataset.id});go("team");break;
+    case "create":{
+      const result=await post("create",{...data,smart:!!data.smart,auto:!!data.auto});
+      go("case",result.case);if(result.paused)tell("Review paused. Your case was saved. Check limits or connection before resuming.");break;
+    }
+    case "review": case "resolve": case "assign": case "amend":{
+      const proposals=state.rules.length;
+      const [kind,item]=(form.dataset.id||"").split(".");
+      await post(action,{...data,kind,item,id:activeID,saveLesson:!!data.saveLesson});panel.close();render();
+      if(state.rules.length>proposals)tell("New suggestion ready in Learning.");break;
+    }
+    case "addServer":{
+      const result=await post(action,data); catalog=result.catalog;serverID=result.id;attachment=null;
+      render();catalogDialog();break;
+    }
+  }
+}
+
+document.addEventListener("click",e=>{
+  const button=e.target.closest("button[data-act]");
+  if(button)run(()=>click(button.dataset.act,button.dataset.id,button));
+});
+document.addEventListener("submit",e=>{
+  e.preventDefault();run(()=>submit(e.target));
+});
+document.addEventListener("change",e=>{
+  const el=e.target;
+  if(el.name==="saveLesson")$("#lesson-field").innerHTML=el.checked?
+    area("lesson","Long-term lesson","Save only guidance suitable for other cases.", "",600,2):"";
+  if(el.name==="outcome")$("#decision-extra").innerHTML=decisionFields(el.value);
+  if(el.name==="role"&&$("#role-help"))$("#role-help").textContent=state.roles[el.value][1];
+  if(el.id==="filter"){filter=el.value;$("#results").innerHTML=rows(matching());paint();}
+});
+document.addEventListener("input",e=>{
+  if(e.target.id==="query"){query=e.target.value;$("#results").innerHTML=rows(matching());paint();}
+});
+panel.addEventListener("cancel",event=>{if(busy)event.preventDefault();});
+panel.addEventListener("close",()=>{if(!panel.open)panel.innerHTML="";});
+run(async()=>{
+  state=await (await fetch("/api/state")).json();
+  const flag=new URLSearchParams(location.search).get("connection");
+  // Clear the browser view even when no further commands are sent.
+  let idleSince=Date.now();
+  for(const event of ["pointerdown","keydown","wheel"])document.addEventListener(event,()=>{idleSince=Date.now();},{passive:true});
+  async function idleLock(){
+    if(state.locked||busy||Date.now()-idleSince<55*60000)return;
+    await run(async()=>{
+      try{await post("lock");}
+      finally{state={locked:true,exists:true};reset();render();}
+    });
+  }
+  setInterval(idleLock,15000);
+  document.addEventListener("visibilitychange",idleLock);
+  history.replaceState(null,"","/");
+  if(!state.locked){
+    draftSetup=state.onboarding;
+    step=draftSetup.question?2:1;
+  }
+  if(flag){selected="plan";linking=true;}
+  render();
+  if(flag==="ok"&&state.plan&&!state.welcomed){
+    dialog("ChatGPT plan connected",`<p>Eligible requests in hushcrew use your ChatGPT plan or credits. You can manage usage in ChatGPT settings.</p>${usageLink}<div class="actions">${btn("welcome","Choose model","ArrowRight","primary")}</div>`);
+  } else if(flag==="ok"&&state.plan){if(state.profile.name)manage();}
+  else if(flag)tell("ChatGPT connection incomplete. Check consent and plan eligibility, then reconnect.");
+});
+

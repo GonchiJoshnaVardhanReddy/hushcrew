@@ -1,0 +1,110 @@
+# hushcrew by rahasec · 0.5 internal command contract
+
+The Qt desktop uses a persistent engine over process pipes. Messages contain an action and a data object. The engine calls the local application in memory and returns result, stage, fatal or consent messages. The HTTP-shaped contract below describes that interface and the optional source-only development server. Dashboard traffic never requires a listening port in desktop mode.
+
+## Requests and results
+
+- `GET /` serves the shell. `GET /assets/...` serves local assets. `GET /auth/callback` is reserved for the browser consent flow.
+- `GET /api/state` returns the owner view or `{"locked":true,"exists":true}` when a workspace exists but is locked. The same field is false on first use. The owner view contains the complete case and memory collection. Provider secrets and connector bearers are omitted.
+- `GET /api/live` with an active session returns `{"stage":{}}` when idle, or a stage with `agent`, `role`, `phase` and optional `number`. It does not wait behind the serialized command lock. Live status is ephemeral and describes the current case run, reflection or chief response.
+- Commands use `POST /api/{action}`, the matching local origin, `Content-Type: application/json`, `X-Hushcrew: 1` and a JSON object of up to 150,000 bytes. Use the latest numeric `rev` from the owner view for each command except lock and unlock. A valid session is issued by unlock and used by the local browser.
+- Success returns `state` plus the command result when applicable. Use the returned revision. It can increase more than once when a step reserves a request, checkpoints a result or refreshes a provider connection. Failed operations can have durable partial results. Read state before retrying.
+- Errors return an `error` message. Common statuses include 400 for a rejected operation, 401 for a locked workspace, 403 for a local request check, 413 for the request size limit and 502 for an unexpected service failure. Unknown action names are rejected. Text fields are trimmed and length checked. Dates use YYYY-MM-DD. Recorded timestamps use UTC.
+
+## Identity, setup, chat and automation in 0.5
+
+| Command | Parameters and effect |
+| --- | --- |
+| identify | Active appointment `id`, unique `name` (1–32), integer `color` (0–9), `voice` (Calm, Direct, Coach or Analytical), optional `soul` and `user` plain text up to 1,400 characters each. Replaces both notes, advances identity version and records the rename. |
+| intake | `step` (0–3) and `value` for name, job, company and business, in that order. Permits revision of completed steps. Then use `question` with the complete profile and focus, followed by `profile` with the follow-up answer. |
+| guide | `step` (0–7), or −1 to close. The workspace remembers the last step. |
+| motion | Boolean `paused`. The source-only browser client also checks the device's reduced-motion preference. |
+| autoReview | Boolean `enabled`. Default false. Changes handling of future cases. Model or provider switches reset this preference. |
+| chiefChat | `question` (1–1,200 characters). Returns the new `turn` ID. No action tools are executed. A connected reply uses one chief request. The thread retains 50 exchanges per chief, with the last six available to connected replies. |
+| clearChat | Clears the current chief’s saved thread without removing cases, logs or prior provider requests. |
+
+`create` accepts optional booleans `auto` and `fromChief`. Omit `auto` to use the persisted default. The Delegate UI sends both as true and uses local routing. The server first saves the new assignment, then runs the existing checkpointed team review. A partial result returns the saved `case` and `paused: true`. Inspect the latest case and run history, then call `teamReview` with its ID to resume. Avoid replaying `create` for the same record. A successful review has no automatic grade, human signature or external action.
+
+`state.studio` stores the onboarding and review preferences. `agent.persona` stores versioned voice, suit index, SOUL.md and USER.md as strings in the vault. Subsequent case runs include `agentName` and `identityVersion`. Prior identity text is not archived as a version history. Name, voice and role can appear in run instructions. The contents of the two Markdown fields are included as unprivileged text in connected case context, chief chat and the chief’s model-generated onboarding question. They are excluded from the lesson editor and tool selection call. Guided mode uses fixed style wording and no free-form Markdown inference.
+
+
+## Setup and account commands
+
+| Command | Input fields and effects |
+| --- | --- |
+| unlock | `password` of 10–512 characters and boolean `create`. Existing workspaces require false. |
+| lock | Clears the active service session and pending connection. |
+| connect | Starts ChatGPT consent and returns `url`. Complete the browser flow. |
+| welcome | Records acknowledgement of the connection notice. |
+| models | `provider` and optional `apiKey`. Returns `models`. Provider IDs are `plan`, `api`, `ollama` and `guided`. Guided requires no model. |
+| provider | `provider`, `model` for a connected provider, optional `apiKey` when configuring API. Validates the selected model against the catalog. |
+| disconnect | `provider` equal to `plan` or `api`. Returns `revoked`. Removing an API key locally does not revoke it at its issuer. |
+| question | `name` (60), `job` (100), `company` (80), `business` (600), `focus` (600). Saves onboarding state and a follow-up question. |
+| profile | The five profile fields and optional `question` (300) and `detail` (600). Replaces the editable workspace brief. |
+| limits | Integer `limit` and `caps` map with an integer per role, each 0–100000. Month boundaries are UTC. |
+
+## Appointments and memory
+
+Role IDs are `chief`, `triage`, `analyst`, `lead`, `access`, `evidence`, `quality`, `ai`, `blue` and `policy`. `state.groups` maps each workflow label to its eligible specialist roles. `state.agents` stores appointments with immutable IDs, role, generation, active flag, name, score, strikes, working windows, lessons and model overrides.
+
+| Command | Input fields and effects |
+| --- | --- |
+| hire | `role`. Only a vacancy can be filled. |
+| replace | Appointment `id` and `reason`. Retires the appointment and moves open cases to its successor. |
+| dismiss | Appointment `id`. Only an active specialist without open cases is eligible. |
+| configure | Appointment `id`, `format` from `state.formats` and `tools` from `state.eligibleTools[role]`. Updates the shared role policy version. |
+| modelOverride | Appointment `id` and `model` from the current provider, or empty to restore the default. |
+| remember | Appointment `id`, `scope` matching an eligible workflow or `All workflows`, `text` (600), optional `pinned`, `expires` and participating case `source`. |
+| forget | Appointment `id` and `lesson` ID. Removes a private note. |
+| clearContext | Appointment `id` and `case` ID. Clears the working window only. |
+
+The model context is built on each run. Working entries are the last eight per case and appointment, each capped at 800 characters. After scope and expiry checks, private recall selects at most four notes. `capacity` summarizes eligible appointments, `record` summarizes case metadata, `history` returns up to four decisions, `dates` lists up to sixteen date-like strings, `tasks` lists up to ten open follow-ups and `checklist` invokes the bundled MCP handbook with the workflow name. Extracted date-like strings do not establish validity.
+
+## Case commands
+
+`create` returns `case` containing a new opaque identifier. Other commands in this table require that case ID as `id`. A displayed number such as SEC-004 is a human label. Review outputs live in `work`, `decisions`, `opinions` and `messages`. Human disposition records live in `signoffs`.
+
+| Command | Fields and behavior |
+| --- | --- |
+| create | `title` (130), `owner` (100), `group`, `priority`, `source` (250), `notes` (12000), optional boolean `smart` for model routing. |
+| assign | `role` within the case workflow. Owner override has no grade. |
+| amend | `owner` and `note` (3000), subject to combined size. Advances the evidence revision. |
+| draft | Produces a brief. Grade the last draft first. Optional `plan` can request enabled-tool selection when using a model. |
+| peer | Requests a second opinion on the latest current draft. A draft has at most one peer opinion. |
+| teamReview | Runs or resumes a brief, second opinion and chief handoff. Completed stages are checkpointed. |
+| ask | `to` equal to `chief` or `agent`, `question` (800) and optional `plan`. Selection may add one model request. |
+| task | `title` (160), `owner` (100), `due`. |
+| toggleTask | `task` ID. Changes open to done or done to open. Avoid blind retries. |
+| review | `kind` naming an output collection, `item` ID, `verdict` in `correct`, `escalate`, `blocked`, `error` and `reason` (400). Optionally set `saveLesson` and `lesson` (600). Each item accepts one grade. |
+| resolve | `outcome` equal to `Verified`, `Risk accepted`, `Needs work` or `Inconclusive`. Include `signer` (100), `evidence` (600) and `detail` (200). Use a future expiry date for accepted risk. |
+| reopen | Reopens a terminal decision. If needed, assigns an active successor to the previous role. |
+
+Example payload for `create`, with an illustrative revision
+
+```json
+{"rev":12,"group":"Access review","title":"Check approval records","priority":"Normal","owner":"Sample owner","source":"Register A","notes":"One approval date is missing.","smart":false}
+```
+
+## Learning and extensions
+
+| Command | Fields and behavior |
+| --- | --- |
+| curation | `enabled` boolean. Controls suggestions and age-based archival. |
+| approveRule | Pending procedure `id`, final `text` (450). Archives any older active version in the same scope. |
+| reflectRule | Pending `id`. Sends a single revision request through that role’s selected model. It is recorded in request usage and activity, outside the case run list. |
+| rejectRule | Pending `id`. Rejected versions cannot be restored. |
+| pinRule | Active `id`. Toggles protection against age-based archival. |
+| archiveRule | Active or paused `id`. Removes the procedure from use. |
+| restoreRule | Previously approved paused or archived `id` belonging to an active appointment. |
+| install, uninstall | Catalog `id`. Uninstalling `handbook` revokes checklist grants. |
+| addSkill | Unique `name` (60), `group` and `text` (450). Saves an uninstalled local skill. |
+| removeSkill | Local skill `id`. Must be uninstalled. |
+| addServer | `name` (60), `url` (600), optional `bearer` (2000). Returns `id` and `catalog` after successful discovery. |
+| browse | Connector `id` or `builtin`. Omit `uri` to discover, or pass a listed URI (2000) for a bounded resource preview under `catalog`. |
+| removeServer | Custom connector `id`. Removes the local endpoint and credential. |
+
+The procedure key is appointment ID, workflow and run kind. Version numbers apply within that key. A source reference links the case, output collection and graded item. Each use can be traced from a case run to a procedure ID and any installed skill names and versions. Counts are descriptive and do not establish causation. Restoring a version reactivates its existing counters.
+
+## Data lifecycle
+
+`vault.py` persists a single JSON document in SQLite using a new AES-GCM nonce on each save and a passphrase-derived key. `rev` protects against conflicting saves. `memory.prepare` and `academy.prepare` add defaults when reading older workspaces. Strong multi-user isolation, independent audit storage, online migrations, granular evidence erasure and third-party executable plugins are not implemented. Copy a stopped workspace before upgrading. See INSTALL.md and HELP.md for workspace management and evaluation limits.
