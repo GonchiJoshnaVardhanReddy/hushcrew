@@ -1,6 +1,7 @@
 @echo off
 setlocal EnableExtensions DisableDelayedExpansion
 title Uninstall hushcrew
+set "PSModulePath=%SystemRoot%\System32\WindowsPowerShell\v1.0\Modules"
 if not defined LOCALAPPDATA goto :error
 if not defined APPDATA goto :error
 set "ROOT=%LOCALAPPDATA%\Programs\hushcrew"

@@ -8,6 +8,7 @@ set "SOURCE=%~dp0"
 set "RUNTIME=%ROOT%\runtime-__RUNTIME__"
 set "PY=%RUNTIME%\env\Scripts\python.exe"
 set "PWS=%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe"
+set "PSModulePath=%SystemRoot%\System32\WindowsPowerShell\v1.0\Modules"
 set "WORK="
 if not exist "%SOURCE%app\start.py" (
     echo Extract the entire ZIP before running Install hushcrew.
@@ -50,7 +51,7 @@ if not defined URL (
 )
 echo Downloading the hushcrew runtime manager...
 "%SystemRoot%\System32\curl.exe" -q --proto "=https" --proto-redir "=https" --fail --location --retry 2 --connect-timeout 30 --output "%WORK%\uv.zip" "%URL%" || goto :error
-"%PWS%" -NoProfile -NonInteractive -Command "$ErrorActionPreference='Stop'; $z=Join-Path $env:WORK 'uv.zip'; if((Get-FileHash -Algorithm SHA256 -LiteralPath $z).Hash -ne $env:EXPECTED){throw 'Wrong download checksum'}; Expand-Archive -LiteralPath $z -DestinationPath (Join-Path $env:WORK 'tools')" || goto :error
+"%PWS%" -NoProfile -NonInteractive -Command "$ErrorActionPreference='Stop'; $z=Join-Path $env:WORK 'uv.zip'; $sha=[System.Security.Cryptography.SHA256]::Create(); try{$hash=[BitConverter]::ToString($sha.ComputeHash([IO.File]::ReadAllBytes($z))).Replace('-','')}finally{$sha.Dispose()}; if($hash -ne $env:EXPECTED){throw 'Wrong download checksum'}; Add-Type -AssemblyName System.IO.Compression.FileSystem; [IO.Compression.ZipFile]::ExtractToDirectory($z,(Join-Path $env:WORK 'tools'))" || goto :error
 set "UV="
 for /r "%WORK%\tools" %%F in (uv.exe) do if exist "%%~fF" set "UV=%%~fF"
 if not defined UV goto :error
