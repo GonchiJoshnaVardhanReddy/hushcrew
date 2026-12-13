@@ -262,6 +262,70 @@ class Watch(unittest.TestCase):
         self.assertFalse(watch.health()["backupError"])
         self.assertEqual(len(self.load()["cases"]),1)
 
+    def test_overdue_queue_precedes_new_urgent_and_escalates_once(self):
+        self.event("low-old","Low")
+        self.event("normal-old","Normal")
+        s=self.load()
+        watch.add_queue(s,alerts.scan(s)[0])
+        for item in watch.config(s)["queue"]:
+            day="01" if item["row"][-1]=="Low" else "04"
+            item["received"]=f"2020-01-{day}T00:00:00+00:00"
+        vault.save(s,self.key)
+        self.event("urgent-new","Urgent")
+        self.cycle()
+        s=self.load()
+        self.assertEqual(s["cases"][0]["priority"],"Low")
+        self.assertTrue(s["cases"][0]["escalatedAt"])
+        status=watch.health()
+        self.assertEqual(status["queueOverdue"],1)
+        self.assertEqual(status["overdue"],1)
+        self.assertGreater(status["oldestWait"],86400)
+        self.assertFalse(watch.healthy(status))
+        path=Path(os.environ["HUSHCREW_DIR"])/"health.prom"
+        watch.export_metrics(path,status)
+        self.assertIn("hushcrew_queueoverdue 1",path.read_text())
+        self.cycle()
+        self.cycle()
+        self.assertEqual(watch.health()["queueOverdue"],0)
+        self.assertEqual(watch.health()["oldestWait"],0)
+        self.assertEqual(len([e for e in self.load()["log"] if e["action"]=="Acknowledgment overdue"]),2)
+
+    def test_full_queue_refills_from_source_without_duplicate(self):
+        with patch("watch.MAX_QUEUE",2):
+            for n in range(5):
+                self.event(str(n))
+            self.cycle()
+            self.assertTrue(watch.health()["capacity"])
+            for _ in range(5):
+                self.cycle()
+            self.assertFalse(watch.health()["capacity"])
+            self.assertEqual(len({c["alertKey"] for c in self.load()["cases"]}),5)
+            self.assertEqual(len(self.load()["cases"]),5)
+
+    def test_continuous_resumes_only_missing_stage(self):
+        self.post("continuous",enabled=True)
+        import runtime
+        original=runtime.perform
+        async def interrupted(s,key,c,agent,kind,*args,**kwargs):
+            if kind=="Chief handoff":
+                raise TimeoutError()
+            return await original(s,key,c,agent,kind,*args,**kwargs)
+        with patch("runtime.perform",side_effect=interrupted):
+            self.post("create",title="Access",group="Access review",priority="High",owner="Sam",notes="Confirm date",source="Record")
+        s=self.load()
+        c=s["cases"][0]
+        self.assertEqual(c["automation"],"Paused")
+        self.assertTrue(watch.retryable(s,c))
+        c["watchJob"]["next"]=0
+        vault.save(s,self.key)
+        self.cycle()
+        c=self.load()["cases"][0]
+        self.assertEqual(c["watchJob"]["attempts"],2)
+        self.assertEqual([len(c[k]) for k in ("work","opinions","messages","followups")],[1,1,1,2])
+        self.assertEqual(c["automation"],"Ready for human review")
+        self.cycle()
+        self.assertEqual(self.load()["cases"][0]["watchJob"]["attempts"],2)
+
     def test_burst(self):
         for i in range(12):
             self.event(str(i))

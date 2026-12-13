@@ -157,7 +157,7 @@ class Pages:
         top=row(surface)
         label(top,"Background reviews · "+h["status"],17,INK,True,True,1)
         button(top,"Refresh",lambda:self.send("syncWatch"),"link")
-        ready=o["connected"] or any(x["enabled"] for x in self.s["alertSources"])
+        ready=self.s["studio"].get("continuous") or o["connected"] or any(x["enabled"] for x in self.s["alertSources"])
         if full:
             if o["enabled"]:
                 button(top,"Stop monitoring",lambda:self.send("background",dict(enabled=False)))
@@ -187,6 +187,10 @@ class Pages:
         for key,description in (("invalid","File errors"),("pagerError","PagerDuty unavailable"),
             ("backupError","Recovery copy failed"),("capacity","Queue or page limit"),("suspended","Queued alerts paused")):
             if h.get(key):text.append(description)
+        if h.get("queued"):
+            text.append("Oldest wait "+str(h.get("oldestWait",0)//60)+" min")
+        if h.get("queueOverdue"):
+            text.append(str(h["queueOverdue"])+" overdue before assignment")
         if o.get("slack",{}).get("attempts"):
             text.append("Slack delivery held" if o["slack"]["blocked"] else "Slack retry scheduled")
         if o["enabled"] and not ready:text.append("Reconnect a source")
@@ -275,20 +279,41 @@ class Pages:
         bottom.addStretch()
     def chat(self,b):
         a=self.chief()
-        if not a["thread"]:
-            from datetime import datetime
-            hour=datetime.now().hour
-            greeting="Good morning" if hour<12 else "Good afternoon" if hour<18 else "Good evening"
-            b.addSpacing(35)
-            put(b,Honey(),align=Qt.AlignHCenter)
-            label(b,greeting+", "+self.s["profile"]["name"].split()[0],31,INK,True,True).setAlignment(Qt.AlignCenter)
-            b.addSpacing(12)
-        top=row(b,style="card",pad=16)
+        s=self.s
+        ops=s.get("operations",{})
+        cases=[c for c in s["cases"] if c["state"] not in CLOSED]
+        cases.sort(key=lambda c:(["Urgent","High","Normal","Low"].index(c["priority"]),c["number"]))
+        top=row(b)
         info=box(top,gap=3,stretch=1)
-        title(info,a["name"])
-        small(info,"Security chief   ·   "+a["persona"]["voice"]+"   ·   "+PROVIDERS[self.s["provider"]])
+        label(info,a["name"],28,INK,True,True)
+        small(info,"Security chief   /   "+PROVIDERS[s["provider"]])
         button(top,"Delegate",lambda:self.new_case(True),"primary")
-        if a["thread"]: button(top,"Clear",lambda:self.confirm("Clear this conversation? Cases will stay.","clearChat",{}))
+        if a["thread"]:button(top,"Clear chat",lambda:self.confirm("Clear this conversation? Cases will stay.","clearChat",{}))
+        shift=box(b,"card",18,gap=12)
+        line=row(shift)
+        title(line,"Current shift")
+        line.addStretch()
+        button(line,"Monitoring · "+ops.get("health",{}).get("status","Off"),lambda:self.go("integrations"),"link")
+        stats=row(shift,gap=16)
+        for count,name in ((len(cases),"Open cases"),(sum(c["priority"]=="Urgent" for c in cases),"Urgent"),
+                           (sum(c["state"]=="Review" or any(not o["grade"] for o in c["opinions"]) for c in cases),"For review"),
+                           (sum(a["active"] for a in s["agents"]),"On the team")):
+            metric=box(stats,gap=1,stretch=1)
+            label(metric,str(count),24,INK,True)
+            small(metric,name)
+        sep(shift)
+        task=row(shift)
+        if cases:
+            first=cases[0]
+            detail=box(task,gap=4,stretch=1)
+            small(detail,ref(first)+"   /   "+first["priority"]+"   /   "+self.agent_name(first["agent"]))
+            title(detail,short(first["title"],74))
+            step=s.get("plans",{}).get(first["id"],{}).get("next")
+            if step:small(detail,step["owner"]+" · "+step["title"])
+            button(task,"Open case",lambda:self.go("case",first["id"]))
+        else:
+            label(task,"No open cases",14,INK,True,True,1)
+            button(task,"Connect alerts",lambda:self.go("integrations"),"link")
         ask=box(b,"card",16)
         if self.s["provider"]=="guided":small(ask,"Ask about priorities, staffing, budget or learning. Delegate a case for a full team review.")
         entry=row(ask)
@@ -299,10 +324,18 @@ class Pages:
         submit=lambda:self.send("chiefChat",dict(question=q.text()))
         q.returnPressed.connect(submit)
         button(entry,"Send",submit,"primary")
-        presets=row(ask)
-        for text in ("What’s open?","Who’s on the team?","Check my budget","What’s due?"):
-            button(presets,text,lambda t=text:self.send("chiefChat",dict(question=t)),"link")
-        presets.addStretch()
+        if not a["thread"]:
+            crew=box(b,"card",16)
+            heading=row(crew)
+            title(heading,"Agent activity")
+            heading.addStretch()
+            button(heading,"View runs",lambda:self.go("runs"),"link")
+            if not s["runs"]:small(crew,"Delegate a case to see the crew’s work here.")
+            for run in s["runs"][:3]:
+                line=row(crew)
+                label(line,self.agent_name(run["agent"]),14,INK,True,True,1)
+                label(line,run["kind"],13,MUTED,False,True,2)
+                badge(line,run["status"])
         for turn in reversed(a["thread"]):
             card=box(b,"card",19)
             label(card,turn["question"],15,INK,True,True)
@@ -703,6 +736,15 @@ class Pages:
             badge(f,"On" if on else "Off")
             button(f,"Turn off" if on else "Turn on",lambda a=action,k=key,n=on:self.send(a,{k:n if a=="motion" else not n}))
         small(c,"An automatic review can use three model requests. Model changes turn off automatic review.")
+        mode=bool(s["studio"].get("continuous"))
+        small(c,"Continuous review creates owner to-dos, reviews new evidence and makes one correction after a material error on enrolled cases. Monitoring retries interrupted reviews.")
+        if mode:
+            button(c,"Stop continuous review",lambda:self.send("continuous",dict(enabled=False)))
+        else:
+            button(c,"Enable continuous review",lambda:self.confirm(
+                "Automatically review future owner-created cases, new evidence and one correction per version? "
+                "Each attempt may send case data to your selected model and use three requests. Monitoring can retry twice. "
+                "You grade and close cases. Connected alert feeds have separate controls.","continuous",dict(enabled=True)))
         limits=box(b,"card",18)
         f=row(limits)
         title(f,"Monthly request limits")
@@ -725,7 +767,7 @@ class Pages:
         for p,on in [("api",s["hasKey"]),("plan",s["plan"])]:
             if on:button(conn,"Disconnect "+PROVIDERS[p],lambda k=p:self.confirm("Remove this connection from the workspace? Check linked accounts with your provider separately.","disconnect",dict(provider=k)),"danger")
         about=box(b,"card",18)
-        title(about,"hushcrew by rahasec   ·   0.10.0")
+        title(about,"hushcrew by rahasec   ·   0.11.0")
         from start import workspace_dir
         small(about,"Your workspace is stored at "+str(workspace_dir())+". Quit the app before backing up this folder.")
         small(about,"Monitoring saves up to seven daily encrypted copies in the recovery folder. Manual copies are kept until you remove them. Store a copy off this device.")

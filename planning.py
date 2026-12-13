@@ -42,6 +42,21 @@ CHECKS={
 }
 
 
+def owner_checks(s,c):
+    """Schedule concrete owner checks without a fourth model request."""
+    from datetime import datetime,timedelta,timezone
+    import runtime
+    version=c.get("evidenceVersion",0)
+    if c.get("checkedVersion")==version:
+        return
+    due=datetime.now(timezone.utc).date()+timedelta(days={"Urgent":0,"High":1,"Normal":3,"Low":7}[c["priority"]])
+    for title in (CHECKS[c["group"]],"Compare both reviews and record the evidence for your decision"):
+        runtime.change_task(s,c,dict(title=f"Evidence {version+1} · {title}",owner=c["owner"],
+                                      due=due.isoformat()),"task")
+        c["followups"][-1].update(origin="Continuous review",plannedVersion=version)
+    c["checkedVersion"]=version
+
+
 async def add_tasks(s,key,c,infer):
     """Use the model for titles only. Scope, due dates and ownership stay server-side."""
     import json

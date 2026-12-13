@@ -3,7 +3,7 @@ from pathlib import Path
 import hashlib, json, os, plistlib, re, subprocess, sys, tarfile, tempfile, time, zipfile
 
 output = Path(sys.argv[1]).resolve() if len(sys.argv)>1 else Path(__file__).resolve().parents[2]
-release = "hushcrew-0.10.0"
+release = "hushcrew-0.11.0"
 python = sys.executable
 def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
@@ -70,7 +70,7 @@ def test(work):
                     if subprocess.run([python,app/"start.py","--check-idle"],env=env,capture_output=True).returncode:
                         break
                     time.sleep(.1)
-                else:raise RuntimeError("Native window did not acquire the workspace")
+                else:raise RuntimeError("Native window did not acquire the workspace. "+(work/"desktop.log").read_text()[-600:])
                 time.sleep(1.8)
                 assert proc.poll() is None,(work/"desktop.log").read_text()
                 assert "busy" in run(*uninstall,expect=False)
@@ -138,7 +138,7 @@ def test(work):
     assert not macremove[0].is_symlink() and digest(db)==original
     print("Mac install, launch and remove shell paths OK in Linux simulation. No macOS UI tested.")
 
-    deb=output/"hushcrew_0.10.0_all.deb"
+    deb=output/"hushcrew_0.11.0_all.deb"
     if deb.exists():
         run("dpkg-deb","--info",deb)
         run("dpkg-deb","-x",deb,work/"deb")

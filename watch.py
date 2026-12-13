@@ -1,4 +1,4 @@
-"""Opt-in defensive review worker. No network listener or remote write operations."""
+"""Opt-in defensive review worker. No network listener. Optional outbound status updates."""
 import argparse
 import asyncio
 import tempfile
@@ -64,7 +64,7 @@ def pager_ready(s):
 
 
 def enabled(s):
-    return pager_ready(s) or any(f["enabled"] for f in alerts.describe(s))
+    return bool(s.get("studio",{}).get("continuous")) or pager_ready(s) or any(f["enabled"] for f in alerts.describe(s))
 
 
 def heartbeat(status,**metrics):
@@ -89,12 +89,28 @@ def health():
     return {"status":"Offline"}
 
 
+def due_at(received,priority):
+    return datetime.fromisoformat(received).timestamp()+SLA[priority]*60
+
+
+def queue_deadline(entry):
+    return due_at(entry["received"],entry["row"][-1])
+
+
+def queue_metrics(s,clock):
+    queue=config(s).get("queue",[])
+    return dict(queued=len(queue),
+                suspended=sum(x["scope"]!=scope(s,x["row"][0]) for x in queue),
+                queueOverdue=sum(queue_deadline(x)<=clock for x in queue),
+                oldestWait=max([0]+[int(clock-datetime.fromisoformat(x["received"]).timestamp()) for x in queue]))
+
+
 def attention(s,clock):
     rows=[]
     for c in s["cases"]:
         if c.get("feed") in (None,"sample") or c["state"] in CLOSED or c.get("acknowledged"):
             continue
-        deadline=datetime.fromisoformat(c.get("received",c["created"])).timestamp()+SLA[c["priority"]]*60
+        deadline=due_at(c.get("received",c["created"]),c["priority"])
         rows.append(dict(id=c["id"],number=c["number"],priority=c["priority"],
                          deadline=deadline,overdue=clock>=deadline))
     return sorted(rows,key=lambda r:r["deadline"])
@@ -107,7 +123,7 @@ def describe(s):
     if not running(s):
         info={"status":"Stopped"}
     info={key:val for key,val in info.items() if key in
-          ("status","checked","invalid","capacity","overdue","held","suspended","pagerError","queued","sourcesReady","deliveryError","deliveryPending","backupError")}
+          ("status","checked","invalid","capacity","overdue","held","suspended","pagerError","queued","sourcesReady","deliveryError","deliveryPending","backupError","queueOverdue","oldestWait")}
     if info.get("status") not in ("Running","Reviewing","Attention","Error","Starting","Stale","Stopped","Offline"):
         info={"status":"Offline"}
     return dict(enabled=running(s),health=info,signIn=signin.status(),slack=notifications.status(s),queued=len(cfg.get("queue",[])),
@@ -210,8 +226,24 @@ def add_queue(s,rows):
             break
         queue.append(dict(row=list(row),scope=consent,received=now()))
         known.add(row[1])
-    queue.sort(key=lambda x:SLA[x["row"][-1]])
+    queue.sort(key=queue_deadline)
     return overflow
+
+
+def enrolled(s,c):
+    return bool(c.get("continuous")) and c["continuous"]==s["studio"].get("continuous")
+
+
+async def continuous_review(s,key,c):
+    """Persist a single owner-authorized review before calling any provider."""
+    import planning
+    version=c.get("evidenceVersion",0)
+    planning.owner_checks(s,c)
+    c.update(automation="Assigned",watchJob=dict(attempts=0,next=0,scope=alerts.binding(s),
+             agent=c["agent"],version=version,held=False,continuous=c["continuous"],
+             prior=c["work"][-1]["id"] if c["work"] else None))
+    await run_job(s,key,c,time.time())
+    return dict(case=c["id"],paused=c["automation"]=="Paused")
 
 
 def retryable(s,c):
@@ -220,6 +252,10 @@ def retryable(s,c):
         return False
     if c.get("evidenceVersion",0)!=job["version"] or c["agent"]!=job["agent"] or len(c["decisions"])!=1:
         return False
+    if job.get("continuous"):
+        if not enrolled(s,c) or job["continuous"]!=c["continuous"] or job["scope"]!=alerts.binding(s):
+            return False
+        return not c["work"] or not c["work"][-1]["grade"] or c["work"][-1]["id"]==job["prior"]
     if c["work"] and c["work"][-1]["grade"]:
         return False
     return job["scope"]==scope(s,c["feed"])
@@ -258,11 +294,11 @@ async def dispatch(s,key,clock):
     queue=config(s).get("queue",[])
     existing={c.get("alertKey") for c in s["cases"]}
     queue[:]=[e for e in queue if e["row"][1] not in existing]
-    work=[(SLA[c["priority"]],0,c) for c in s["cases"] if retryable(s,c)
+    work=[(due_at(c.get("received",c["created"]),c["priority"]),0,c) for c in s["cases"] if retryable(s,c)
           and not c["watchJob"].get("held") and c["watchJob"]["next"]<=clock]
     for entry in queue:
         if entry["scope"]==scope(s,entry["row"][0]):
-            work.append((SLA[entry["row"][-1]],1,entry))
+            work.append((queue_deadline(entry),1,entry))
             break
     if not work:
         return False
@@ -280,6 +316,16 @@ async def dispatch(s,key,clock):
         c=item
     await run_job(s,key,c,clock)
     return True
+
+
+def mark_overdue(s,overdue):
+    changed=False
+    for c in s["cases"]:
+        if c["id"] in overdue and not c.get("escalatedAt"):
+            c["escalatedAt"]=now()
+            log(s,"Acknowledgment overdue",f"SEC-{c['number']:03} · {c['priority']}")
+            changed=True
+    return changed
 
 
 async def cycle(key,generation,*,drain=False):
@@ -312,17 +358,11 @@ async def cycle(key,generation,*,drain=False):
         clock=time.time()
         due=attention(s,clock)
         overdue={r["id"] for r in due if r["overdue"]}
-        changed=False
-        for c in s["cases"]:
-            if c["id"] in overdue and not c.get("escalatedAt"):
-                c["escalatedAt"]=now()
-                log(s,"Acknowledgment overdue",f"SEC-{c['number']:03} · {c['priority']}")
-                changed=True
+        changed=mark_overdue(s,overdue)
         if changed:
             vault.save(s,key)
-        suspended=sum(x["scope"]!=scope(s,x["row"][0]) for x in queue)
-        metrics=dict(queued=len(queue),invalid=len(issues),pagerError=failed,capacity=limited or overflow,
-                     overdue=len(overdue),sourcesReady=enabled(s),held=len(describe(s)["held"]),suspended=suspended)
+        metrics=dict(**queue_metrics(s,clock),invalid=len(issues),pagerError=failed,capacity=limited or overflow,
+                     overdue=len(overdue),sourcesReady=enabled(s),held=len(describe(s)["held"]))
         heartbeat("Reviewing",**metrics)
         old=len(queue)
         worked=await dispatch(s,key,clock)
@@ -343,13 +383,17 @@ async def cycle(key,generation,*,drain=False):
                     raise Busy("Workspace changed.")
                 heartbeat("Reviewing",**metrics)
                 worked=await dispatch(s,key,time.time())
-    metrics.update(queued=len(queue),held=len(describe(s)["held"]),
-                   suspended=sum(x["scope"]!=scope(s,x["row"][0]) for x in queue))
     with mutex("writer"):
         fresh=vault.load(key)
         if config(fresh).get("generation")!=generation:
             return False
-        if await notifications.deliver(fresh):
+        # Recompute after assignment, which can take longer than a deadline.
+        clock=time.time()
+        late={r["id"] for r in attention(fresh,clock) if r["overdue"]}
+        changed=mark_overdue(fresh,late)
+        metrics.update(**queue_metrics(fresh,clock),held=len(describe(fresh)["held"]),
+                       overdue=len(late),sourcesReady=enabled(fresh))
+        if await notifications.deliver(fresh) or changed:
             vault.save(fresh,key)
         try:
             recovery.snapshot(key,daily=True)
@@ -358,7 +402,7 @@ async def cycle(key,generation,*,drain=False):
             metrics["backupError"]=True
         channel=notifications.status(fresh)
         metrics.update(deliveryError=bool(channel["attempts"]),deliveryPending=channel["pending"])
-    bad=not metrics["sourcesReady"] or any(metrics[k] for k in ("invalid","pagerError","capacity","overdue","held","suspended","deliveryError","backupError"))
+    bad=not metrics["sourcesReady"] or any(metrics[k] for k in ("invalid","pagerError","capacity","overdue","held","suspended","deliveryError","backupError","queueOverdue"))
     heartbeat("Attention" if bad else "Running",**metrics)
     return True
 
@@ -467,7 +511,7 @@ def control(s,key,data):
             raise Problem("Stopped. Check the Windows sign-in setting and remove the Hushcrew startup shortcut.") from None
         log(s,"Background reviews stopped","No new checks will start.")
         return
-    require(enabled(s),"Connect an alert source first.")
+    require(enabled(s),"Connect an alert source or enable continuous review first.")
     with mutex("supervisor"),mutex("worker"):
         generation=uid()
         cfg["generation"]=generation
@@ -484,14 +528,14 @@ def control(s,key,data):
 
 def healthy(result):
     return result.get("status") in ("Running","Reviewing") and result.get("sourcesReady") and not any(
-        result.get(k) for k in ("invalid","pagerError","capacity","overdue","held","suspended","deliveryError","backupError"))
+        result.get(k) for k in ("invalid","pagerError","capacity","overdue","held","suspended","deliveryError","backupError","queueOverdue"))
 
 
 def export_metrics(path,result):
     """A separate probe can export even if the review worker has crashed."""
     require(path.suffix==".prom","Choose a Prometheus textfile ending in .prom.")
     data=dict(healthy=int(bool(healthy(result))),heartbeat_seconds=int(result.get("checked",0)))
-    for key in ("queued","invalid","overdue","held","suspended","capacity","pagerError","deliveryError","deliveryPending","backupError"):
+    for key in ("queued","invalid","overdue","held","suspended","capacity","pagerError","deliveryError","deliveryPending","backupError","queueOverdue","oldestWait"):
         data[key.lower()]=int(result.get(key,0))
     text="".join(f"hushcrew_{name} {value}\n" for name,value in data.items())
     with tempfile.NamedTemporaryFile(mode="w",dir=path.parent,delete=False) as out:

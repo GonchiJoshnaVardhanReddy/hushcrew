@@ -1,5 +1,5 @@
 hushcrew by rahasec
-Desktop 0.10.0  /  Local security desk
+Desktop 0.11.0  /  Local security desk
 
 Get started
 
@@ -86,6 +86,17 @@ Use Ctrl on Windows and Linux, or Command on macOS.
 Privacy and exit
 
 Stop monitoring in Integrations before you quit if you want all review work to end. Closing the window alone leaves an enabled worker running. Finish an active review first. Before copying or restoring data, close all instances. Settings lists your workspace folder. Back it up together with any manually exported files. For a shared machine, use a separate operating-system account. This preview is built for a single owner.
+
+## Continuous review
+
+Choose **Settings → Enable continuous review**. This also turns on automatic review for future owner-created cases and delegations. You can opt out when creating a case. Existing cases are unchanged. Only sanitized records should be added. Use Guided mode for local checklists or choose a model for generated text.
+
+1. The chief assigns a specialist and schedules two owner checks with due dates. A separate reviewer checks the brief. The chief compares both accounts and prepares a handoff.
+2. After grading the current brief, add new evidence to trigger another review and a new pair of checks. Previously assigned checks remain in the case. Marking the latest brief as a material error starts at most one correction per evidence version. A second error waits for you.
+3. For unattended retries choose **Integrations → Start monitoring** and leave the machine awake. Completed stages are checkpointed. Each attempt may send the supplied record, profile, feedback and memory to the configured provider and use up to three model requests. Two retries are allowed. Check monthly request caps first. Review held cases manually.
+4. Stop continuous review in Settings to revoke enrollment. Enabling again only covers future cases. Changing models, restoring a backup or turning off automatic review also ends enrollment. Reassigning an individual case removes it from the continuous workflow. Check Integrations separately to stop background monitoring and connected alert feeds.
+
+Agents prepare records. The owner acknowledges alerts, verifies facts, grades work, completes owner checks and signs off. No remote remediation is performed.
 
 ## Restore a workspace
 

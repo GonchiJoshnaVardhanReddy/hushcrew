@@ -45,6 +45,8 @@ def validate_folder(path):
 
 
 def pause(s):
+    if s.get("studio",{}).pop("continuous",None):
+        s["studio"]["auto"]=False
     pager=s.get("private",{}).get("watch",{}).get("pager")
     if pager: pager["binding"]=None
     for k in s.get("feeds",{}):

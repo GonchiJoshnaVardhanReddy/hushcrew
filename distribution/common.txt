@@ -1,4 +1,4 @@
-hushcrew by rahasec  /  Desktop 0.10.0
+hushcrew by rahasec  /  Desktop 0.11.0
 
 hushcrew opens in its own Qt window. Closing the window leaves an enabled background worker running.
 Stop monitoring before upgrading or removing the app. A separate browser is only needed if you choose the optional

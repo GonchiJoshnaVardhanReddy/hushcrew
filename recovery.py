@@ -34,6 +34,7 @@ def offline(s):
     queue=s["private"].get("watch",{}).get("queue",[])
     s.update(private={"watch":{"queue":queue}},connectors=[],feeds={},provider="guided",model="",rev=0)
     s["studio"]["auto"]=False
+    s["studio"].pop("continuous",None)
     for agent in s["agents"]:
         agent["models"]={}
     for run in s.get("runs",[]):

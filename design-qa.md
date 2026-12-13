@@ -3,7 +3,7 @@
 ## Screens and interaction
 
 - [Sign-in](docs/screens/Sign-in.jpg) and [first connection](docs/screens/Connections.jpg) use the illustrated right edge at desktop widths. It moves above the form at phone widths. The character stays on these two screens. The sidebar contains text and counts only.
-- [Chief chat in light mode](docs/screens/Chief-light.jpg) and [dark mode](docs/screens/Chief-dark.jpg) show the same layout at 1487 × 1058. The honeycomb above the first message respects reduced motion and the in-app animation setting. It is decorative. Agent runs are the record of actual activity.
+- [Chief chat in light mode](docs/screens/Chief-light.jpg) and [dark mode](docs/screens/Chief-dark.jpg) show the same layout at 1487 × 1058. The shift view ranks open cases and shows real agent activity. Agent runs are the record of actual activity.
 - [Integrations](docs/screens/Integrations.jpg) shows the category filter and the separate paths for alerts and reference material. The web client switches to one column for phones.
 - [Sample inbox](docs/screens/Inbox.png) shows the offline preview at 1440 × 940. [Mobile review](docs/screens/Review-mobile.jpg) is a full-page capture from a 390 × 844 viewport.
 - [Native desktop](docs/screens/Desktop.png) and [native dark mode](docs/screens/Desktop-dark.png) show the Qt application on Linux at 1290 × 820. The desktop uses a table for the queue and tinted surfaces over a gradient. The web app uses a reading pane and backdrop blur.

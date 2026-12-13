@@ -49,7 +49,16 @@ def main():
             root=Path(os.environ["LOCALAPPDATA"])/"Programs"/"hushcrew"
             if root.exists():
                 raise RuntimeError("Expected a clean runner")
-            run(verify("-Setup.exe"),"/S")
+            try:
+                run(verify("-Setup.exe"),"/S")
+            except subprocess.CalledProcessError:
+                # Repeat the same installer in a console to collect diagnostics.
+                import zipfile
+                with zipfile.ZipFile(verify("-Windows.zip")) as archive:
+                    archive.extractall(work)
+                subprocess.run(["cmd.exe","/d","/c","Install hushcrew.cmd","/installer"],
+                               cwd=work/"hushcrew Windows",timeout=360)
+                raise
             py,=root.glob("runtime-*/env/Scripts/python.exe")
             link=Path(os.environ["APPDATA"])/"Microsoft/Windows/Start Menu/Programs/hushcrew Desktop/hushcrew.lnk"
             if not link.is_file():

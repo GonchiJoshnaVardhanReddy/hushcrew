@@ -147,6 +147,8 @@ function guidePanel(){
 function settingsTools(){
   return `<section class="card station"><div class="bar"><h2>Chief &amp; review mode</h2>${autoButton()}</div>
   <div class="pad"><p>${preferences().auto?"New cases automatically run the specialist, peer and chief handoff unless you opt out.":"New cases stop after assignment unless you select team review. Delegate always runs all three stages."}</p>
+    <p>Continuous review adds owner to-dos, revisits new evidence and corrects a material error once per evidence version. Background monitoring retries interrupted reviews.</p>
+    ${btn("continuousPrompt",preferences().continuous?"Stop continuous review":"Enable continuous review")}
     <div class="plugbar">${btn("identity","Customize "+chief().name,"Pencil","secondary",chief().id)}
     ${btn("walk","Replay guide","CircleHelp","secondary","0") }${btn("motion4",motionLabel(),"Pause","bare")}</div></div></section>`;
 }
@@ -193,7 +195,6 @@ function overview(){
     `<section class="recents"><div class="wing"><h2>Recent activity</h2>${btn("nav","View all","","bare","activity")}</div>${events(3)}</section>`;
 }
 
-const prompts4=["What needs review first?","Who’s on the team?","How much budget is left?","What’s due?"];
 function inferredWorkflow(text){
   for(const [match,group] of [[/\b(ai|llm|model|consent)\b/i,"AI security"],[/access|permission|approval|account/i,"Access review"],[/handoff|incident|timeline/i,"Incident handoff"],[/alert|notification|triage/i,"Alert review"],[/release|fix|remediation/i,"Fix verification"],[/control|backup|attestation/i,"Control review"]]){
     if(match.test(text))return group;
@@ -203,22 +204,19 @@ function inferredWorkflow(text){
 function chiefPage(){
   const a=chief(),turns=a.thread||[],delegate=composing==="delegate";
 
-  return `<div class="commandhead"><div><div class="eyebrow morning">Security chief</div>
+  return `<div class="commandhead"><div><div class="eyebrow">Security chief</div>
     <h1>${chiefName()}</h1></div><div class="plugbar">${btn("identity","Customize","Pencil","secondary",a.id)}
       ${turns.length?btn("eraseThread","Clear chat","Trash2","bare"):""}</div></div>
-    <div class="talk-grid ${turns.length?"":"chat-start"}">
-    ${!turns.length?chiefWelcome():""}
+    <div class="chief-workspace"><div class="talk-grid ${turns.length?"":"chat-start"}">
     <section class="talk card">
       <div class="history" id="transcript" aria-label="Chief conversation" tabindex="0">
-      <div class="speech first-hello"><div><b>${chiefName()}</b><p>Hi ${safe(state.profile.name)}. ${safe(voiceHello[a.persona.voice])} Ask about your queue, or delegate a record for the team to review.</p></div></div>
       ${turns.map(t=>`<div class="speech mine"><div><small>You · ${when(t.at)}</small><p>${safe(t.question)}</p></div></div>
         <div class="speech"><div><b>${safe(t.by)}</b><small>${safe(t.method)} · v${t.version}</small>
           <p>${safe(t.answer)}</p>${t.case&&workflowCase(t.case)?btn("case","View "+caseNumber(workflowCase(t.case)),"ArrowUpRight","secondary",t.case):""}</div></div>`).join("")}</div>
       <div class="compose">
         ${switches([["ask","Ask"],["delegate","Delegate"]],composing,"compose")}
-        ${!delegate?`<div class="prompt-chips">${prompts4.map(v=>btn("suggest",v,"","quick",v)).join("")}</div>`:""}
         <form data-form="chief4">
-        ${area("message",delegate?"Record to review":"Message to "+a.name,delegate?"Paste sanitized evidence and what needs checking.":"What should I focus on today?",chatDraft,delegate?4000:1200,delegate?4:2)}
+        ${area("message",delegate?"Record to review":"Message to "+a.name,delegate?"Paste sanitized evidence and what needs checking.":"Ask about an alert, deadline or team decision…",chatDraft,delegate?4000:1200,delegate?4:2)}
         ${delegate?`<div class="pair">${select("group","Workflow",["Auto-select",...Object.keys(state.groups)])}
            ${input("source","Record reference","Example · register Q4","",250)}</div>
            <small id="matched">Suggested workflow · ${inferredWorkflow(chatDraft)}</small>`:""}
@@ -228,7 +226,8 @@ function chiefPage(){
         </form>
       </div>
     </section>
-    ${!turns.length?`<div class="shortcuts">${[["desk","Inbox","Prioritize cases"],["integrations","Integrations","Connect alerts"],["team","Your team","Review roles"],["runs","Agent runs","Inspect decisions"]].map(([id,title,hint])=>`<button class="card" data-act="nav" data-id="${id}">${title}<small>${hint}</small></button>`).join("")}</div>`:""}
+    </div>
+    ${shiftPanel()}
     </div>`;
 }
 function updateMatch(form){
@@ -295,6 +294,10 @@ async function harborClick(action,id,origin){
       break;
     }
     case "autoPrompt":showMode();break;
+    case "continuousPrompt":
+      if(preferences().continuous){await post("continuous",{enabled:false});render();break;}
+      dialog("Enable continuous review?",`<p>Future owner-created cases, new evidence and one correction per version run automatically. Each attempt may send case data to your model and use three requests. Background monitoring can retry twice. You grade and close cases. Connected alerts have separate controls.</p><div class="actions">${btn("continuousStart","Enable continuous review")}${btn("close","Cancel")}</div>`);break;
+    case "continuousStart":await post("continuous",{enabled:true});panel.close();render();break;
     case "autoSave":await post("autoReview",{enabled:!preferences().auto});panel.close();render();break;
     case "eraseThread":confirmAction("Clear this conversation?","Remove all saved messages for this chief. Cases and review records stay in the workspace.","clearChat","");break;
     case "clearChat":await post("clearChat");chatDraft="";panel.close();render();break;
@@ -304,7 +307,6 @@ async function harborClick(action,id,origin){
       if(id==="ask"&&text.length>1200){tell("Shorten the record before switching to Ask.");break;}
       chatDraft=text;composing=id;render();$('[name="message"]').focus();break;
     }
-    case "suggest":{const message=$('[name="message"]');message.value=id;message.focus();break;}
     default:return false;
   }
   return true;

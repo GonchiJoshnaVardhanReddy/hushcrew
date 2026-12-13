@@ -8,20 +8,6 @@ applyAppearance();
 function themeControl(){
   return `<button type="button" class="theme-control" data-act="theme" aria-label="Switch to ${appearance==="dark"?"light":"dark"} mode"><i></i><span>${appearance==="dark"?"Light":"Dark"}</span></button>`;
 }
-function glow(){
-  let dots="";
-  for(let q=-4;q<=4;q++)for(let r=-4;r<=4;r++){
-    const d=Math.max(Math.abs(q),Math.abs(r),Math.abs(q+r));
-    if(d>4||(d===4&&q*r===0))continue;
-    dots+=`<path class="ring-${d}" transform="translate(${(q+r/2)*10} ${8.75*r})" d="M0 -5.1 4.4 -2.5 4.4 2.5 0 5.1 -4.4 2.5 -4.4 -2.5Z"/>`;
-  }
-  return `<svg class="honey" viewBox="-50 -46 100 92" aria-hidden="true">${dots}</svg>`;
-}
-function chiefWelcome(){
-  const time=new Date().getHours(),greeting=time<12?"Good morning":time<18?"Good afternoon":"Good evening";
-  return `<div class="welcome-chief">${glow()}<h1>${greeting}, <b>${safe(state.profile.name.split(" ")[0])}</b></h1>
-    <p>${chiefName()} here. ${countReview()?countReview()+" awaiting review.":"You’re up to date."} What would you like to work on?</p></div>`;
-}
 function planCard(c){
   const p=state.plans?.[c.id];
   if(!p)return "";
@@ -37,15 +23,15 @@ function reportText(){
 function monitorCard(full=false){
   const o=state.operations;
   if(!o?.health)return "";
-  const h=o.health,first=o.attention[0],canStart=state.alertSources.some(x=>x.enabled)||o.connected;
+  const h=o.health,first=o.attention[0],canStart=state.studio?.continuous||state.alertSources.some(x=>x.enabled)||o.connected;
   if(!full&&!o.enabled&&!first&&!o.held.length)return "";
-  const warnings=[h.backupError?"Recovery copy failed":"",o.slack?.blocked?"Slack delivery held":o.slack?.attempts?"Slack retry scheduled":"",h.invalid?h.invalid+" file errors":"",h.pagerError?"PagerDuty unavailable":"",h.capacity?"Queue or page limit reached":"",
+  const warnings=[h.queueOverdue?h.queueOverdue+" overdue before assignment":"",h.backupError?"Recovery copy failed":"",o.slack?.blocked?"Slack delivery held":o.slack?.attempts?"Slack retry scheduled":"",h.invalid?h.invalid+" file errors":"",h.pagerError?"PagerDuty unavailable":"",h.capacity?"Queue or page limit reached":"",
     h.suspended?h.suspended+" queued alerts paused":"",o.held.length?o.held.length+" reviews on hold":"",
     o.enabled&&!canStart?"Reconnect a source":"",o.attention.filter(x=>x.overdue).length?o.attention.filter(x=>x.overdue).length+" overdue":""].filter(Boolean);
   const rows=full?o.attention.slice(0,5):o.attention.slice(0,1);
   return `<section class="card monitor">
     <div class="wing"><div><h2>Background reviews · ${safe(h.status)}</h2>
-    <small>${h.checked?"Last update "+when(h.checked*1000)+" · ":""}${o.queued} queued · ${o.attention.length} awaiting acknowledgment</small></div>
+    <small>${h.checked?"Last update "+when(h.checked*1000)+" · ":""}${o.queued} queued${o.queued?" · Oldest wait "+Math.floor((h.oldestWait||0)/60)+" min":""} · ${o.attention.length} awaiting acknowledgment</small></div>
     <div class="wing">${btn("syncWatch","Refresh","","bare")}
     ${full?o.enabled?btn("stopWatch","Stop monitoring","","secondary"):canStart?btn("startWatch","Start monitoring","","primary"):"":btn("nav","Manage","","secondary","integrations")}</div></div>
     ${full?`<p>Reviews can continue after lock or close while this computer is awake. ${o.signIn?"Windows sign-in restart is on.":"Restart monitoring after reboot."}</p>`:""}

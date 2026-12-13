@@ -1,6 +1,6 @@
 # hushcrew by rahasec
 
-**Desktop 0.10.0** uses real Qt controls. The application menu opens the workspace directly, with no webview, browser tab or always-on web server. Read [INSTALL.md](INSTALL.md) to use the release installers or migrate from Wardline. [HELP.md](HELP.md) explains the workflow.
+**Desktop 0.11.0** uses real Qt controls. The application menu opens the workspace directly, with no webview, browser tab or always-on web server. Read [INSTALL.md](INSTALL.md) to use the release installers or migrate from Wardline. [HELP.md](HELP.md) explains the workflow.
 
 ## Run from source
 

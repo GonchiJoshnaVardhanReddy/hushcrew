@@ -206,6 +206,9 @@ async def route_case(s, key, data, *, feed=None, token=None):
             method=case["priority"]+" alert escalation"
     assignment(s, case, role, method, run_id)
     s["cases"].insert(0,case)
+    if not feed and s["studio"].get("continuous") and data.get("auto",True):
+        case["continuous"]=s["studio"]["continuous"]
+        return await watch.continuous_review(s,key,case)
     return await bridge.arrange(s,key,case,data,team_review,vault.save)
 
 
@@ -255,6 +258,12 @@ async def case_action(s,key,action,data):
             if author["active"]:
                 memory.memory_change(s,"remember",dict(id=author["id"],scope=case["group"],
                     text=data.get("lesson"),source=case["id"]))
+        if (watch.enrolled(s,case) and case["state"]=="Assigned" and data["kind"]=="work"
+                and latest and latest["id"]==data["item"] and data["verdict"]=="error"
+                and case.get("correctedVersion")!=case.get("evidenceVersion",0)):
+            case["correctedVersion"]=case.get("evidenceVersion",0)
+            log(s,"One correction requested",case["title"])
+            return await watch.continuous_review(s,key,case)
     elif action=="planTasks":
         require(case["state"] not in CLOSED,"Reopen the case first.")
         import planning
@@ -303,6 +312,7 @@ async def case_action(s,key,action,data):
         require(not latest or latest["grade"], "Review the pending draft first.")
         if action=="assign":
             assignment(s,case,field(data,"role"),"Owner override")
+            case.pop("continuous",None)
             case["state"]="Assigned"
         elif action=="amend":
             note = field(data,"note",3000)
@@ -312,6 +322,8 @@ async def case_action(s,key,action,data):
             case["evidenceVersion"]=case.get("evidenceVersion",0)+1
             case["state"]="Assigned"
             log(s,"Evidence added",case["title"])
+            if watch.enrolled(s,case):
+                return await watch.continuous_review(s,key,case)
         elif action=="draft":
             text, run_id = await runtime.perform(s,key,case,agent,"Brief",infer,
                 plan=data.get("plan") is True)

@@ -1,6 +1,10 @@
-# hushcrew by rahasec · 0.10 internal command contract
+# hushcrew by rahasec · 0.11 internal command contract
 
 The Qt desktop uses a persistent engine over process pipes. Messages contain an action and a data object. The engine calls the local application in memory and returns result, stage, fatal or consent messages. The HTTP-shaped contract below describes that interface and the optional source-only development server. Dashboard traffic never requires a listening port in desktop mode.
+
+## Continuous review in 0.11
+
+Send `continuous` with a boolean `enabled`. Enabling also selects automatic review. A future owner-created case joins that enrollment unless `auto` is explicitly false. A graded amendment or a first material error on the current version can start another review. Disabling revokes enrollment. A returned `paused` flag indicates incomplete work. The worker retries only matching versions, assignments, model settings and enrollment.
 
 ## Recovery commands in 0.10
 

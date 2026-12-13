@@ -54,8 +54,8 @@ if __name__ == "__main__":
     if sys.version_info < (3,11):
         sys.exit("Use Python 3.12.")
     if "--check-idle" in sys.argv:
+        from watch import Busy,mutex
         with workspace_lock():
-            from watch import Busy,mutex
             try:
                 with mutex("supervisor"),mutex("worker"):
                     pass

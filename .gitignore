@@ -1,5 +1,7 @@
 # Personal workspaces and credentials
 .hushcrew/
+*.hcrew
+hushcrew-signin.bin
 .wardline/
 .env
 .env.*

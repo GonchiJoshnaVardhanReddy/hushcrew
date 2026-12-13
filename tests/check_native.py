@@ -149,6 +149,7 @@ def main():
         settle(d)
         first_boarding(d)
         click(d,"Chat with Lora")
+        if os.getenv("SNAPS"):d.grab().save(str(Path(os.environ["SNAPS"])/"native-chief.png"))
         fill(d,"chatQuestion","Who’s on the team?")
         click(d,"Send")
         assert "Lora" in d.chief()["thread"][0]["answer"]
@@ -170,6 +171,11 @@ def main():
         assert d.chief()["lessons"][0]["pinned"]
         click(d,"Settings")
         from unittest.mock import patch
+        with patch.object(d,"confirm",side_effect=lambda txt,action,data:d.send(action,data)):
+            click(d,"Enable continuous review")
+            assert d.s["studio"]["continuous"]
+            click(d,"Stop continuous review")
+            assert not d.s["studio"].get("continuous")
         with patch("pages.show_text") as notice:
             click(d,"Create recovery copy")
             notice.assert_called_once()

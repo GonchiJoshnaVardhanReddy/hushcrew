@@ -1,4 +1,4 @@
-# Hushcrew 0.10 · Running background reviews
+# Hushcrew 0.11 · Running background reviews
 
 **Single-owner pilot.** Use fictional incidents first. Keep your existing monitoring and paging system active. Hushcrew reviews supplied alerts. It cannot observe an endpoint directly, isolate a device, change access, acknowledge a PagerDuty incident or sign off for you.
 
@@ -19,7 +19,7 @@ The worker is a separate process. It receives the workspace key once over a priv
 - PagerDuty uses the [list incidents API](https://docs.pagerduty.com/developer/api/reference/rest/incidents/list-incidents). Choose the US or EU account region and a service ID. Supply a dedicated read-only key in Integrations. Verify and connect performs a read. It cannot verify that the key has no write grants. Enable background reviews separately. Only the first five pages of up to 100 triggered or acknowledged incidents are read, newest first. The worker imports incident ID, title, reported urgency, status and creation time. The key stays in the encrypted workspace. Disconnect it in the UI and revoke it at the provider when retiring the connection.
 - This is snapshot polling. Short-lived incidents resolved between checks may be missed. Repeated IDs are skipped. Changes or reopenings under the same ID are not synchronized. A successful empty response cannot prove that the service ID or permissions are correct. Test a known incident in a dedicated nonproduction service.
 - Credentials are excluded from the model input. Selected model providers can receive case content, profile, role preferences and relevant memory. Use sanitized data. A model change pauses affected connections. Jobs queued under another scope remain suspended until that scope is restored and authorized. Review any retained backlog before reconnecting.
-- The encrypted queue holds 500 new records. One cycle can start up to ten jobs, yielding the writer lock between jobs. A slow review can delay the next scan. The normal delay between cycles is 30 seconds. Queue overflow or truncated cloud pages signal Attention. Retain the original feed and reconcile gaps with the upstream system. Disconnected jobs may occupy queue capacity.
+- The encrypted queue holds 500 new records. Admitted jobs are ordered by acknowledgment deadline. The probe reports hushcrew_queueoverdue for waiting jobs past their target and hushcrew_oldestwait in seconds. Keep originals available when the queue is full so the next poll can pick up remaining alerts. One cycle can start up to ten jobs, yielding the writer lock between jobs. A slow review can delay the next scan. The normal delay between cycles is 30 seconds. Queue overflow or truncated cloud pages signal Attention. Retain the original feed and reconcile gaps with the upstream system. Disconnected jobs may occupy queue capacity.
 
 ## What gets escalated
 
@@ -78,6 +78,17 @@ python watch.py --health --metrics /path/to/collector/hushcrew.prom
 The probe needs no passphrase. It returns JSON and exits nonzero for stopped, stale, failed, overloaded or degraded service. The optional textfile contains aggregate counters. The probe must have write permission in the collector directory and the collector needs permission to read the file. Schedule the probe independently. Alert on a missing series, a heartbeat older than 125 seconds, a zero healthy gauge, a growing queue, held jobs or overdue alerts. Route alarms through the existing on-call system and test delivery to the designated owner. The monitoring dashboard alone cannot warn you of host failure.
 
 For a graceful stop outside the dashboard, run `python watch.py --stop` under the same account and enter the workspace passphrase. Also stop the supervisor before maintenance. Verify the process has exited before making a raw folder backup. Close the client, take an access-controlled backup of the whole workspace and retain the passphrase separately. Folder exports remain plaintext. Test restoration in isolation without a network connection or running supervisor. Check case counts, queued jobs, source permissions and model caps before reauthorizing the restored workspace. Avoid operating two copies.
+
+## Continuous review
+
+Choose **Settings → Enable continuous review**. This also turns on automatic review for future owner-created cases and delegations. You can opt out when creating a case. Existing cases are unchanged. Only sanitized records should be added. Use Guided mode for local checklists or choose a model for generated text.
+
+1. The chief assigns a specialist and schedules two owner checks with due dates. A separate reviewer checks the brief. The chief compares both accounts and prepares a handoff.
+2. After grading the current brief, add new evidence to trigger another review and a new pair of checks. Previously assigned checks remain in the case. Marking the latest brief as a material error starts at most one correction per evidence version. A second error waits for you.
+3. For unattended retries choose **Integrations → Start monitoring** and leave the machine awake. Completed stages are checkpointed. Each attempt may send the supplied record, profile, feedback and memory to the configured provider and use up to three model requests. Two retries are allowed. Check monthly request caps first. Review held cases manually.
+4. Stop continuous review in Settings to revoke enrollment. Enabling again only covers future cases. Changing models, restoring a backup or turning off automatic review also ends enrollment. Reassigning an individual case removes it from the continuous workflow. Check Integrations separately to stop background monitoring and connected alert feeds.
+
+Agents prepare records. The owner acknowledges alerts, verifies facts, grades work, completes owner checks and signs off. No remote remediation is performed.
 
 ## Restore a workspace
 

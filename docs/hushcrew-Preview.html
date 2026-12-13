@@ -520,15 +520,6 @@ dialog::backdrop{background:#0b133836;backdrop-filter:blur(7px)}
 .talk.card{background:none;backdrop-filter:none;box-shadow:none;overflow:visible}
 .history{border:none}.speech{max-width:86%;align-self:start}.mine{align-self:end;background:var(--glass);padding:13px 19px;border-radius:19px}
 .chat-start .history,.first-hello{display:none}
-.welcome-chief{text-align:center;margin:clamp(22px,6vh,85px) 0 34px}
-.welcome-chief h1{font-weight:400;color:var(--grey);font-size:clamp(30px,3.2vw,49px);letter-spacing:-.058em}
-.welcome-chief b{color:var(--ink);letter-spacing:inherit}
-.welcome-chief p{margin-top:9px}
-.honey{width:79px;height:76px;filter:drop-shadow(0 4px 11px #f1513744);margin-bottom:12px}
-.honey path{fill:#f9b22f}.honey .ring-1{fill:#fc842e}.honey .ring-2{fill:#fa443e}.honey .ring-3{fill:#cf456f;opacity:.65}.honey .ring-4{fill:#94679d;opacity:.35}
-@keyframes ripple{50%{opacity:.24}}
-body:not(.paused) .honey .ring-2{animation:ripple 4s ease-in-out infinite}
-body:not(.paused) .honey .ring-3{animation:ripple 4s .6s ease-in-out infinite}
 .compose{padding:16px 19px 18px;border-radius:26px}
 .compose .switches button{border:0;border-radius:20px}.compose .switches [aria-pressed=true]{background:var(--button);color:var(--on-button);font-weight:400}
 .compose .switches{margin-bottom:9px}
@@ -546,7 +537,7 @@ body:not(.paused) .honey .ring-3{animation:ripple 4s .6s ease-in-out infinite}
  .feed-side button{padding:7px 9px}.feed-watch{padding:10px 0 0}.feed-watch h3{margin:0}
  .inbox,.directory,.recents{padding:13px}.reading{padding-inline:4px}.feed-title h2{font-size:17px}
  .shortcuts{grid-template-columns:1fr 1fr}.shortcuts button{padding:14px}.compose{padding:14px}.compose .prompt-chips{gap:5px}
- .welcome-chief{margin:18px 0 24px}.honey{width:60px;height:56px}.history{height:36dvh;min-height:190px}
+ .history{height:36dvh;min-height:190px}
  .commandhead h1{font-size:23px}.commandhead .secondary{padding:7px 13px}
  .commandhead{margin-bottom:12px}.heading{flex-wrap:wrap}.feed-layout .stack,.feed-layout .feed-grid{min-width:0}
 }
@@ -560,6 +551,25 @@ body:not(.paused) .honey .ring-3{animation:ripple 4s .6s ease-in-out infinite}
 @media(max-width:700px){.monitor{padding:16px}.watch-row{gap:5px}}
 .recovery-path{overflow-wrap:anywhere}
 
+.commandhead,.chief-workspace{max-width:1130px;margin-inline:auto}
+.chief-workspace{display:grid;grid-template-columns:minmax(0,1fr) minmax(268px,32%);gap:clamp(16px,2vw,32px);align-items:start}
+.chief-workspace .talk-grid{min-width:0;width:100%;margin:0}
+.chief-workspace .talk{display:flex;flex-direction:column-reverse;gap:8px}
+.chief-workspace .chat-start textarea{min-height:155px}
+.chief-workspace .history{height:42dvh}
+.chief-workspace .compose{border:1px solid var(--edge);background:var(--glass);box-shadow:var(--shadow);border-radius:20px}
+.shift-panel{border-left:1px solid var(--line);padding-left:clamp(16px,2vw,30px);overflow-wrap:anywhere}
+.shift-panel h2{font-size:16px;letter-spacing:-.025em}.shift-panel h3{font-size:17px;line-height:1.35;margin:5px 0}
+.shift-panel p{font-size:13px;margin:5px 0 13px}.shift-panel button.bare{padding:5px 0;color:var(--blue)}
+.shift-status{font-size:12px;background:var(--glass);color:var(--ink);border:1px solid var(--line);padding:5px 10px;border-radius:18px}
+.shift-panel dl{margin:20px 0;display:flex;justify-content:space-between;gap:8px}
+.shift-panel dl div{display:flex;flex-direction:column-reverse;gap:5px}.shift-panel dt{font-size:12px;color:var(--grey)}
+.shift-panel dd{font-size:27px;letter-spacing:-.055em;margin:0;font-variant-numeric:tabular-nums}
+.shift-next{border-block:1px solid var(--line);padding:18px 0;margin-bottom:18px}
+.shift-run{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:12px 0;font-size:13px}
+.shift-run small{display:block;margin-top:3px}.shift-mode{margin-top:14px;border-top:1px solid var(--line);padding-top:12px}
+@media(max-width:1120px){.chief-workspace{grid-template-columns:1fr}.shift-panel{border-left:0;border-top:1px solid var(--line);padding:20px 0 0}.shift-panel dl{justify-content:flex-start;gap:42px}}
+
 .trybar{padding:9px 3vw;display:flex;flex-wrap:wrap;align-items:center;gap:9px;background:#eef2ff;color:#101633;font-weight:400;font-size:12px}
 .trybar span{flex:1;min-width:155px}.trybar button{padding:6px 11px;font-size:12px;color:#2645cc}
 .trybar button:hover{background:#dfe6ff}.entry{min-height:calc(100svh - 50px)}
@@ -567,7 +577,53 @@ body:not(.paused) .honey .ring-3{animation:ripple 4s .6s ease-in-out infinite}
 <div class="trybar"><span>Offline preview · Sample data resets on reload.</span>
 <button id="jump">Sample inbox</button><button id="restart">Start over</button></div>
 <main id="root"></main><dialog id="panel"></dialog><div id="toast" role="status" hidden></div>
-<script>"use strict";
+<script>// Source for the chief's work queue. Build with node tests/build-shift.mjs.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+function rankShift(items            , deadlines           )             {
+  const rank                          = {Urgent:0,High:1,Normal:2,Low:3};
+  const due = new Map(deadlines.map(d=>[d.id,d.deadline]         ));
+  const time=(c          )=>due.get(c.id)??Number.MAX_SAFE_INTEGER;
+  return [...items].sort((a,b)=>rank[a.priority]-rank[b.priority]||time(a)-time(b)||a.number-b.number);
+}
+
+function shiftPanel()        {
+  const ops=state.operations;
+  const cases=rankShift(openCases(),ops?.attention||[]);
+  const urgent=cases.filter(c=>c.priority==="Urgent").length;
+  const waiting=cases.filter(needsReview).length;
+  const runs           =state.runs.slice(0,3);
+  const top=cases[0], step=top&&state.plans?.[top.id]?.next;
+  const status=ops?.health?.status||"Off";
+  const numbers=[["Open",cases.length],["Urgent",urgent],["For review",waiting]];
+  return `<aside class="shift-panel" aria-label="Current shift">
+    <div class="wing"><h2>Current shift</h2><button data-act="nav" data-id="integrations" class="shift-status" aria-label="Monitoring · ${safe(status)}">${safe(status)}</button></div>
+    <dl>${numbers.map(([key,n])=>`<div><dt>${key}</dt><dd>${n}</dd></div>`).join("")}</dl>
+    <div class="shift-next">
+    ${top?`<small>${caseNumber(top)} · ${top.priority}</small><h3>${safe(top.title)}</h3>
+      <p>${step?safe(step.owner)+" · "+safe(step.title):safe(agent(top.agent).name)}</p>
+      ${btn("case","Open case","","secondary",top.id)}`:
+      `<h3>No open cases</h3><p>Delegate a record or connect an alert source.</p>${btn("nav","Connect alerts","","secondary","integrations")}`}</div>
+    <div class="wing"><h2>Agent activity</h2>${btn("nav","View runs","","bare","runs")}</div>
+    ${runs.map(r=>`<div class="shift-run"><div><b>${safe(agent(r.agent)?.name||"Previous agent")}</b><small>${safe(r.kind)}</small></div><small>${safe(r.status)}</small></div>`).join("")||"<p>Recent reviews will appear here.</p>"}
+    <div class="shift-mode">${btn("nav",preferences().continuous?"Continuous review on":"Review settings","","bare","settings")}</div>
+  </aside>`;
+}
+
+"use strict";
 let appearance="light",feedView="All",feedReport=null;
 try{appearance=localStorage.getItem("hushcrew-theme")||(window.matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light");}catch{}
 function applyAppearance(){
@@ -576,20 +632,6 @@ function applyAppearance(){
 applyAppearance();
 function themeControl(){
   return `<button type="button" class="theme-control" data-act="theme" aria-label="Switch to ${appearance==="dark"?"light":"dark"} mode"><i></i><span>${appearance==="dark"?"Light":"Dark"}</span></button>`;
-}
-function glow(){
-  let dots="";
-  for(let q=-4;q<=4;q++)for(let r=-4;r<=4;r++){
-    const d=Math.max(Math.abs(q),Math.abs(r),Math.abs(q+r));
-    if(d>4||(d===4&&q*r===0))continue;
-    dots+=`<path class="ring-${d}" transform="translate(${(q+r/2)*10} ${8.75*r})" d="M0 -5.1 4.4 -2.5 4.4 2.5 0 5.1 -4.4 2.5 -4.4 -2.5Z"/>`;
-  }
-  return `<svg class="honey" viewBox="-50 -46 100 92" aria-hidden="true">${dots}</svg>`;
-}
-function chiefWelcome(){
-  const time=new Date().getHours(),greeting=time<12?"Good morning":time<18?"Good afternoon":"Good evening";
-  return `<div class="welcome-chief">${glow()}<h1>${greeting}, <b>${safe(state.profile.name.split(" ")[0])}</b></h1>
-    <p>${chiefName()} here. ${countReview()?countReview()+" awaiting review.":"You’re up to date."} What would you like to work on?</p></div>`;
 }
 function planCard(c){
   const p=state.plans?.[c.id];
@@ -606,15 +648,15 @@ function reportText(){
 function monitorCard(full=false){
   const o=state.operations;
   if(!o?.health)return "";
-  const h=o.health,first=o.attention[0],canStart=state.alertSources.some(x=>x.enabled)||o.connected;
+  const h=o.health,first=o.attention[0],canStart=state.studio?.continuous||state.alertSources.some(x=>x.enabled)||o.connected;
   if(!full&&!o.enabled&&!first&&!o.held.length)return "";
-  const warnings=[h.backupError?"Recovery copy failed":"",o.slack?.blocked?"Slack delivery held":o.slack?.attempts?"Slack retry scheduled":"",h.invalid?h.invalid+" file errors":"",h.pagerError?"PagerDuty unavailable":"",h.capacity?"Queue or page limit reached":"",
+  const warnings=[h.queueOverdue?h.queueOverdue+" overdue before assignment":"",h.backupError?"Recovery copy failed":"",o.slack?.blocked?"Slack delivery held":o.slack?.attempts?"Slack retry scheduled":"",h.invalid?h.invalid+" file errors":"",h.pagerError?"PagerDuty unavailable":"",h.capacity?"Queue or page limit reached":"",
     h.suspended?h.suspended+" queued alerts paused":"",o.held.length?o.held.length+" reviews on hold":"",
     o.enabled&&!canStart?"Reconnect a source":"",o.attention.filter(x=>x.overdue).length?o.attention.filter(x=>x.overdue).length+" overdue":""].filter(Boolean);
   const rows=full?o.attention.slice(0,5):o.attention.slice(0,1);
   return `<section class="card monitor">
     <div class="wing"><div><h2>Background reviews · ${safe(h.status)}</h2>
-    <small>${h.checked?"Last update "+when(h.checked*1000)+" · ":""}${o.queued} queued · ${o.attention.length} awaiting acknowledgment</small></div>
+    <small>${h.checked?"Last update "+when(h.checked*1000)+" · ":""}${o.queued} queued${o.queued?" · Oldest wait "+Math.floor((h.oldestWait||0)/60)+" min":""} · ${o.attention.length} awaiting acknowledgment</small></div>
     <div class="wing">${btn("syncWatch","Refresh","","bare")}
     ${full?o.enabled?btn("stopWatch","Stop monitoring","","secondary"):canStart?btn("startWatch","Start monitoring","","primary"):"":btn("nav","Manage","","secondary","integrations")}</div></div>
     ${full?`<p>Reviews can continue after lock or close while this computer is awake. ${o.signIn?"Windows sign-in restart is on.":"Restart monitoring after reboot."}</p>`:""}
@@ -1514,6 +1556,8 @@ function guidePanel(){
 function settingsTools(){
   return `<section class="card station"><div class="bar"><h2>Chief &amp; review mode</h2>${autoButton()}</div>
   <div class="pad"><p>${preferences().auto?"New cases automatically run the specialist, peer and chief handoff unless you opt out.":"New cases stop after assignment unless you select team review. Delegate always runs all three stages."}</p>
+    <p>Continuous review adds owner to-dos, revisits new evidence and corrects a material error once per evidence version. Background monitoring retries interrupted reviews.</p>
+    ${btn("continuousPrompt",preferences().continuous?"Stop continuous review":"Enable continuous review")}
     <div class="plugbar">${btn("identity","Customize "+chief().name,"Pencil","secondary",chief().id)}
     ${btn("walk","Replay guide","CircleHelp","secondary","0") }${btn("motion4",motionLabel(),"Pause","bare")}</div></div></section>`;
 }
@@ -1560,7 +1604,6 @@ function overview(){
     `<section class="recents"><div class="wing"><h2>Recent activity</h2>${btn("nav","View all","","bare","activity")}</div>${events(3)}</section>`;
 }
 
-const prompts4=["What needs review first?","Who’s on the team?","How much budget is left?","What’s due?"];
 function inferredWorkflow(text){
   for(const [match,group] of [[/\b(ai|llm|model|consent)\b/i,"AI security"],[/access|permission|approval|account/i,"Access review"],[/handoff|incident|timeline/i,"Incident handoff"],[/alert|notification|triage/i,"Alert review"],[/release|fix|remediation/i,"Fix verification"],[/control|backup|attestation/i,"Control review"]]){
     if(match.test(text))return group;
@@ -1570,22 +1613,19 @@ function inferredWorkflow(text){
 function chiefPage(){
   const a=chief(),turns=a.thread||[],delegate=composing==="delegate";
 
-  return `<div class="commandhead"><div><div class="eyebrow morning">Security chief</div>
+  return `<div class="commandhead"><div><div class="eyebrow">Security chief</div>
     <h1>${chiefName()}</h1></div><div class="plugbar">${btn("identity","Customize","Pencil","secondary",a.id)}
       ${turns.length?btn("eraseThread","Clear chat","Trash2","bare"):""}</div></div>
-    <div class="talk-grid ${turns.length?"":"chat-start"}">
-    ${!turns.length?chiefWelcome():""}
+    <div class="chief-workspace"><div class="talk-grid ${turns.length?"":"chat-start"}">
     <section class="talk card">
       <div class="history" id="transcript" aria-label="Chief conversation" tabindex="0">
-      <div class="speech first-hello"><div><b>${chiefName()}</b><p>Hi ${safe(state.profile.name)}. ${safe(voiceHello[a.persona.voice])} Ask about your queue, or delegate a record for the team to review.</p></div></div>
       ${turns.map(t=>`<div class="speech mine"><div><small>You · ${when(t.at)}</small><p>${safe(t.question)}</p></div></div>
         <div class="speech"><div><b>${safe(t.by)}</b><small>${safe(t.method)} · v${t.version}</small>
           <p>${safe(t.answer)}</p>${t.case&&workflowCase(t.case)?btn("case","View "+caseNumber(workflowCase(t.case)),"ArrowUpRight","secondary",t.case):""}</div></div>`).join("")}</div>
       <div class="compose">
         ${switches([["ask","Ask"],["delegate","Delegate"]],composing,"compose")}
-        ${!delegate?`<div class="prompt-chips">${prompts4.map(v=>btn("suggest",v,"","quick",v)).join("")}</div>`:""}
         <form data-form="chief4">
-        ${area("message",delegate?"Record to review":"Message to "+a.name,delegate?"Paste sanitized evidence and what needs checking.":"What should I focus on today?",chatDraft,delegate?4000:1200,delegate?4:2)}
+        ${area("message",delegate?"Record to review":"Message to "+a.name,delegate?"Paste sanitized evidence and what needs checking.":"Ask about an alert, deadline or team decision…",chatDraft,delegate?4000:1200,delegate?4:2)}
         ${delegate?`<div class="pair">${select("group","Workflow",["Auto-select",...Object.keys(state.groups)])}
            ${input("source","Record reference","Example · register Q4","",250)}</div>
            <small id="matched">Suggested workflow · ${inferredWorkflow(chatDraft)}</small>`:""}
@@ -1595,7 +1635,8 @@ function chiefPage(){
         </form>
       </div>
     </section>
-    ${!turns.length?`<div class="shortcuts">${[["desk","Inbox","Prioritize cases"],["integrations","Integrations","Connect alerts"],["team","Your team","Review roles"],["runs","Agent runs","Inspect decisions"]].map(([id,title,hint])=>`<button class="card" data-act="nav" data-id="${id}">${title}<small>${hint}</small></button>`).join("")}</div>`:""}
+    </div>
+    ${shiftPanel()}
     </div>`;
 }
 function updateMatch(form){
@@ -1662,6 +1703,10 @@ async function harborClick(action,id,origin){
       break;
     }
     case "autoPrompt":showMode();break;
+    case "continuousPrompt":
+      if(preferences().continuous){await post("continuous",{enabled:false});render();break;}
+      dialog("Enable continuous review?",`<p>Future owner-created cases, new evidence and one correction per version run automatically. Each attempt may send case data to your model and use three requests. Background monitoring can retry twice. You grade and close cases. Connected alerts have separate controls.</p><div class="actions">${btn("continuousStart","Enable continuous review")}${btn("close","Cancel")}</div>`);break;
+    case "continuousStart":await post("continuous",{enabled:true});panel.close();render();break;
     case "autoSave":await post("autoReview",{enabled:!preferences().auto});panel.close();render();break;
     case "eraseThread":confirmAction("Clear this conversation?","Remove all saved messages for this chief. Cases and review records stay in the workspace.","clearChat","");break;
     case "clearChat":await post("clearChat");chatDraft="";panel.close();render();break;
@@ -1671,7 +1716,6 @@ async function harborClick(action,id,origin){
       if(id==="ask"&&text.length>1200){tell("Shorten the record before switching to Ask.");break;}
       chatDraft=text;composing=id;render();$('[name="message"]').focus();break;
     }
-    case "suggest":{const message=$('[name="message"]');message.value=id;message.focus();break;}
     default:return false;
   }
   return true;
@@ -1992,7 +2036,7 @@ async function click(action,id,origin) {
   if(await glassAction(action,id))return;
   if(await harborClick(action,id,origin))return;
   if(await studioClick(action,id))return;
-  if(["backup","change","models","addServer","oauth","attach","browse","limits"].includes(action))localOnly();
+  if(["continuousPrompt","backup","change","models","addServer","oauth","attach","browse","limits"].includes(action))localOnly();
   const c=state.cases?currentCase():null;
   switch(action) {
     case "menu": {

@@ -23,7 +23,7 @@ STYLES = [
     ("Coach", "Translate policy obligations into short, checkable decisions."),
 ]
 STEPS = (("name",60),("job",100),("company",80),("business",600))
-ACTIONS = {"rigging","outfit","identify","intake","guide","autoReview","chiefChat","clearChat","motion"}
+ACTIONS = {"rigging","outfit","identify","intake","guide","autoReview","continuous","chiefChat","clearChat","motion"}
 def ensure(a):
     i=list(ROLES).index(a["role"])
     voice,soul=STYLES[i]
@@ -141,9 +141,20 @@ async def command(s,key,action,data,infer,live):
             step=data.get("step")
             require(type(step) is int and -1<=step<8,"Choose a guide step.")
             ui["guide"]=step
+        elif action=="continuous":
+            require(type(data.get("enabled")) is bool,"Choose a continuous review setting.")
+            if data["enabled"]:
+                ui["continuous"]=ui.get("continuous") or uid()
+                ui["auto"]=True
+            else:
+                ui.pop("continuous",None)
+                ui["auto"]=False
+            log(s,"Continuous review","Enabled for future cases" if data["enabled"] else "Stopped for owner-created cases")
         elif action=="autoReview":
             require(type(data.get("enabled")) is bool,"Select a review mode.")
             ui["auto"]=data["enabled"]
+            if not ui["auto"]:
+                ui.pop("continuous",None)
             log(s,"Automatic team review","On" if ui["auto"] else "Off")
         elif action=="clearChat":
             a["thread"]=[]

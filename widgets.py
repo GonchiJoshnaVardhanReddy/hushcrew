@@ -115,25 +115,6 @@ QLineEdit,QPlainTextEdit,QSpinBox,QComboBox,QTextEdit{{background:{pane};color:{
             widget.setStyleSheet(widget.property("typeStyle").replace("INK",text_color(widget.property("ink"))))
 
 
-class Honey(W.QWidget):
-    def __init__(self):
-        super().__init__()
-        self.setFixedSize(88,82)
-    def paintEvent(self,event):
-        p=G.QPainter(self)
-        p.setRenderHint(G.QPainter.Antialiasing)
-        p.setPen(Qt.NoPen)
-        for q in range(-4,5):
-            for r in range(-4,5):
-                d=max(abs(q),abs(r),abs(q+r))
-                if d>4 or (d==4 and q*r==0):continue
-                p.setBrush(G.QColor(["#ffbf34","#ff872a","#fb4039","#ca4977","#aa84b1"][d]))
-                x=44+(q+r*.5)*9
-                y=41+r*7.8
-                p.drawPolygon(G.QPolygonF([C.QPointF(x+4.5*math.sin(i*math.pi/3),y+4.5*math.cos(i*math.pi/3)) for i in range(6)]))
-        p.end()
-
-
 def theme(app):
     app.setStyle("Fusion")
     for weight in ("400Regular","700Bold"):

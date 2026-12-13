@@ -8,18 +8,24 @@ A local security review workspace for a small team. Give your chief a record, an
 
 ## Install the desktop preview
 
-**Version 0.10.0** is an unsigned preview. Setup downloads a private runtime and needs internet access. Use fictional records to try it. See the [installation and removal guide](INSTALL.md) before upgrading.
+**Version 0.11.0** is an unsigned preview. Setup downloads a private runtime and needs internet access. Use fictional records to try it. See the [installation and removal guide](INSTALL.md) before upgrading.
 
 | Platform | Download | First step |
 | --- | --- | --- |
-| Windows 10 or 11 | [Single installer](https://github.com/GonchiJoshnaVardhanReddy/hushcrew/raw/refs/heads/main/downloads/0.10.0/hushcrew-0.10.0-Setup.exe) | Run setup. Open hushcrew from Start. You can then delete the installer. |
-| macOS | [Mac package](downloads/0.10.0/hushcrew-0.10.0-macOS.zip) | Extract the folder and run Install hushcrew.command |
-| Ubuntu and Debian | [Debian package](downloads/0.10.0/hushcrew_0.10.0_all.deb) | Open in the package manager |
-| Other Linux desktops | [Linux archive](downloads/0.10.0/hushcrew-0.10.0-Linux.tar.gz) | Extract the folder and run `sh install.sh` |
+| Windows 10 or 11 | [Single installer](https://github.com/GonchiJoshnaVardhanReddy/hushcrew/raw/refs/heads/main/downloads/0.11.0/hushcrew-0.11.0-Setup.exe) | Run setup. Open hushcrew from Start. You can then delete the installer. |
+| macOS | [Mac package](downloads/0.11.0/hushcrew-0.11.0-macOS.zip) | Extract the folder and run Install hushcrew.command |
+| Ubuntu and Debian | [Debian package](downloads/0.11.0/hushcrew_0.11.0_all.deb) | Open in the package manager |
+| Other Linux desktops | [Linux archive](downloads/0.11.0/hushcrew-0.11.0-Linux.tar.gz) | Extract the folder and run `sh install.sh` |
 
-[Windows ZIP](downloads/0.10.0/hushcrew-0.10.0-Windows.zip) · [Source archive](downloads/0.10.0/hushcrew-0.10.0-Source.zip) · [Checksums](downloads/0.10.0/hushcrew-0.10.0-SHA256.txt)
+[Windows ZIP](downloads/0.11.0/hushcrew-0.11.0-Windows.zip) · [Source archive](downloads/0.11.0/hushcrew-0.11.0-Source.zip) · [Checksums](downloads/0.11.0/hushcrew-0.11.0-SHA256.txt)
 
 Windows and macOS have not been run on their native systems in this build. Follow your device policy. Never disable operating system protections to run a preview.
+
+## Continuous review
+
+Under Settings, enable [continuous review](OPERATIONS.md#continuous-review) to plan owner checks, draft, cross-check, prepare handoffs and revisit new evidence for future cases. Start monitoring in Integrations for background retries. Grading and sign-off remain with the owner.
+
+The chief’s current shift panel uses TypeScript on the web. Run `node tests/build-shift.mjs` with Node 24 after editing `static/shift.ts`, then `python examples/build_playground.py` to regenerate the offline preview. The native app uses Qt with Python and shares the review engine.
 
 ## Recovery
 

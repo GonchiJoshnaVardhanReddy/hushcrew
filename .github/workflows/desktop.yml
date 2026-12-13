@@ -28,6 +28,11 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
+      - name: Set up desktop libraries on minimal Linux host
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y libegl1 libgl1 libxkbcommon0 libxcb-cursor0
       - name: Install release and exercise native app
         run: python3 distribution/accept.py
         if: runner.os != 'Windows'

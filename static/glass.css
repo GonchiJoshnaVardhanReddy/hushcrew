@@ -78,15 +78,6 @@ dialog::backdrop{background:#0b133836;backdrop-filter:blur(7px)}
 .talk.card{background:none;backdrop-filter:none;box-shadow:none;overflow:visible}
 .history{border:none}.speech{max-width:86%;align-self:start}.mine{align-self:end;background:var(--glass);padding:13px 19px;border-radius:19px}
 .chat-start .history,.first-hello{display:none}
-.welcome-chief{text-align:center;margin:clamp(22px,6vh,85px) 0 34px}
-.welcome-chief h1{font-weight:400;color:var(--grey);font-size:clamp(30px,3.2vw,49px);letter-spacing:-.058em}
-.welcome-chief b{color:var(--ink);letter-spacing:inherit}
-.welcome-chief p{margin-top:9px}
-.honey{width:79px;height:76px;filter:drop-shadow(0 4px 11px #f1513744);margin-bottom:12px}
-.honey path{fill:#f9b22f}.honey .ring-1{fill:#fc842e}.honey .ring-2{fill:#fa443e}.honey .ring-3{fill:#cf456f;opacity:.65}.honey .ring-4{fill:#94679d;opacity:.35}
-@keyframes ripple{50%{opacity:.24}}
-body:not(.paused) .honey .ring-2{animation:ripple 4s ease-in-out infinite}
-body:not(.paused) .honey .ring-3{animation:ripple 4s .6s ease-in-out infinite}
 .compose{padding:16px 19px 18px;border-radius:26px}
 .compose .switches button{border:0;border-radius:20px}.compose .switches [aria-pressed=true]{background:var(--button);color:var(--on-button);font-weight:400}
 .compose .switches{margin-bottom:9px}
@@ -104,7 +95,7 @@ body:not(.paused) .honey .ring-3{animation:ripple 4s .6s ease-in-out infinite}
  .feed-side button{padding:7px 9px}.feed-watch{padding:10px 0 0}.feed-watch h3{margin:0}
  .inbox,.directory,.recents{padding:13px}.reading{padding-inline:4px}.feed-title h2{font-size:17px}
  .shortcuts{grid-template-columns:1fr 1fr}.shortcuts button{padding:14px}.compose{padding:14px}.compose .prompt-chips{gap:5px}
- .welcome-chief{margin:18px 0 24px}.honey{width:60px;height:56px}.history{height:36dvh;min-height:190px}
+ .history{height:36dvh;min-height:190px}
  .commandhead h1{font-size:23px}.commandhead .secondary{padding:7px 13px}
  .commandhead{margin-bottom:12px}.heading{flex-wrap:wrap}.feed-layout .stack,.feed-layout .feed-grid{min-width:0}
 }
@@ -117,3 +108,22 @@ body:not(.paused) .honey .ring-3{animation:ripple 4s .6s ease-in-out infinite}
 .feed-title .glyph-pager{background:#13784b}
 @media(max-width:700px){.monitor{padding:16px}.watch-row{gap:5px}}
 .recovery-path{overflow-wrap:anywhere}
+
+.commandhead,.chief-workspace{max-width:1130px;margin-inline:auto}
+.chief-workspace{display:grid;grid-template-columns:minmax(0,1fr) minmax(268px,32%);gap:clamp(16px,2vw,32px);align-items:start}
+.chief-workspace .talk-grid{min-width:0;width:100%;margin:0}
+.chief-workspace .talk{display:flex;flex-direction:column-reverse;gap:8px}
+.chief-workspace .chat-start textarea{min-height:155px}
+.chief-workspace .history{height:42dvh}
+.chief-workspace .compose{border:1px solid var(--edge);background:var(--glass);box-shadow:var(--shadow);border-radius:20px}
+.shift-panel{border-left:1px solid var(--line);padding-left:clamp(16px,2vw,30px);overflow-wrap:anywhere}
+.shift-panel h2{font-size:16px;letter-spacing:-.025em}.shift-panel h3{font-size:17px;line-height:1.35;margin:5px 0}
+.shift-panel p{font-size:13px;margin:5px 0 13px}.shift-panel button.bare{padding:5px 0;color:var(--blue)}
+.shift-status{font-size:12px;background:var(--glass);color:var(--ink);border:1px solid var(--line);padding:5px 10px;border-radius:18px}
+.shift-panel dl{margin:20px 0;display:flex;justify-content:space-between;gap:8px}
+.shift-panel dl div{display:flex;flex-direction:column-reverse;gap:5px}.shift-panel dt{font-size:12px;color:var(--grey)}
+.shift-panel dd{font-size:27px;letter-spacing:-.055em;margin:0;font-variant-numeric:tabular-nums}
+.shift-next{border-block:1px solid var(--line);padding:18px 0;margin-bottom:18px}
+.shift-run{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:12px 0;font-size:13px}
+.shift-run small{display:block;margin-top:3px}.shift-mode{margin-top:14px;border-top:1px solid var(--line);padding-top:12px}
+@media(max-width:1120px){.chief-workspace{grid-template-columns:1fr}.shift-panel{border-left:0;border-top:1px solid var(--line);padding:20px 0 0}.shift-panel dl{justify-content:flex-start;gap:42px}}

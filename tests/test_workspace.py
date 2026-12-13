@@ -540,6 +540,33 @@ class Workspace(unittest.TestCase):
         self.personalize(reviewer["id"],name="Zuri",expect=400)
         self.assertEqual(self.state["agents"][-1]["persona"]["user"],"")
 
+    def test_continuous_evidence_correction_and_consent(self):
+        self.post("continuous",enabled=True)
+        cid=self.create()
+        c=self.state["cases"][0]
+        self.assertEqual([len(c[k]) for k in ("work","opinions","messages","followups")],[1,1,1,2])
+        self.grade_latest(cid,"error")
+        c=self.state["cases"][0]
+        self.assertEqual([len(c[k]) for k in ("work","opinions","messages","followups")],[2,2,2,2])
+        self.grade_latest(cid,"error")
+        self.assertEqual(len(self.state["cases"][0]["work"]),2)
+        self.post("amend",id=cid,note="Dated response received",owner="Sam")
+        c=self.state["cases"][0]
+        self.assertEqual([len(c[k]) for k in ("work","opinions","messages","followups")],[3,3,3,4])
+        self.assertEqual(c["work"][-1]["evidenceVersion"],1)
+        self.assertIsNone(c["work"][-1]["grade"])
+        self.assertEqual(c["automation"],"Ready for human review")
+        self.assertEqual(self.state["usage"]["runs"],0)
+        self.post("continuous",enabled=False)
+        self.post("continuous",enabled=True)
+        self.grade_latest(cid,"correct")
+        self.post("amend",id=cid,note="Changed owner",owner="Lee")
+        self.assertEqual(len(self.state["cases"][0]["work"]),3)
+        self.create(auto=False)
+        self.assertFalse(self.state["cases"][0]["work"])
+        self.post("autoReview",enabled=False)
+        self.assertFalse(self.state["studio"].get("continuous"))
+
     def test_auto_review_handoff_and_opt_out(self):
         self.post("autoReview",enabled=True)
         cid=self.create()

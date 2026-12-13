@@ -34,6 +34,7 @@ Section
     StrCmp $0 0 done
 failed:
     SetErrorLevel 1
+    IfSilent +2
     MessageBox MB_ICONSTOP|MB_OK "Installation could not finish. Close hushcrew, check your connection and run setup again."
     Abort
 done:
