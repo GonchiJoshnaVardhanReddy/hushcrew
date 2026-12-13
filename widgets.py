@@ -1,4 +1,4 @@
-"""Shared Qt controls and original pixel animations for hushcrew by rahasec."""
+"""Shared Qt controls and animated 3D crew for hushcrew by rahasec."""
 import sys, json, math
 from pathlib import Path
 try:
@@ -10,55 +10,60 @@ except ModuleNotFoundError as exc:
 Qt=C.Qt
 ROOT=Path(__file__).resolve().parent
 ASSET=ROOT/"static"
-DARK="#141a32"
-MUTED="#646e82"
-INK="#19223a"
-ICE="#d0d8f4"
-LIME="#c3fa86"
-PURPLE="#5548cd"
+DARK="#111418"
+MUTED="#a0a7b2"
+INK="#f0efea"
+ICE="#b1bac2"
+LIME="#72e0c7"
+PURPLE="#ff9478"
 ROLES="chief triage analyst lead access evidence quality ai blue policy".split()
-SUITS="Lime Ice Lilac Apricot Mint Gold Iris Pink Blue Coral".split()
+SUITS="Coral Ice Lilac Apricot Mint Gold Iris Pink Blue Ember".split()
 CSS="""
-QWidget {background: transparent; color:#19223a; font-size:14px;}
-QMainWindow,QDialog,QMessageBox,QWidget#surface {background:#f4f5f9;}
-QFrame#card{background:#ffffff; border:1px solid #e1e5ef;border-radius:15px;}
-QFrame#sub{background:#f1f3fa;border-radius:10px;}
-QFrame#deep{background:#1f2948;border-radius:16px;}
-QFrame#guide{background:#e9e6ff;border:1px solid #d7cffb;border-radius:12px;}
-QFrame#sidebar {background:#131931;}
-QFrame#top{background:white;border-bottom:1px solid #e4e6ed;}
-QFrame#divider{background:#e5e7ef;}
-QToolTip {background:#141a32;color:white;padding:6px;border:0;}
-QPushButton {border-radius:8px;background:#fff;color:#313d58;padding:8px 13px;
-             font-weight:bold;border:1px solid #d9dfeb;min-height:18px;font-size:13px;}
-QPushButton:hover{background:#ebedfa;border-color:#c6cdea;}
-QPushButton:focus{border:1px solid #8b80ed;}
-QPushButton#primary{background:#5548cd;border-color:#5548cd;color:white;}
-QPushButton#primary:hover{background:#493db8;}
-QPushButton#lime {background:#c3fa86;border-color:#c3fa86;color:#142238;}
-QPushButton#lime:hover{background:#adf65d;}
-QPushButton#link {border:0;color:#5548cd;background:transparent;padding:5px 8px;}
-QPushButton#link:hover{background:#eeebff;}
-QPushButton#danger{color:#b13950;background:#fff6f6;border-color:#fadadc;}
-QPushButton#danger:hover{background:#ffdede;}
-QPushButton#nav,QPushButton#selected{border:0;padding:10px 13px;text-align:left;color:#b9c2dc;
-    font-weight:normal;font-size:14px;background:transparent;}
-QPushButton#nav:hover{background:#202a48;color:white;}
-QPushButton#selected{background:#303a56;color:#c3fa86;font-weight:bold;}
-QPushButton:disabled{color:#a1a8b8;}
-QLineEdit,QPlainTextEdit,QSpinBox,QComboBox,QTextEdit{background:white;border:1px solid #d1d8e5;
-    border-radius:8px;padding:8px 10px;color:#182139;selection-background-color:#685ad5;selection-color:white;}
-QLineEdit:focus,QPlainTextEdit:focus,QComboBox:focus,QSpinBox:focus{border:1px solid #675adb;}
-QComboBox {min-height:19px;}
-QComboBox QAbstractItemView,QMenu,QMenuBar{background:white;color:#19223a;selection-background-color:#e9e6ff;selection-color:#4034a1;}
-QCheckBox {spacing:8px;padding:5px 1px;}
-QScrollArea {border:none;background:transparent;}
-QScrollBar:vertical{background:transparent;width:10px;margin:0;}
-QScrollBar::handle:vertical{background:#c7ccdc;border-radius:5px;min-height:30px;}
+QWidget{background:transparent;color:#f0efea;font-size:14px;}
+QMainWindow,QDialog,QMessageBox,QWidget#surface{background:#171a1e;}
+QFrame#card{background:#1c2025;border:1px solid #2b3037;border-radius:9px;}
+QFrame#sub{background:#25292f;border-radius:6px;}
+QFrame#deep{background:#182629;border-radius:10px;border:1px solid #2d3c3f;}
+QFrame#guide{background:#302421;border:1px solid #664239;border-radius:8px;}
+QFrame#sidebar{background:#121518;border-right:1px solid #292d32;}
+QFrame#top{background:#15181c;border-bottom:1px solid #2d3037;}
+QFrame#tabs{background:#0e1013;border:1px solid #323639;border-radius:8px;}
+QFrame#divider{background:#2b3037;}
+QFrame#onWatch{background:#273238;border-radius:8px;border:1px solid #3c5755;}
+QFrame#crewRow{border:1px solid transparent;border-radius:8px;}
+QFrame#issue:hover,QFrame#crewRow:hover{background:#22272d;}
+QFrame#crewRow:focus,QFrame#onWatch:focus{border:1px solid #fc8969;}
+QToolTip{background:#252b31;color:#f9f7ef;border:1px solid #41494f;padding:6px;}
+QPushButton{border-radius:6px;background:#282d32;color:#e8ebef;padding:7px 12px;font-weight:bold;border:1px solid #393f47;min-height:17px;font-size:13px;}
+QPushButton:hover{background:#353a42;border-color:#535b68;}
+QPushButton:focus{border:1px solid #fc8969;}
+QPushButton#primary{background:#ff805e;border-color:#ff805e;color:#271b1b;}
+QPushButton#primary:hover{background:#ff9875;}
+QPushButton#lime{background:#73e1c8;border-color:#73e1c8;color:#142324;}
+QPushButton#lime:hover{background:#a5f2dd;}
+QPushButton#link{border:0;color:#ff9b7f;background:transparent;padding:5px 7px;}
+QPushButton#link:hover{background:#392a26;}
+QPushButton#danger{color:#ff928b;background:#35252a;border-color:#563338;}
+QPushButton#danger:hover{background:#54282b;}
+QPushButton#nav,QPushButton#selected{border:0;padding:8px 11px;text-align:left;color:#b3b9c0;font-weight:normal;font-size:13px;background:transparent;}
+QPushButton#nav:hover,QPushButton#flat:hover,QPushButton#tab:hover{background:#24292f;color:white;}
+QPushButton#selected{background:#2c3036;color:#fff6ed;font-weight:bold;}
+QPushButton#tab,QPushButton#chosen{background:transparent;color:#939da6;padding:6px 21px;border:0;border-radius:5px;}
+QPushButton#chosen{background:#393d43;color:#fff7e9;}
+QPushButton#flat{background:transparent;font-size:13px;color:#d3d9df;padding:6px 9px;border:0;}
+QPushButton:disabled{color:#848a94;}
+QLineEdit,QPlainTextEdit,QSpinBox,QComboBox,QTextEdit{background:#131619;border:1px solid #3a4148;border-radius:6px;padding:9px 11px;color:#f5f4ef;selection-background-color:#6d392e;selection-color:white;}
+QLineEdit:focus,QPlainTextEdit:focus,QComboBox:focus,QSpinBox:focus{border:1px solid #ff8f68;}
+QComboBox{min-height:19px;}
+QComboBox QAbstractItemView,QMenu,QMenuBar{background:#21242a;color:#eaebea;selection-background-color:#453334;selection-color:#fff5ee;}
+QCheckBox{spacing:8px;padding:5px 1px;}
+QScrollArea{border:none;background:transparent;}
+QScrollBar:vertical{background:transparent;width:9px;margin:0;}
+QScrollBar::handle:vertical{background:#41464d;border-radius:4px;min-height:30px;}
 QScrollBar::add-line:vertical,QScrollBar::sub-line:vertical{height:0;}
 QScrollBar::add-page:vertical,QScrollBar::sub-page:vertical{background:transparent;}
-QProgressBar {background:#dfe3f2;border:none;border-radius:3px;height:6px;}
-QProgressBar::chunk{background:#7062de;border-radius:3px;}
+QProgressBar{background:#323a40;border:none;border-radius:2px;height:5px;}
+QProgressBar::chunk{background:#72e0c7;border-radius:2px;}
 """
 art={}
 def theme(app):
@@ -68,10 +73,21 @@ def theme(app):
         if key>=0:
             family=G.QFontDatabase.applicationFontFamilies(key)[0]
             app.setFont(G.QFont(family))
+    pal=app.palette()
+    for role,hexval in ((G.QPalette.Window,"#171a1e"),(G.QPalette.WindowText,"#f0efea"),
+         (G.QPalette.Base,"#14171b"),(G.QPalette.Text,"#f4f1ed"),(G.QPalette.Button,"#262a2f"),
+         (G.QPalette.ButtonText,"#dde2e6"),(G.QPalette.Highlight,"#703e32"),(G.QPalette.HighlightedText,"#ffffff"),
+         (G.QPalette.PlaceholderText,"#9199a5")):
+        pal.setColor(role,G.QColor(hexval))
+    app.setPalette(pal)
     app.setStyleSheet(CSS)
     app.setWindowIcon(G.QIcon(str(ASSET/"hushcrew.png")))
-    for n in ("marks","sky","crew","hushcrew"):
+    for n in ("marks","hushcrew"):
         art[n]=G.QPixmap(str(ASSET/(n+".png")))
+    tint=G.QPainter(art["marks"])
+    tint.setCompositionMode(G.QPainter.CompositionMode_SourceIn)
+    tint.fillRect(0,48,art["marks"].width(),48,G.QColor("#ff9277"))
+    tint.end()
     art["names"]=json.loads((ASSET/"marks.json").read_text())
     art["paused"]=False
 
@@ -114,7 +130,7 @@ def title(parent,text):
 def small(parent,text):
     return label(parent,text,13,MUTED,False,True)
 
-def tag(parent,text,color=PURPLE,bg="#eeebff"):
+def tag(parent,text,color=PURPLE,bg="#3c2b27"):
     t=label(parent,text)
     t.setStyleSheet("background:"+bg+";color:"+color+";padding:5px 9px;font-size:12px;font-weight:bold;border-radius:7px;")
     t.setSizePolicy(W.QSizePolicy.Fixed,W.QSizePolicy.Fixed)
@@ -178,47 +194,55 @@ def scroll(parent,pad=(32,24,32,32),gap=16):
 def brand(parent,dark=False):
     r=row(parent,gap=10)
     logo=put(r,W.QLabel())
-    logo.setPixmap(art["hushcrew"].scaled(42,42,Qt.KeepAspectRatio,Qt.SmoothTransformation))
+    logo.setPixmap(art["hushcrew"].scaled(36,36,Qt.KeepAspectRatio,Qt.SmoothTransformation))
     copy=box(r,gap=0)
-    label(copy,"hushcrew",21,"#ffffff" if dark else INK,True)
-    label(copy,"by rahasec",12,"#b5c2de" if dark else MUTED)
+    label(copy,"hushcrew",19,"#ffffff" if dark else INK,True)
+    label(copy,"by rahasec",11,"#b5c2de" if dark else MUTED)
     r.addStretch()
 
 class Sprite(W.QWidget):
-    """Native paint events, one small texture atlas for every suit and role."""
-    def __init__(self,role="chief",suit=0,size=62,scene=False,action=False):
+    def __init__(self,role="chief",suit=0,size=62,scene=False,action=False,gear=0):
         super().__init__()
         self.role=ROLES.index(role)
         self.suit=suit
+        self.gear=gear
         self.scene=scene
         self.action=action
         self.frame=0
-        self.setFixedSize(round(size*240/136) if scene else size,size)
+        self.pose=None
+        self.setFixedSize(round(size*1.52) if scene else size,size)
         self.timer=C.QTimer(self)
         self.timer.timeout.connect(self.tick)
-        self.timer.start(115)
+        self.timer.start(144)
         self.setAccessibleName(role+" character")
     def tick(self):
-        if self.isVisible() and not art["paused"]:
+        if self.isVisible() and not art["paused"] and not self.window().isMinimized():
             self.frame+=1
             self.update()
     def paintEvent(self,event):
-        t=self.frame
+        from models import character
+        from ocean import glow
         p=G.QPainter(self)
-        if self.scene:
-            clip=G.QPainterPath()
-            clip.addRoundedRect(C.QRectF(self.rect()),12,12)
-            p.setClipPath(clip)
-            p.drawPixmap(self.rect(),art["sky"],C.QRect((t%6)*240,((t//6)%4)*136,240,136))
-            size=round(self.height()*.51)
-            target=C.QRect((self.width()-size)//2,int(self.height()*.336+math.sin(t*.33)*1.8),size,size)
-        else: target=self.rect()
-        idx=t%12 if self.action or self.underMouse() or (self.scene and t%64<13) else (13 if t%37==21 else 14 if t%12<3 else 12)
-        p.drawPixmap(target,art["crew"],C.QRect(idx*34,(10*self.role+self.suit)*36,34,36))
-        p.end()
+        try:
+            p.setRenderHint(G.QPainter.Antialiasing)
+            p.setRenderHint(G.QPainter.SmoothPixmapTransform)
+            t=self.frame
+            size=self.height()
+            if self.scene:
+                p.setPen(Qt.NoPen)
+                p.setBrush(G.QColor("#12252d"))
+                p.drawRoundedRect(C.QRectF(self.rect()),9,9)
+                glow(p,self.width()*.5,size*.44,size*.64,"#4cbead",118)
+                for i in range(12):
+                    p.setBrush(G.QColor("#8eb6a1"))
+                    p.drawEllipse(C.QPointF(13+(i*.431%1)*(self.width()-25),9+(i*.755%1)*(size-18)+3*math.sin(t*.24+i)),1.2,1.2)
+            pose=self.pose or ("greet" if self.underMouse() else "work" if self.action and t%36<23 else "rest")
+            frame=t%8 if pose!="rest" else (7 if t%38==17 else t%6)
+            p.drawImage(C.QRectF((self.width()-size*.92)*.5,0,size*.92,size),character(self.role,self.suit,pose,frame,self.gear))
+        finally:p.end()
 
 def avatar(parent,person,size=54,scene=False,action=False):
-    return put(parent,Sprite(person["role"],person["persona"]["color"],size,scene,action))
+    return put(parent,Sprite(person["role"],person["persona"]["color"],size,scene,action,person.get("gear",0)))
 
 def show_text(owner,head,body):
     popup=W.QDialog(owner)

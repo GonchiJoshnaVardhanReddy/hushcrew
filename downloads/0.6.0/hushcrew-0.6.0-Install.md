@@ -1,0 +1,56 @@
+# hushcrew by rahasec
+
+**Native desktop preview 0.6.0** for a single local owner. Use one edition for your computer. The normal installation downloads a private Python runtime and the required packages. No separate Python installation is needed. Once installed, Guided mode works offline.
+
+## If you used Wardline
+
+Close the previous version and back up the entire `.wardline` folder under your home directory. Open hushcrew with the same account and passphrase. When `.hushcrew/workspace.sqlite` does not exist and the older database does, hushcrew reads and writes the older workspace in place. Existing records are not copied or deleted on launch. If both exist, the new location takes priority. Check the path in Settings before working. Keep one version running at a time.
+
+New workspaces are in `~/.hushcrew` on macOS and Linux, or `%USERPROFILE%\.hushcrew` on Windows. Uninstall preserves these folders. A custom `HUSHCREW_DIR` takes priority over the legacy `WARDLINE_DIR` and both defaults. Keep user files outside the program directory.
+
+## Windows
+
+Extract **hushcrew-0.6.0-Windows.zip**. Double-click **Install hushcrew.cmd**. Open **hushcrew** from Start when it finishes. The shortcut launches the windowed Python runtime directly. The installer uses curl, Windows PowerShell and the Windows Script Host shortcut component. The target platforms are 64-bit Windows 10 and 11, including ARM64 where supported by the dependencies.
+
+Use **Settings → Apps → Installed apps → hushcrew → Uninstall** or choose **Uninstall hushcrew** in Start. The extracted folder also contains an uninstaller for interrupted installations. This per-user installation lives in `%LOCALAPPDATA%\Programs\hushcrew`.
+
+## macOS
+
+Extract **hushcrew-0.6.0-macOS.zip**. Run **Install hushcrew.command** from the complete extracted folder. It installs **hushcrew.app** in **Finder → Go → Home → Applications**. Launch that installed app and drag it to the Dock if desired. This edition targets macOS 13 or later on Intel and Apple silicon.
+
+Quit the window. Run **Uninstall hushcrew.command** in your home Applications folder or the extracted ZIP. Moving only the app to Trash leaves the private runtime in `~/Library/Application Support/hushcrew Desktop`.
+
+## Debian and Ubuntu
+
+Use a desktop system with a supported 64-bit processor and Python 3.10 or newer. Your package manager must offer `python3-pyside6.qtwidgets` or `python3-pyside2.qtwidgets` and Zenity. Open **hushcrew_0.6.0_all.deb** in the package manager or run the following from the download folder.
+
+```sh
+sudo apt install ./hushcrew_0.6.0_all.deb
+```
+
+Open **hushcrew** in the applications menu and wait for the first-run download. Run `hushcrew` from a terminal to see any setup error. To remove, close the window and run the following. The first command clears the current user’s private runtime. The second removes the system package.
+
+```sh
+hushcrew --remove-runtime
+sudo apt remove hushcrew
+```
+
+## Other Linux desktops
+
+Use an x86-64 desktop with glibc 2.34 or newer, or ARM64 with glibc 2.39 or newer. You need a graphical desktop, the Qt platform libraries including XCB cursor support, curl, unzip, certificates, coreutils, find and cmp. On a Debian-like distribution, the XCB cursor package is commonly called `libxcb-cursor0`. Install as your normal user.
+
+```sh
+tar -xzf hushcrew-0.6.0-Linux.tar.gz
+cd hushcrew-Linux
+sh install.sh
+```
+
+Open **hushcrew** in the application menu. You can also launch `"$HOME/.local/share/hushcrew-desktop/hushcrew"` directly. Close the app and choose **Uninstall hushcrew**, or run `sh uninstall.sh` in the extracted folder.
+
+## Release notes
+
+These are unsigned network installers. No Apple notarization or Windows code signing is included. Your system may block them. Follow your device policy and do not disable security protections. Use the supplied SHA-256 list to check for transfer damage.
+
+The normal setup verifies the pinned [uv download](https://pypi.org/project/uv/0.13.13/) and uses it to install private Python 3.12.16. PyPI, Astral and GitHub must be accessible. Windows, macOS and the per-user Linux archive target [Qt for Python 6.10.2](https://pypi.org/project/PySide6-Essentials/6.10.2/). The Debian package uses the distribution’s Qt bindings. Transitive packages are resolved at installation. The app runs in a standalone Qt window and uses local process pipes. Only the optional account sign-in starts a temporary loopback callback on port 8741 and opens a browser for consent.
+
+Tests used a Linux offscreen Qt 5 desktop with PySide2 and preinstalled dependencies. This included a native user flow and opening a workspace created by the previous release. Windows was checked structurally. Mac installer scripts were exercised on Linux. The Debian payload was tested after extraction. Native Windows and macOS execution, a system-wide Debian installation, ARM, Qt 6 runtime, fresh network downloads and live provider accounts have not been verified here.

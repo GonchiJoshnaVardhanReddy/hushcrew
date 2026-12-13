@@ -1,6 +1,7 @@
 """Native workspace views. All changes go through the existing revisioned commands."""
 from datetime import date
 from widgets import *
+from progression import progress,LEVELS
 
 CLOSED={"Verified","Risk accepted"}
 PROVIDERS={"guided":"Guided mode","plan":"ChatGPT plan","ollama":"Ollama","api":"OpenAI API"}
@@ -13,9 +14,11 @@ def find(rows,key):
 def ref(c):
     return "SEC-%03d"%c["number"]
 def badge(parent,status):
-    style={"Review":("#ad5a19","#fff0cf"),"Ready":("#177360","#d9f7ea"),"Verified":("#177360","#d9f7ea"),
-           "Urgent":("#af3853","#ffe4e9"),"High":("#aa5619","#fff0cf"),"Complete":("#177360","#d9f7ea")}
-    return tag(parent,status,*style.get(status,(PURPLE,"#eeebff")))
+    green=(LIME,"#1c3935")
+    amber=("#ffd483","#403522")
+    style={"Review":amber,"Ready":green,"Verified":green,"Urgent":("#ffa698","#47292f"),
+           "High":amber,"Complete":green,"Assigned":("#abd0ff","#26354a")}
+    return tag(parent,status,*style.get(status,("#c8ccd4","#30363f")))
 
 class Pages:
     def chief(self):
@@ -41,28 +44,16 @@ class Pages:
         cases=[c for c in s["cases"] if c["state"] not in CLOSED]
         team=[a for a in s["agents"] if a["active"]]
         chief=self.chief()
-        hero=row(b,style="deep",pad=(25,14,14,14),gap=12)
-        text=box(hero,gap=10,stretch=1)
-        label(text,short(s["profile"]["company"],26).upper()+"   /   "+PROVIDERS[s["provider"]].upper(),11,LIME,True)
-        label(text,"Hi, "+short(s["profile"]["name"].split()[0],16)+".",28,"white",True,True)
-        label(text,short(chief["name"],18)+" is your security chief. "+("Your queue is clear." if not cases else "Your crew has %d open case%s."%(len(cases),"" if len(cases)==1 else "s")),14,ICE,False,True)
-        f=row(text)
-        button(f,"Chat with "+short(chief["name"],13),lambda:self.go("chat"),"lime")
-        f.addStretch()
-        avatar(hero,chief,164,True)
-        stats=row(b,gap=14)
-        count=sum(c["state"]=="Review" or any(not a["grade"] for a in c.get("opinions",[])) for c in cases)
-        for metric,value,detail,color in [
-          ("Open cases",len(cases),str(sum(c["priority"]=="Urgent" for c in cases))+" urgent",PURPLE),
-          ("Awaiting review",count,"Human decision", "#bb611e"),
-          ("Model requests",s["usage"]["runs"],"of %d this month"%s["limit"],"#137563")]:
-            card=box(stats,"card",(18,14,16,14),7,stretch=1)
-            label(card,metric,13,MUTED,True)
-            n=row(card)
-            label(n,value,26,color,True)
-            label(n,detail,12,MUTED,False,True,1)
+        waiting=[c for c in cases if c["state"]=="Review" or any(not a["grade"] for a in c.get("opinions",[]))]
+        urgent=[c for c in cases if c["priority"]=="Urgent"]
+        top=row(b,gap=10)
+        heading=box(top,gap=6,stretch=1)
+        label(heading,short(s["profile"]["company"],26).upper()+"    /    "+PROVIDERS[s["provider"]].upper(),11,LIME,True)
+        label(heading,"Review queue",27,INK,True)
+        button(top,"Chat with "+short(chief["name"],13),lambda:self.go("chat"),"","MessageSquareText")
+        button(top,"Delegate",lambda:self.new_case(True),"","Send")
         if "attention" in s["installed"]:
-            issues=[ref(c)+"  ·  "+short(c["title"]) for c in cases if c["priority"]=="Urgent"]
+            issues=[ref(c)+"  ·  "+short(c["title"]) for c in urgent]
             issues+=["Run paused  ·  "+r["kind"] for r in s["runs"] if r["status"] in ("Interrupted","Failed")]
             issues+=[ref(c)+"  ·  Risk acceptance expired" for c in s["cases"] if c["state"]=="Risk accepted"
                      and c.get("signoffs") and c["signoffs"][-1]["detail"]<=date.today().isoformat()]
@@ -70,36 +61,96 @@ class Pages:
                 strip=box(b,"guide",13)
                 title(strip,"Needs attention")
                 small(strip,"\n".join(issues[:3]))
-        panels=row(b,gap=14)
-        recent=box(panels,"card",18,10,stretch=3)
-        teamview=box(panels,"card",18,11,stretch=2)
-        h=row(recent)
-        title(h,"Recent cases")
-        h.addStretch()
-        button(h,"View all",lambda:self.go("cases"),"link")
+        head=row(b)
+        tabs=row(head,style="tabs",pad=3,gap=2)
+        head.addStretch()
+        button(head,"All cases  →",lambda:self.go("cases"),"link")
+        queue=box(b,gap=0)
+        cols=row(queue,pad=(9,3,10,10),gap=12)
+        for text,w in [("Priority",62),("ID",74),("Case",0),("Status",114),("Assigned to",138),("",26)]:
+            col=label(cols,text,12,MUTED,False,False,0 if w else 1)
+            if w:col.setFixedWidth(w)
+        sep(queue)
+        blank=box(queue,pad=16,gap=8)
+        message=title(blank,"")
+        hint=small(blank,"")
         if not s["cases"]:
-            small(recent,"Add a record with a source and an owner. Your chief can choose a specialist to review it.")
-            button(recent,"Create first case",self.new_case)
-        for c in s["cases"][:4]:
-            sep(recent)
-            line=row(recent,gap=8)
-            desc=box(line,gap=4,stretch=1)
-            label(desc,short(c["title"],54),14,INK,True,True)
-            small(desc,ref(c)+"   ·   "+short(self.agent_name(c["agent"]),18)+"   ·   "+c["state"])
-            button(line,"Open",lambda k=c["id"]:self.go("case",k),"link")
-        recent.addStretch()
-        h=row(teamview)
-        title(h,"On duty")
+            f=row(blank)
+            button(f,"Create first case",self.new_case,"primary")
+            f.addStretch()
+        rows=[]
+        for c in cases:
+            pane=box(queue,gap=0)
+            line=row(pane,style="issue",pad=(9,7,10,7),gap=12)
+            color={"Urgent":"#ff8d87","High":"#ffd181","Normal":ICE,"Low":MUTED}[c["priority"]]
+            label(line,c["priority"],12,color,True).setFixedWidth(62)
+            label(line,ref(c),12,MUTED).setFixedWidth(74)
+            name=label(line,short(c["title"],69),14,INK,True,True,1)
+            name.setToolTip(c["title"])
+            status=row(line)
+            status.parentWidget().setFixedWidth(114)
+            badge(status,c["state"])
+            status.addStretch()
+            assign=row(line,gap=4)
+            assign.parentWidget().setFixedWidth(138)
+            person=next((a for a in team if a["id"]==c["agent"]),None)
+            if person:avatar(assign,person,34)
+            label(assign,short(self.agent_name(c["agent"]),13),13,ICE,False,True,1)
+            frame=line.parentWidget()
+            frame.setCursor(Qt.PointingHandCursor)
+            frame.mouseReleaseEvent=lambda event,k=c["id"]:self.go("case",k)
+            for child in frame.findChildren(W.QWidget):child.setAttribute(Qt.WA_TransparentForMouseEvents)
+            go=button(line,"›",lambda k=c["id"]:self.go("case",k),"flat")
+            go.setFixedWidth(26)
+            go.setAccessibleName("Open "+ref(c))
+            sep(pane)
+            rows.append((c,pane.parentWidget()))
+        choices={"Open":cases,"Needs review":waiting,"Urgent":urgent}
+        controls={}
+        def show_group(group):
+            for k,control in controls.items():
+                control.setObjectName("chosen" if k==group else "tab")
+                control.style().unpolish(control);control.style().polish(control)
+            visible={c["id"] for c in choices[group][:8]}
+            for case,widget in rows:widget.setVisible(case["id"] in visible)
+            blank.parentWidget().setVisible(not visible)
+            message.setText({"Open":"Your queue is clear","Needs review":"No reviews waiting","Urgent":"No urgent cases"}[group])
+            hint.setText("Add a record with its source and owner. "+short(chief["name"],22)+" can assign a specialist." if not s["cases"] else "Open All cases to search the full history.")
+        for key,items in choices.items():
+            controls[key]=button(tabs,key+"   "+str(len(items)),lambda k=key:show_group(k),"tab")
+        show_group("Open")
+        h=row(b)
+        label(h,"On duty",17,INK,True)
+        label(h,len(team),13,MUTED)
         h.addStretch()
-        button(h,"Team  →",lambda:self.go("team"),"link")
-        for person in team[:5]:
-            line=row(teamview,gap=10)
-            avatar(line,person,38)
-            desc=box(line,gap=2,stretch=1)
-            label(desc,short(person["name"],18),14,INK,True,True)
-            small(desc,self.role(person["role"]))
-            button(line,"›",lambda k=person["id"]:self.go("agent",k),"link").setAccessibleName("View "+person["name"])
-        teamview.addStretch()
+        button(h,"Manage team  →",lambda:self.go("team"),"link")
+        crew=box(b,gap=12)
+        count=3 if self.width()>=1100 else 2
+        for i,person in enumerate(team):
+            if i%count==0:line=row(crew,gap=12)
+            member=row(line,style="crewRow",pad=(5,2,4,2),gap=8,stretch=1)
+            avatar(member,person,52,False,True)
+            caption=box(member,gap=3,stretch=1)
+            label(caption,short(person["name"],20),14,INK,True,True)
+            small(caption,self.role(person["role"]))
+            k=person["id"]
+            frame=member.parentWidget()
+            frame.setCursor(Qt.PointingHandCursor)
+            frame.mouseReleaseEvent=lambda event,key=k:self.go("agent",key)
+            for child in frame.findChildren(W.QWidget):child.setAttribute(Qt.WA_TransparentForMouseEvents)
+            button(member,"›",lambda key=k:self.go("agent",key),"flat").setAccessibleName("View "+person["name"])
+        for _ in range(-len(team)%count):line.addStretch()
+        sep(b)
+        meter=row(b,gap=13)
+        label(meter,"Monthly model requests",13,MUTED)
+        used=s["usage"]["runs"]
+        limit=s["limit"]
+        label(meter,f"{used} / {limit}",13,ICE,True)
+        bar=put(meter,W.QProgressBar())
+        bar.setRange(0,max(1,limit));bar.setValue(min(used,limit))
+        bar.setTextVisible(False);bar.setFixedSize(128,5)
+        meter.addStretch()
+        button(meter,"Request limits",lambda:self.go("settings"),"flat","Gauge")
     def chat(self,b):
         a=self.chief()
         top=row(b,style="card",pad=16)
@@ -281,6 +332,9 @@ class Pages:
         top=row(b)
         button(top,"←  Team",lambda:self.go("team"),"link")
         top.addStretch()
+        xp,level,awards=progress(s,a)
+        label(top,f"{LEVELS[level][1]}   ·   {xp} XP",13,LIME,True)
+        if a["active"]:button(top,"Locker",lambda:self.ship_outfit(a["id"]))
         tag(top,"Appointment "+str(a["generation"]))
         hero=row(b,style="deep",pad=17,gap=20)
         avatar(hero,a,154,True,True)
@@ -524,7 +578,7 @@ class Pages:
         for p,on in [("api",s["hasKey"]),("plan",s["plan"])]:
             if on:button(conn,"Disconnect "+PROVIDERS[p],lambda k=p:self.confirm("Remove this connection from the workspace? Check linked accounts with your provider separately.","disconnect",dict(provider=k)),"danger")
         about=box(b,"card",18)
-        title(about,"hushcrew by rahasec   ·   0.5.0")
+        title(about,"hushcrew by rahasec   ·   0.6.0")
         from start import workspace_dir
         small(about,"Your workspace is stored at "+str(workspace_dir())+". Quit the app before backing up this folder.")
         f=row(about)

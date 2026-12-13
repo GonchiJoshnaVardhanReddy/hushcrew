@@ -1,4 +1,4 @@
-# hushcrew by rahasec · 0.5 internal command contract
+# hushcrew by rahasec · 0.6 internal command contract
 
 The Qt desktop uses a persistent engine over process pipes. Messages contain an action and a data object. The engine calls the local application in memory and returns result, stage, fatal or consent messages. The HTTP-shaped contract below describes that interface and the optional source-only development server. Dashboard traffic never requires a listening port in desktop mode.
 
@@ -11,13 +11,15 @@ The Qt desktop uses a persistent engine over process pipes. Messages contain an 
 - Success returns `state` plus the command result when applicable. Use the returned revision. It can increase more than once when a step reserves a request, checkpoints a result or refreshes a provider connection. Failed operations can have durable partial results. Read state before retrying.
 - Errors return an `error` message. Common statuses include 400 for a rejected operation, 401 for a locked workspace, 403 for a local request check, 413 for the request size limit and 502 for an unexpected service failure. Unknown action names are rejected. Text fields are trimmed and length checked. Dates use YYYY-MM-DD. Recorded timestamps use UTC.
 
-## Identity, setup, chat and automation in 0.5
+## Identity, setup, chat and automation in 0.6
 
 | Command | Parameters and effect |
 | --- | --- |
 | identify | Active appointment `id`, unique `name` (1–32), integer `color` (0–9), `voice` (Calm, Direct, Coach or Analytical), optional `soul` and `user` plain text up to 1,400 characters each. Replaces both notes, advances identity version and records the rename. |
 | intake | `step` (0–3) and `value` for name, job, company and business, in that order. Permits revision of completed steps. Then use `question` with the complete profile and focus, followed by `profile` with the follow-up answer. |
 | guide | `step` (0–7), or −1 to close. The workspace remembers the last step. |
+| rigging | Save printable `ship` (1–28 characters), `sails` (Ember, Jade, Orchid, Marigold), `light` (Day, Night, Twilight, Local time) and `weather` (Clear, Rain, Fireflies, Changing) to `studio.shipOptions`. Older workspaces use Nightjar, Ember, Twilight and Clear. |
+| outfit | Set active appointment `id` and integer `gear` (0–3). The engine checks the appointment’s records against thresholds of 0, 25, 75 and 160 XP. |
 | motion | Boolean `paused`. The source-only browser client also checks the device's reduced-motion preference. |
 | autoReview | Boolean `enabled`. Default false. Changes handling of future cases. Model or provider switches reset this preference. |
 | chiefChat | `question` (1–1,200 characters). Returns the new `turn` ID. No action tools are executed. A connected reply uses one chief request. The thread retains 50 exchanges per chief, with the last six available to connected replies. |

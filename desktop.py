@@ -3,6 +3,8 @@ import os, time
 from widgets import *
 from pages import Pages, CLOSED, short
 from start import workspace_dir
+from ocean import Surf
+from voyage import ShipPages, Sea
 
 BRAND="hushcrew by rahasec"
 NAV=[
@@ -16,7 +18,7 @@ NAV=[
  ("history","Activity log","History"),
  ("settings","Settings","Settings2")]
 GUIDE=[
- ("overview","Your desk","The queue tracks records you supply. Choose New case to enter a sanitized record."),
+ ("overview","Your desk","Desk is for casework. Ship opens your interactive crew. Finish the tour to board, then click a sailor and a spot on deck."),
  ("chat","Ask your chief","Ask about the team, monthly budget or queue. Delegate starts a team review."),
  ("team","Meet your crew","Inspect the ten roles. Set a name, suit, writing style, notes and tool access for each active appointment."),
  ("cases","Review the evidence","Open a case to check the brief, ask for a second opinion and grade results. You sign off on decisions."),
@@ -24,11 +26,17 @@ GUIDE=[
  ("market","Choose extensions","Install a local skill or plugin, or read selected resources from an MCP server."),
  ("runs","Follow the work","Inspect completed steps, tools and request usage here. Animations alone do not indicate activity."),
  ("settings","Keep control","Set request limits and connections here. Lock the workspace when you leave. Restart this guide from the sidebar.")]
-class Desk(W.QMainWindow,Pages):
+class Desk(W.QMainWindow,Pages,ShipPages):
     def __init__(self,engine=None):
         super().__init__()
         self.setWindowTitle(BRAND)
-        self.resize(1230,820)
+        self.resize(1290,820)
+        self.transitions=([],[])
+        self.selected_id=None
+        self.deck_positions={}
+        self.sea=None
+        self.surf=Surf(self)
+        self.deck_first=True
         self.setMinimumSize(980,680)
         self.s={}
         self.page="overview"
@@ -58,11 +66,11 @@ class Desk(W.QMainWindow,Pages):
         self.content.setContentsMargins(0,0,0,0)
         self.content.setSpacing(0)
         self.note=label(self.layout_root,"Opening hushcrew…",13,INK,True,True)
-        self.note.setStyleSheet("padding:10px 18px;background:#e5e1ff;color:#373078;")
+        self.note.setStyleSheet("padding:10px 18px;background:#164037;color:#9bf2d9;")
         self.note.hide()
         self.splash()
         shortcut=getattr(G,"QShortcut",None) or W.QShortcut
-        for key,fn in (("Ctrl+N",self.new_case),("Ctrl+L",self.lock),("Ctrl+K",self.search),
+        for key,fn in (("Ctrl+1",lambda:self.go("ship")),("Ctrl+2",lambda:self.go("overview")),("Ctrl+N",self.new_case),("Ctrl+L",self.lock),("Ctrl+K",self.search),
                        ("Ctrl+,",lambda:self.go("settings")),("Ctrl+R",lambda:self.send("state"))):
             sc=shortcut(G.QKeySequence(key),self)
             sc.activated.connect(lambda callback=fn:self.shortcut(callback))
@@ -90,14 +98,11 @@ class Desk(W.QMainWindow,Pages):
         self.query=""
         self.param=None
         self.filter="All"
+        self.surf.stop()
         self.send("lock")
     def splash(self):
-        l=box(self.content)
-        l.addStretch()
-        put(l,Sprite(size=90,action=True),align=Qt.AlignCenter)
-        label(l,BRAND,23,INK,True).setAlignment(Qt.AlignCenter)
-        small(l,"Opening your local workspace…").setAlignment(Qt.AlignCenter)
-        l.addStretch()
+        sailors=[{"id":r,"name":r,"role":r,"persona":{"color":i}} for i,r in enumerate(ROLES[:4])]
+        put(self.content,Sea(sailors,mode="loading"),1)
     def stop_message(self,text):
         if self.failed or self.closing:return
         self.failed=True
@@ -122,6 +127,7 @@ class Desk(W.QMainWindow,Pages):
                 event.ignore()
                 return
         self.closing=True
+        self.surf.stop()
         self.worker.closeWriteChannel()
         if not self.worker.waitForFinished(1400):
             self.worker.terminate()
@@ -136,6 +142,7 @@ class Desk(W.QMainWindow,Pages):
         if action not in ("state","unlock","lock"):
             payload["rev"]=self.s.get("rev")
         self.busy=True
+        self.command=action
         self.callback=done
         self.body.setEnabled(False)
         self.note.setText({"unlock":"Opening your encrypted workspace…","state":"Loading your local workspace…",
@@ -158,6 +165,7 @@ class Desk(W.QMainWindow,Pages):
             elif msg.get("stage") and self.busy:
                 stage=msg["stage"]
                 self.note.setText(stage.get("agent","Crew")+"  ·  "+stage.get("phase","Working"))
+                if self.sea is not None:self.sea.live=stage.get("role")
                 for sprite in self.body.findChildren(Sprite):
                     sprite.action=ROLES[sprite.role]==stage.get("role")
             elif "result" in msg:
@@ -168,11 +176,21 @@ class Desk(W.QMainWindow,Pages):
                 cb=self.callback
                 self.callback=None
                 self.last=time.monotonic()
+                old={a["id"]:a for a in self.s.get("agents",[]) if a["active"]}
                 if "state" in result: self.s=result["state"]
                 elif "locked" in result or "rev" in result:self.s=result
+                if self.sea is not None:self.sea.live=None
+                if old and self.s.get("profile") and not result.get("error"):
+                    new={a["id"]:a for a in self.s["agents"] if a["active"]}
+                    arrivals=[k for k in new if k not in old]
+                    departures=[a for k,a in old.items() if k not in new]
+                    if arrivals or departures:
+                        self.transitions=(arrivals,departures)
+                        if arrivals:self.selected_id=arrivals[0]
                 if result.get("error"):
                     if self.s.get("locked") and self.page!="login":self.render()
                     self.error(result["error"])
+                elif self.command in ("hire","dismiss","replace"):self.go("ship")
                 elif cb: cb(result)
                 else: self.render()
             if self.consent_pending is not None and not self.busy:
@@ -184,7 +202,7 @@ class Desk(W.QMainWindow,Pages):
         if ok and not self.s.get("locked"):self.models("plan")
         else:self.error("The sign-in was not completed. Select another connection or try again.")
     def initial(self,result):
-        self.page="overview"
+        self.page="ship" if self.deck_first else "overview"
         self.filter="All"
         self.query=""
         if self.s.get("profile") and self.s["studio"]["guide"]>=0:
@@ -193,6 +211,7 @@ class Desk(W.QMainWindow,Pages):
     def error(self,text):
         W.QMessageBox.warning(self,BRAND,text)
     def reset(self):
+        self.sea=None
         while self.content.count():
             child=self.content.takeAt(0).widget()
             if child:
@@ -201,10 +220,11 @@ class Desk(W.QMainWindow,Pages):
                 child.deleteLater()
     def go(self,page,param=None):
         self.page=page
+        if page in ("ship","overview"):self.deck_first=page=="ship"
         self.param=param
         self.render()
     def guide(self,n):
-        self.send("guide",{"step":n},lambda r:self.go(GUIDE[n][0] if n>=0 else "overview"))
+        self.send("guide",{"step":n},lambda r:self.go(GUIDE[n][0] if n>=0 else "ship"))
     def guide_box(self,body):
         step=self.s["studio"]["guide"]
         if step<0 or self.page!=GUIDE[step][0]:return
@@ -226,6 +246,10 @@ class Desk(W.QMainWindow,Pages):
     def render(self):
         self.reset()
         if self.s.get("locked",False):
+            self.surf.stop()
+            self.selected_id=None
+            self.deck_positions.clear()
+            self.transitions=([],[])
             self.page="login"
             self.login()
             return
@@ -233,10 +257,13 @@ class Desk(W.QMainWindow,Pages):
         if not self.s.get("profile"):
             self.onboard()
             return
-        if self.page in ("login","setup"):self.page="overview"
+        if self.page in ("login","setup"):self.page="ship"
+        if self.page=="ship":
+            self.show_ship()
+            return
         stage=row(self.content,gap=0)
-        side=box(stage,"sidebar",(15,25,15,18),5)
-        side.parentWidget().setFixedWidth(213)
+        side=box(stage,"sidebar",(13,19,13,15),4)
+        side.parentWidget().setFixedWidth(207)
         brand(side,True)
         side.addSpacing(24)
         current={"case":"cases","agent":"team","notes":"team","connections":"market"}.get(self.page,self.page)
@@ -250,10 +277,12 @@ class Desk(W.QMainWindow,Pages):
         button(side,"   Quick guide",lambda:self.guide(0),"nav","CircleHelp")
         button(side,"   Lock workspace",self.lock,"nav","LockKeyhole")
         side.addSpacing(3)
-        label(side,"    LOCAL  /  0.5.0",11,"#8292b4",True)
+        label(side,"    LOCAL  /  0.6.0",11,"#8292b4",True)
         panel=box(stage,stretch=1,gap=0)
         head=row(panel,style="top",pad=(30,15,30,15),gap=13)
-        label(head,next((t for k,t,i in NAV if k==current),"hushcrew"),20,INK,True)
+        label(head,next((t for k,t,i in NAV if k==current),"hushcrew"),17,INK,True)
+        head.addStretch()
+        self.switcher(head,False)
         head.addStretch()
         button(head,"  Find cases   "+("⌘ K" if sys.platform=="darwin" else "Ctrl K"),self.search,"","Search")
         button(head,"＋  New case",self.new_case,"primary")
@@ -271,9 +300,15 @@ class Desk(W.QMainWindow,Pages):
         brand(left,True)
         left.addStretch()
         person=self.chief() if self.s.get("agents") else {"role":"chief","persona":{"color":0}}
-        avatar(left,person,216,True)
-        label(left,"Your security crew,\nin one place.",28,"white",True)
-        label(left,"Assign a case, check the evidence and decide what happens next.",14,ICE,False,True)
+        crew=[dict(person,id="lead",name="Captain")]+[dict(id=r,name=r,role=r,persona={"color":i}) for i,r in enumerate(ROLES[1:5],1)]
+        if header=="MEET YOUR CREW":
+            avatar(left,person,216,True,True)
+        else:
+            preview=Sea(crew,mode="preview",paused=art["paused"])
+            preview.setFixedSize(386,286)
+            put(left,preview)
+        label(left,"Welcome aboard.",27,"white",True)
+        label(left,"Your crew reviews the evidence. You make the call.",14,ICE,False,True)
         left.addStretch()
         right=box(view,"card",32,13)
         right.parentWidget().setFixedSize(444,538)
@@ -327,7 +362,7 @@ class Desk(W.QMainWindow,Pages):
             label(b,"Suit",13,INK,True)
             suit=select(b,dict(enumerate(SUITS)),0)
             sprite=self.body.findChild(Sprite)
-            suit.currentIndexChanged.connect(lambda n:setattr(sprite,"suit",n))
+            suit.currentIndexChanged.connect(lambda n:(setattr(sprite,"suit",n),sprite.update()))
             b.addStretch()
             def identify():
                 self.send("identify",dict(id=a["id"],name=name.text(),voice=voice.currentData(),

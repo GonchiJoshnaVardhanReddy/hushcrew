@@ -5,7 +5,7 @@ import hashlib, json, os, plistlib, re, shutil, stat, subprocess, sys, tarfile, 
 
 HERE=Path(__file__).resolve().parent
 SRC=HERE.parent
-VER="0.5.0"
+VER="0.6.0"
 LABEL="hushcrew-"+VER
 OUT=Path(sys.argv[1]).resolve() if len(sys.argv)>1 else SRC.parent
 OUT.mkdir(exist_ok=True, parents=True)
@@ -19,7 +19,7 @@ for key,mask in (("LNX64","manylinux2014_x86"),("LNARM","manylinux2014_aar"),
     assert row["url"].startswith("https://files.pythonhosted.org/packages/") and re.fullmatch("[a-f0-9]{64}",row["sha"])
     REPLACE[key+"_URL"]=row["url"]
     REPLACE[key+"_SHA"]=row["sha"]
-MODULES="engine.py widgets.py pages.py desktop-requirements.txt HELP.md app.py academy.py bridge.py connectors.py desktop.py domain.py handbook.py memory.py providers.py runtime.py start.py vault.py requirements.txt".split()
+MODULES="models.py voyage.py progression.py ocean.py identity.py engine.py widgets.py pages.py desktop-requirements.txt HELP.md app.py academy.py bridge.py connectors.py desktop.py domain.py handbook.py memory.py providers.py runtime.py start.py vault.py requirements.txt".split()
 ASSETS="marks.png marks.json crew.png sky.png Inter_400Regular.ttf Inter_700Bold.ttf Lucide-LICENSE.txt OFL.txt app.js crew.js drawing.js harbor.css harbor.js icons.js index.html sky.js studio.css studio.js style.css team.js hushcrew.png".split()
 def cp(src, dest, files):
     dest.mkdir(exist_ok=True,parents=True)
@@ -41,7 +41,7 @@ def template(file, dest):
 
 def payload(path, platform):
     cp(SRC,path,MODULES)
-    cp(SRC/"static",path/"static",[f for f in ASSETS if not f.endswith((".js",".html",".css"))])
+    cp(SRC/"static",path/"static",[f for f in ASSETS if not f.endswith((".js",".html",".css")) and f not in ("crew.png","sky.png")])
     cp(HERE,path,["check_install.py"])
     (path/"hushcrew.release").write_text(f"hushcrew Desktop {platform} v1\n")
 

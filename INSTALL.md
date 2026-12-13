@@ -1,6 +1,6 @@
 # hushcrew by rahasec
 
-**Native desktop preview 0.5.0** for a single local owner. Use one edition for your computer. The normal installation downloads a private Python runtime and the required packages. No separate Python installation is needed. Once installed, Guided mode works offline.
+**Native desktop preview 0.6.0** for a single local owner. Use one edition for your computer. The normal installation downloads a private Python runtime and the required packages. No separate Python installation is needed. Once installed, Guided mode works offline.
 
 ## If you used Wardline
 
@@ -10,22 +10,22 @@ New workspaces are in `~/.hushcrew` on macOS and Linux, or `%USERPROFILE%\.hushc
 
 ## Windows
 
-Extract **hushcrew-0.5.0-Windows.zip**. Double-click **Install hushcrew.cmd**. Open **hushcrew** from Start when it finishes. The shortcut launches the windowed Python runtime directly. The installer uses curl, Windows PowerShell and the Windows Script Host shortcut component. The target platforms are 64-bit Windows 10 and 11, including ARM64 where supported by the dependencies.
+Extract **hushcrew-0.6.0-Windows.zip**. Double-click **Install hushcrew.cmd**. Open **hushcrew** from Start when it finishes. The shortcut launches the windowed Python runtime directly. The installer uses curl, Windows PowerShell and the Windows Script Host shortcut component. The target platforms are 64-bit Windows 10 and 11, including ARM64 where supported by the dependencies.
 
 Use **Settings → Apps → Installed apps → hushcrew → Uninstall** or choose **Uninstall hushcrew** in Start. The extracted folder also contains an uninstaller for interrupted installations. This per-user installation lives in `%LOCALAPPDATA%\Programs\hushcrew`.
 
 ## macOS
 
-Extract **hushcrew-0.5.0-macOS.zip**. Run **Install hushcrew.command** from the complete extracted folder. It installs **hushcrew.app** in **Finder → Go → Home → Applications**. Launch that installed app and drag it to the Dock if desired. This edition targets macOS 13 or later on Intel and Apple silicon.
+Extract **hushcrew-0.6.0-macOS.zip**. Run **Install hushcrew.command** from the complete extracted folder. It installs **hushcrew.app** in **Finder → Go → Home → Applications**. Launch that installed app and drag it to the Dock if desired. This edition targets macOS 13 or later on Intel and Apple silicon.
 
 Quit the window. Run **Uninstall hushcrew.command** in your home Applications folder or the extracted ZIP. Moving only the app to Trash leaves the private runtime in `~/Library/Application Support/hushcrew Desktop`.
 
 ## Debian and Ubuntu
 
-Use a desktop system with a supported 64-bit processor and Python 3.10 or newer. Your package manager must offer `python3-pyside6.qtwidgets` or `python3-pyside2.qtwidgets` and Zenity. Open **hushcrew_0.5.0_all.deb** in the package manager or run the following from the download folder.
+Use a desktop system with a supported 64-bit processor and Python 3.10 or newer. Your package manager must offer `python3-pyside6.qtwidgets` or `python3-pyside2.qtwidgets` and Zenity. Open **hushcrew_0.6.0_all.deb** in the package manager or run the following from the download folder.
 
 ```sh
-sudo apt install ./hushcrew_0.5.0_all.deb
+sudo apt install ./hushcrew_0.6.0_all.deb
 ```
 
 Open **hushcrew** in the applications menu and wait for the first-run download. Run `hushcrew` from a terminal to see any setup error. To remove, close the window and run the following. The first command clears the current user’s private runtime. The second removes the system package.
@@ -40,7 +40,7 @@ sudo apt remove hushcrew
 Use an x86-64 desktop with glibc 2.34 or newer, or ARM64 with glibc 2.39 or newer. You need a graphical desktop, the Qt platform libraries including XCB cursor support, curl, unzip, certificates, coreutils, find and cmp. On a Debian-like distribution, the XCB cursor package is commonly called `libxcb-cursor0`. Install as your normal user.
 
 ```sh
-tar -xzf hushcrew-0.5.0-Linux.tar.gz
+tar -xzf hushcrew-0.6.0-Linux.tar.gz
 cd hushcrew-Linux
 sh install.sh
 ```

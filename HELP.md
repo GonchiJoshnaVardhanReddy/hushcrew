@@ -1,14 +1,33 @@
 hushcrew by rahasec
-Desktop 0.5.0  /  Local security desk
+Desktop 0.6.0  /  Local security desk
 
 Get started
 
 1. Set a passphrase with at least 10 characters. Store it safely. There is no recovery key. Returning users can use their existing Wardline passphrase.
 2. Name your chief, choose a voice and suit, then select Guided mode for a local walkthrough. The six prompts help your chief understand the work you want to review. Keep secrets out of your answers.
 3. Follow the guide, or reopen Quick guide from the sidebar at any time.
-4. Select New case. For a sample, choose Access review and enter a fictional note such as “Three approvals have a date. One is awaiting the owner’s response.” Add the register reference and owner.
+4. Select Desk and then New case. For a sample, choose Access review and enter a fictional note such as “Three approvals have a date. One is awaiting the owner’s response.” Add the register reference and owner.
 5. Choose Team review to request a specialist brief, a second opinion and your chief’s handoff. You can also use Chief chat → Delegate to request these together. If a review pauses, check your limits and resume inside the existing case.
 6. Verify what each agent wrote against your source. Grade each record and enter your reasoning. The case owner decides whether to sign off. This desk reviews supplied records. It does not monitor a live system.
+
+Your ship
+
+Board after the tour. Ship and Desk open the same workspace. The roster shows active appointments only. Hire adds an actual specialist. Profile opens identity, memory and tools. A chief can also recruit during case assignment. Select the chief to reach chat, or a specialist to see their open case.
+
+Click a sailor, then an empty point on deck. The dotted line marks the destination. Arrow keys move the selected sailor when the deck has focus. Drag horizontally to rotate, scroll to zoom, or use the bottom toolbar. Choose Reset to return to the starting angle. Wave greets you. Rest puts the character to sleep. Click them again or choose Wake. Choose Meet to visit a teammate. These actions do not send data or change work. The task summary returns after each short reaction.
+
+Customize saves a name of up to 28 characters, sail color, light and weather. Local time uses your computer clock. Changing weather follows a repeating 40-second sequence of clear skies, rain, clear skies and fireflies. Positions are temporary. Pause stops movement on the deck, with instant repositioning still available. The motion preference applies after unlock. Sea sound is optional, starts muted and stops on lock or quit. Linux audio uses paplay or aplay if available.
+
+Locker and promotions
+
+Each completed run earns 5 XP. A correct grade adds 15 XP. A good escalation adds 5 XP. Grades also affect the separate performance score below. XP has no effect on access, case assignment or replacement. Each new appointment starts from zero.
+
+- Deckhand starts at 0 XP with the standard kit.
+- Navigator unlocks a sea-glass earring at 25 XP.
+- First mate unlocks aurora plumes at 75 XP.
+- Commodore unlocks pilot goggles at 160 XP.
+
+Choose Locker on the ship or a profile to equip an unlocked item. First watch recognizes a completed run. Steady hand recognizes three correct grades. Signal raised recognizes a good escalation. Chart maker recognizes an approved reusable check. Ranks and badges reflect the records in the workspace.
 
 Your crew
 
@@ -27,7 +46,7 @@ The Marketplace includes reviewed local skills, plugins and a bundled MCP handbo
 Shortcuts
 
 Use Ctrl on Windows and Linux, or Command on macOS.
-N opens New case. K finds cases. L locks the workspace. Comma opens Settings. R reloads the workspace.
+1 opens Ship. 2 opens Desk. N opens New case. K finds cases. L locks the workspace. Comma opens Settings. R reloads the workspace.
 
 Privacy and exit
 

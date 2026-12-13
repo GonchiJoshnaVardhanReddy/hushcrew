@@ -1,10 +1,18 @@
 # hushcrew by rahasec
 
-**Native desktop preview · 0.5.0**
+**Nightjar · Native desktop preview 0.6.0**
 
 hushcrew helps small teams review security records. Give the security chief a case, its source and a human owner. The chief assigns a specialist, collects a second opinion and prepares a handoff. You check the evidence, grade the work and make the final decision.
 
-![hushcrew desktop showing the case queue and crew with fictional data](downloads/0.5.0/hushcrew-0.5.0-Desktop.png)
+![Nightjar sailing at dusk with six members of a fictional security crew](downloads/0.6.0/Ship.png)
+
+[Watch the desktop preview](downloads/0.6.0/Nightjar.mp4) · [See the Desk view](downloads/0.6.0/Desk.png)
+
+**Ship** puts your crew on a moving pirate ship. Pick a sailor, click an empty spot to walk there or choose **Meet** to greet a teammate. Drag to turn the camera. Open **Customize** for a new ship name, sail color, sky and weather. **Pause** stops the animation.
+
+**Desk** opens the review queue, chief chat, cases, memory and settings. Press Ctrl+1 for Ship or Ctrl+2 for Desk. Use Command on Mac. Movement, greetings and cosmetic ranks leave model usage and case decisions unchanged.
+
+![Desk showing a fictional review queue and assigned crew](downloads/0.6.0/Desk.png)
 
 ## Install
 
@@ -12,19 +20,19 @@ Choose one package and read the [installation and removal guide](INSTALL.md). Th
 
 | Platform | Package | First step |
 | --- | --- | --- |
-| Windows | [Windows ZIP](https://github.com/GonchiJoshnaVardhanReddy/hushcrew/raw/refs/heads/main/downloads/0.5.0/hushcrew-0.5.0-Windows.zip) | Extract all files and run **Install hushcrew.cmd** |
-| macOS | [macOS ZIP](https://github.com/GonchiJoshnaVardhanReddy/hushcrew/raw/refs/heads/main/downloads/0.5.0/hushcrew-0.5.0-macOS.zip) | Extract and open **Install hushcrew.command** |
-| Debian or Ubuntu | [Debian package](https://github.com/GonchiJoshnaVardhanReddy/hushcrew/raw/refs/heads/main/downloads/0.5.0/hushcrew_0.5.0_all.deb) | Open in the package manager |
-| Other supported Linux desktops | [Linux archive](https://github.com/GonchiJoshnaVardhanReddy/hushcrew/raw/refs/heads/main/downloads/0.5.0/hushcrew-0.5.0-Linux.tar.gz) | Extract and run `sh install.sh` as your regular user |
+| Windows | [Windows ZIP](downloads/0.6.0/hushcrew-0.6.0-Windows.zip) | Extract all files and run **Install hushcrew.cmd** |
+| macOS | [macOS ZIP](downloads/0.6.0/hushcrew-0.6.0-macOS.zip) | Extract and open **Install hushcrew.command** |
+| Debian or Ubuntu | [Debian package](downloads/0.6.0/hushcrew_0.6.0_all.deb) | Open in the package manager |
+| Other supported Linux desktops | [Linux archive](downloads/0.6.0/hushcrew-0.6.0-Linux.tar.gz) | Extract and run `sh install.sh` as your regular user |
 
-[SHA-256 checksums](downloads/0.5.0/hushcrew-0.5.0-SHA256.txt) · [Source archive](https://github.com/GonchiJoshnaVardhanReddy/hushcrew/raw/refs/heads/main/downloads/0.5.0/hushcrew-0.5.0-Source.zip)
+[SHA-256 checksums](downloads/0.6.0/hushcrew-0.6.0-SHA256.txt) · [Source archive](downloads/0.6.0/hushcrew-0.6.0-Source.zip)
 
 Moving from Wardline? Quit the old version and back up the encrypted workspace first. The [migration notes](INSTALL.md#if-you-used-wardline) explain which location hushcrew opens.
 
 ## Try your first review
 
 1. Create a passphrase, name your chief and select **Guided mode** to try the local templates.
-2. Open **New case** and choose **Access review**. Use a fictional register as the source and record which approvals have dates.
+2. Finish or skip the tour and select **Desk**. Open **New case** and choose **Access review**. Use a fictional register as the source and record which approvals have dates.
 3. Choose **Team review**. Read the brief, the second opinion and the handoff before grading each result.
 
 The native Qt desktop supports ten roles, customizable personalities, scoped memory, reusable checks, request budgets and a marketplace for skills, plugins and MCP resources. Model connections are optional. The app reviews records you supply. Live monitoring is outside this preview.
@@ -43,7 +51,7 @@ On Windows, run `py -3 start.py`. The launcher creates a local virtual environme
 - [Architecture, development and tests](START-HERE.md)
 - [Internal command reference](API.md)
 - [Platform requirements and testing limits](INSTALL.md#release-notes)
-- [Offline playground with fictional data](docs/hushcrew-05-Playground.html) — download and open locally.
+- [Earlier 0.5 web playground with fictional data](docs/hushcrew-05-Playground.html) — download and open locally.
 
 ## Privacy
 

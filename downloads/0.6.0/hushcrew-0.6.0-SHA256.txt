@@ -1,0 +1,5 @@
+310f69129172865da113ca616af7e5800e69bd39403a522da8e2738be5944d2c  hushcrew-0.6.0-Windows.zip
+135894a493b74b6ff7c89d4082586574ec5ce221afa53f25a58cb6b01a372df8  hushcrew-0.6.0-macOS.zip
+d3c0b2b8c2ba102abd49416d664cb148e8924dd88c088edbedbb62c90f7613ad  hushcrew-0.6.0-Linux.tar.gz
+93c2fab86f2d3b6831b05e337c0fd7fcfc8e4d75bb79da169e88b21381afa8f8  hushcrew_0.6.0_all.deb
+e0b43578bfcb9140c62c3018daf18439e6fed54ce1b5df4ac30ab609a19dcd62  hushcrew-0.6.0-Source.zip

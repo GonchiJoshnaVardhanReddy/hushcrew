@@ -23,7 +23,7 @@ STYLES = [
     ("Coach", "Translate policy obligations into short, checkable decisions."),
 ]
 STEPS = (("name",60),("job",100),("company",80),("business",600))
-ACTIONS = {"identify","intake","guide","autoReview","chiefChat","clearChat","motion"}
+ACTIONS = {"rigging","outfit","identify","intake","guide","autoReview","chiefChat","clearChat","motion"}
 def ensure(a):
     i=list(ROLES).index(a["role"])
     voice,soul=STYLES[i]
@@ -118,7 +118,21 @@ async def command(s,key,action,data,infer,live):
     else:
         require(s["profile"],"Complete your workspace brief first.")
         a=active(s,"chief")
-        if action=="guide":
+        if action=="rigging":
+            import progression as game
+            name=field(data,"ship",28)
+            require(name.isprintable(),"Use a printable ship name.")
+            for k,opts in [("sails",game.DYES),("light",game.LIGHTS),("weather",game.WEATHER)]:
+                require(data.get(k) in opts,"Choose an available setting.")
+            ui["shipOptions"]=dict(ship=name,sails=data["sails"],light=data["light"],weather=data["weather"])
+        elif action=="outfit":
+            import progression as game
+            person=pick(s["agents"],data.get("id"))
+            require(person["active"],"Choose an active crew member.")
+            gear=data.get("gear")
+            require(type(gear) is int and 0<=gear<=game.progress(s,person)[1],"Unlock this item first.")
+            person["gear"]=gear
+        elif action=="guide":
             step=data.get("step")
             require(type(step) is int and -1<=step<8,"Choose a guide step.")
             ui["guide"]=step

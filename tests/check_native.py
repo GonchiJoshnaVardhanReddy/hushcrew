@@ -5,7 +5,8 @@ ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT))
 os.environ.setdefault("QT_QPA_PLATFORM","offscreen")
 from desktop import Desk,BRAND,NAV
-from widgets import W,C,Form,theme,Sprite
+from widgets import W,C,Form,theme,Sprite,Qt,G
+from models import character
 qt=W.QApplication([])
 theme(qt)
 python=sys.argv[1] if len(sys.argv)>1 else sys.executable
@@ -53,6 +54,75 @@ def open_window():
     settle(d)
     assert d.windowTitle()==BRAND
     return d
+def press_at(widget,point):
+    for kind,btn in [(C.QEvent.MouseButtonPress,Qt.LeftButton),(C.QEvent.MouseButtonRelease,Qt.NoButton)]:
+        ev=G.QMouseEvent(kind,C.QPointF(point),Qt.LeftButton,btn,Qt.NoModifier)
+        W.QApplication.sendEvent(widget,ev)
+    qt.processEvents()
+
+def first_boarding(d):
+    assert d.page=="ship"
+    sea=d.sea
+    key=d.chief()["id"]
+    assert len(sea.hits)==1 and key==sea.choice
+    click(d,"Rest")
+    assert sea.actors[key]["asleep"]
+    press_at(sea,sea.hits[0][1].center())
+    assert not sea.actors[key]["asleep"] and sea.actors[key]["pose"]=="wake"
+    click(d,"Wave")
+    assert sea.actors[key]["pose"]=="greet"
+    sea.clock.stop()
+    dx,dy=sea.hull.screen(1.17,-.63)
+    press_at(sea,C.QPointF(dx,dy))
+    assert sea.actors[key]["goal"] is not None
+    for _ in range(60):sea.advance(.05)
+    x,y=sea.actors[key]["pos"]
+    assert abs(x-1.17)<.04 and abs(y+.63)<.04
+    for delta in (-.35,.45):
+        sea.rotate(delta);sea.magnify(delta*.3)
+        sea.grab()
+        rx,ry=sea.hull.unproject(*sea.hull.screen(x,y))
+        assert abs(rx-x)+abs(ry-y)<1e-6
+    click(d,"Reset")
+    assert sea.yaw==.32 and sea.zoom==1
+    before=d.s["rev"]
+    assert not sea.move_to(5,5)
+    click(d,"Rest");click(d,"Wake")
+    assert d.s["rev"]==before
+    click(d,"Pause")
+    assert d.sea.paused and d.sea.move_to(0,0)
+    assert d.sea.actors[key]["pos"]==(0,0)
+    click(d,"Resume")
+    submit(dict(ship="Skylark",weather="Rain",light="Night",sails="Jade"))
+    click(d,"Customize")
+    assert d.sea.prefs["ship"]=="Skylark" and d.sea.prefs["sails"]=="Jade"
+    submit(dict(gear=0))
+    click(d,"Locker")
+    assert d.chief()["gear"]==0
+    submit(dict(role="triage"))
+    click(d,"Hire")
+    assert d.page=="ship" and len(d.sea.actors)==2
+    sea=d.sea
+    sea.clock.stop()
+    for _ in range(100):sea.advance(.05)
+    peer=next(k for k in sea.actors if k!=key)
+    press_at(d.sailors[key],C.QPoint(4,5))
+    assert sea.choice==key
+    before=d.s["rev"]
+    submit(dict(peer=peer))
+    click(d,"Meet")
+    for _ in range(110):sea.advance(.05)
+    assert sea.actors[key]["goal"] is None and sea.actors[key]["meeting"] is None
+    assert sea.bubble[peer][2]=="Aye, ready!"
+    assert d.s["rev"]==before and not d.s["runs"]
+    for i in range(10):
+        assert not character(i,i,"work",3).isNull()
+        assert character(i,i,"work",3)!=character(i,i,"rest",3)
+    click(d,"Desk")
+    click(d,"Urgent   0")
+    click(d,"Open   0")
+    assert d.page=="overview"
+
 def main():
     with tempfile.TemporaryDirectory() as tmp:
         os.environ["HUSHCREW_DIR"]=tmp
@@ -71,7 +141,7 @@ def main():
         for i in range(8):
             assert d.s["studio"]["guide"]==i
             click(d,"Next" if i<7 else "Finish")
-        assert d.page=="overview"
+        first_boarding(d)
         click(d,"Chat with Lora")
         fill(d,"chatQuestion","Who’s on the team?")
         click(d,"Send")
@@ -104,12 +174,13 @@ def main():
         fill(d,"password",pw)
         click(d,"Unlock workspace")
         assert d.chief()["name"]=="Nori" and d.s["cases"][0]["id"]==case["id"]
+        assert d.sea.prefs["ship"]=="Skylark" and d.sea.paused
         d.resize(980,680)
-        for key in [k for k,_,_ in NAV]+["case","connections","agent","notes"]:
+        for key in ["ship"]+[k for k,_,_ in NAV]+["case","connections","agent","notes"]:
             d.go(key,case["id"] if key=="case" else d.chief()["id"])
             settle(d)
             assert not d.grab().isNull()
         d.close()
         qt.processEvents()
-        print("Native Qt flow passed. Setup, 8 guide steps, chat, delegation, grading, identity, memory, lock, reopen and all views.")
+        print("Native Qt flow passed. Setup, 8 guide steps, deck controls, hire, meeting, motion, ship and crew settings, chat, delegation, grading, identity, memory, lock, reopen and all views.")
 if __name__=="__main__":main()
