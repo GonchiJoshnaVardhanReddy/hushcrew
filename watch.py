@@ -2,7 +2,7 @@
 import argparse
 import asyncio
 import tempfile
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from datetime import datetime
 from getpass import getpass
 import hashlib
@@ -69,7 +69,7 @@ def enabled(s):
 
 def heartbeat(status,**metrics):
     # Only health counters, never case data, IDs or provider settings.
-    with sqlite3.connect(workspace_dir()/"health.sqlite",timeout=2) as db:
+    with closing(sqlite3.connect(workspace_dir()/"health.sqlite",timeout=2)) as db, db:
         db.execute("CREATE TABLE IF NOT EXISTS health (id INTEGER PRIMARY KEY, body TEXT)")
         db.execute("INSERT OR REPLACE INTO health VALUES(1,?)",
                    (json.dumps(dict(checked=time.time(),status=status,**metrics)),))
@@ -79,7 +79,7 @@ def health():
     try:
         path=workspace_dir()/"health.sqlite"
         if path.is_file():
-            with sqlite3.connect(path,timeout=.1) as db:
+            with closing(sqlite3.connect(path,timeout=.1)) as db:
                 result=json.loads(db.execute("SELECT body FROM health WHERE id=1").fetchone()[0])
                 if result["status"]!="Stopped" and not 0<=time.time()-result["checked"]<125:
                     result["status"]="Stale"

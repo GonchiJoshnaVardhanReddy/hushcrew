@@ -60,7 +60,7 @@ def install(key,generation):
     if path.exists():
         shortcut(path)
     blob=win32crypt.CryptProtectData(key+generation.encode("ascii"),LABEL,ENTROPY,None,None,1)
-    with tempfile.NamedTemporaryFile(dir=ROOT,delete=False) as f:
+    with tempfile.NamedTemporaryFile(dir=BUNDLE.parent,delete=False) as f:
         f.write(blob)
     try:
         os.replace(f.name,BUNDLE)

@@ -467,7 +467,7 @@ class Watch(unittest.TestCase):
         folder=Path(os.environ["HUSHCREW_DIR"])
         shortcut=folder/"Hushcrew test.lnk"
         bundle=folder/"test.bin"
-        with patch("signin.supported",return_value=True),patch("signin.BUNDLE",bundle),patch("signin.startup_path",return_value=shortcut):
+        with patch("signin.supported",return_value=True),patch("signin.ROOT",folder),patch("signin.BUNDLE",bundle),patch("signin.startup_path",return_value=shortcut):
             signin.install(self.key,self.generation)
             self.assertTrue(signin.status())
             self.assertEqual(signin.load(),(self.key,self.generation))
