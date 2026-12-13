@@ -18,7 +18,7 @@ css+="""
 """
 appjs=source('app.js').split('\nrun(async()=>{')[0]
 appjs=appjs[:appjs.index('async function post(')]+appjs[appjs.index('function reset()'):]
-appjs=appjs.replace('  const c=state.cases?currentCase():null;', '''  if(["change","models","addServer","oauth","attach","browse","limits"].includes(action))localOnly();
+appjs=appjs.replace('  const c=state.cases?currentCase():null;', '''  if(["backup","change","models","addServer","oauth","attach","browse","limits"].includes(action))localOnly();
   const c=state.cases?currentCase():null;''')
 # The offline preview never requests a password, key or subscription.
 appjs=appjs[:appjs.index("function login()")]+appjs[appjs.index("function connections()"):]

@@ -20,6 +20,7 @@ import memory
 import vault
 import watch
 import notifications
+import recovery
 import signin
 
 
@@ -181,6 +182,85 @@ class Watch(unittest.TestCase):
             watch.export_metrics(path,watch.health())
         self.assertIn("hushcrew_healthy 0\n",path.read_text())
         self.assertNotIn(self.password,path.read_text())
+
+    def test_verified_restore_offline_and_queue_replay(self):
+        self.event("pending","Low")
+        self.event("primary")
+        self.cycle()
+        s=self.load()
+        s["connectors"]=[dict(id="test",name="demo",bearer="fake-secret",url="https://example.org")]
+        s["private"]["api"]="fake-secret"
+        s["private"]["plan"]=dict(access_token="fake-secret")
+        s["studio"]["auto"]=True
+        vault.save(s,self.key)
+        path=Path(self.post("backup")["path"])
+        data=path.read_bytes()
+        self.assertNotIn(b"Payroll",data)
+        self.assertNotIn("fake-secret",str(recovery.decode(data,self.key)))
+        self.assertTrue(watch.running(self.load()))
+        self.assertEqual(self.load()["private"]["api"],"fake-secret")
+        self.post("lock")
+        with tempfile.TemporaryDirectory() as root,patch.dict(os.environ,HUSHCREW_DIR=root):
+            recovery.incoming().write_bytes(data)
+            self.assertTrue(self.client.get("/api/state").json()["restore"])
+            resp=self.client.post("/api/unlock",json=dict(create=True,password=self.password,restore=True))
+            self.assertEqual(resp.status_code,200,resp.text[:80])
+            state=resp.json()["state"]
+            self.assertFalse(state["studio"]["auto"])
+            self.assertFalse(state["operations"]["enabled"])
+            self.assertEqual(state["operations"]["queued"],1)
+            self.assertFalse(state["connectors"])
+            self.assertEqual(state["provider"],"guided")
+            self.assertFalse(state["hasKey"] or state["plan"])
+            self.assertEqual(state["cases"][0]["id"],s["cases"][0]["id"])
+            self.key=vault.unlock(self.password,False)
+            restored=self.load()
+            self.assertFalse(watch.enabled(restored))
+            alerts.connect(restored,dict(feed="app",enabled=True))
+            watch.config(restored)["generation"]=self.generation
+            vault.save(restored,self.key)
+            self.cycle()
+            self.assertEqual(len(self.load()["cases"]),2)
+
+    def test_restore_wrong_password_damage_and_no_overwrite(self):
+        data=recovery.snapshot(self.key).read_bytes()
+        recovery.incoming().write_bytes(data)
+        rev=self.load()["rev"]
+        with self.assertRaises(domain.Problem):
+            recovery.restore(self.password)
+        self.assertEqual(self.load()["rev"],rev)
+        with tempfile.TemporaryDirectory() as root,patch.dict(os.environ,HUSHCREW_DIR=root):
+            for blob,password in [(data,"another passphrase"),(data[:-1],self.password),(b"broken",self.password)]:
+                recovery.incoming().write_bytes(blob)
+                with self.assertRaises(domain.Problem):
+                    recovery.restore(password)
+                self.assertFalse(vault.exists())
+
+    def test_rotation_preserves_manual_and_foreign_copies(self):
+        manual=recovery.snapshot(self.key)
+        foreign=manual.parent/"daily-2000-01-01.hcrew"
+        foreign.write_bytes(b"foreign")
+        for i in range(1,10):
+            (manual.parent/f"daily-2001-01-{i:02}.hcrew").write_bytes(manual.read_bytes())
+        daily=recovery.snapshot(self.key,daily=True)
+        self.assertEqual(len(list(manual.parent.glob("daily-*"))),8)
+        self.assertTrue(manual.exists() and foreign.exists())
+        self.assertEqual(recovery.snapshot(self.key,daily=True),daily)
+        daily.write_bytes(b"damaged")
+        self.cycle()
+        self.assertTrue(watch.health()["backupError"])
+        self.assertFalse(watch.healthy(watch.health()))
+
+    def test_disk_failure_is_visible_and_review_continues(self):
+        self.event("delivery")
+        with patch("recovery.snapshot",side_effect=OSError("disk full")):
+            self.cycle()
+            self.assertTrue(watch.health()["backupError"])
+            self.assertEqual(len(self.load()["cases"]),1)
+            self.post("backup",expected=400)
+        self.cycle()
+        self.assertFalse(watch.health()["backupError"])
+        self.assertEqual(len(self.load()["cases"]),1)
 
     def test_burst(self):
         for i in range(12):

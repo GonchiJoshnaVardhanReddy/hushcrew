@@ -116,3 +116,4 @@ body:not(.paused) .honey .ring-3{animation:ripple 4s .6s ease-in-out infinite}
 .watch-row{padding-top:10px;border-top:1px solid var(--line)}
 .feed-title .glyph-pager{background:#13784b}
 @media(max-width:700px){.monitor{padding:16px}.watch-row{gap:5px}}
+.recovery-path{overflow-wrap:anywhere}

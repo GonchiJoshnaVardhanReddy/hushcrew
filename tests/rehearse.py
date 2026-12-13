@@ -1,0 +1,58 @@
+"""Offline queue and restore rehearsal. Runs only against disposable workspaces."""
+import asyncio
+import json
+import os
+from pathlib import Path
+import sys
+from tempfile import TemporaryDirectory
+from time import monotonic
+from unittest.mock import patch
+
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
+import alerts
+import domain
+import memory
+import recovery
+import vault
+import watch
+
+
+async def exercise(count=60):
+    password="disposable rehearsal"
+    with TemporaryDirectory() as tmp,patch.dict(os.environ,HUSHCREW_DIR=tmp):
+        key=vault.unlock(password,True)
+        s=vault.load(key)
+        s.update(provider="guided",profile=dict(name="Sam",job="Founder",company="Test",
+            business="Sample",focus="Review",question="Owner?",detail="Sam"))
+        memory.prepare(s)
+        alerts.connect(s,dict(feed="app",enabled=True))
+        generation=domain.uid()
+        watch.config(s)["generation"]=generation
+        vault.save(s,key)
+        for i in range(count+10):
+            event=i%count
+            (alerts.folder("app")/f"{i:04}.json").write_text(json.dumps(dict(
+                alerts.SAMPLES["app"],id=f"trial-{event}",priority=["Low","Normal","High","Urgent"][event%4])))
+        start=monotonic()
+        for n in range(count+1):
+            assert await watch.cycle(key,generation,drain=True)
+            if not watch.health()["queued"]:
+                break
+        assert await watch.cycle(key,generation)
+        elapsed=monotonic()-start
+        s=vault.load(key)
+        assert len(s["cases"])==len({c["alertKey"] for c in s["cases"]})==count
+        assert all(c["opinions"] and c["work"] for c in s["cases"])
+        assert not watch.config(s)["queue"]
+        copy=recovery.snapshot(key)
+        start=monotonic()
+        with TemporaryDirectory() as dest,patch.dict(os.environ,HUSHCREW_DIR=dest):
+            recovery.incoming().write_bytes(copy.read_bytes())
+            state=vault.load(recovery.restore(password))
+            assert state["cases"]==s["cases"] and not watch.running(state) and not watch.enabled(state)
+            print(json.dumps(dict(unique=count,duplicates=10,cycles=n+2,review_seconds=round(elapsed,2),
+                restore_seconds=round(monotonic()-start,2),copy_bytes=copy.stat().st_size)))
+
+
+if __name__=="__main__":
+    asyncio.run(exercise())

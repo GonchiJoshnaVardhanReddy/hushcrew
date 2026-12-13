@@ -1,6 +1,12 @@
-# hushcrew by rahasec · 0.9 internal command contract
+# hushcrew by rahasec · 0.10 internal command contract
 
 The Qt desktop uses a persistent engine over process pipes. Messages contain an action and a data object. The engine calls the local application in memory and returns result, stage, fatal or consent messages. The HTTP-shaped contract below describes that interface and the optional source-only development server. Dashboard traffic never requires a listening port in desktop mode.
+
+## Recovery commands in 0.10
+
+- `backup` accepts the current revision and returns `path` and updated `state`. The server selects the location. Copy creation requires an unlocked, configured workspace. It records the previously committed state, before the backup activity entry.
+- For a new workspace with a local `restore.hcrew` file, `GET /api/state` includes `restore: true`. Send `unlock` with `create: true`, `restore: true` and the original `password`. Ordinary creation is blocked while this file is present. A restore never updates an existing vault.
+- `operations.health.backupError` indicates a daily snapshot failure. The independent probe reports `hushcrew_backuperror`. No network backup service is used.
 
 ## Requests and results
 

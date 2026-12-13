@@ -1,5 +1,5 @@
 hushcrew by rahasec
-Desktop 0.9.0  /  Local security desk
+Desktop 0.10.0  /  Local security desk
 
 Get started
 
@@ -86,3 +86,19 @@ Use Ctrl on Windows and Linux, or Command on macOS.
 Privacy and exit
 
 Stop monitoring in Integrations before you quit if you want all review work to end. Closing the window alone leaves an enabled worker running. Finish an active review first. Before copying or restoring data, close all instances. Settings lists your workspace folder. Back it up together with any manually exported files. For a shared machine, use a separate operating-system account. This preview is built for a single owner.
+
+## Restore a workspace
+
+**Save first.** In Settings choose **Create recovery copy**. Hushcrew writes and decrypts a copy to verify it, then shows the file location. Copy that .hcrew file to a separate, access-controlled device. Keep the original passphrase separately. There is no passphrase reset. Keep your original folder and exported alert files until a recovery drill succeeds.
+
+**What survives.** Cases, notes, assignments, reviewer history, usage, role settings, memories and queued records are included. The copy omits saved connection credentials, live monitoring authorization, MCP connections and external files. Anything pasted into notes or evidence stays there. Treat the file as confidential. The copy uses AES-GCM with the existing workspace key and a fresh nonce. A restored vault uses a fresh salt. Use the same app version for recovery.
+
+1. Stop monitoring and any service on the original host. Quit the app. Choose a clean OS account or an empty workspace on a trusted device. Keep the original workspace intact.
+2. Create the folder `%USERPROFILE%\.hushcrew` on Windows or `~/.hushcrew` on macOS or Linux. If using `HUSHCREW_DIR`, use that empty directory instead. A legacy .wardline workspace may take precedence. Check the path in Settings first.
+3. Put a copy of the selected file there, named exactly `restore.hcrew`. Open the app. Choose **Restore workspace** after entering the original passphrase twice. If the ordinary unlock screen appears, stop and check the account and directory. The restore flow refuses to overwrite a workspace.
+4. Verify the latest case numbers, team, notes and queue count. Move the import file back to protected storage after checking the restored data. Record how long recovery took and which alerts arrived after the copy.
+5. The restored workspace starts in Guided mode. Review model limits and reconnect authorized sources and notifications. Queued records wait for the original source and model settings. Reconcile missed events against the source before resuming monitoring on exactly one host. Verify one staged event and the heartbeat.
+
+**Daily copies.** The first completed monitoring cycle each UTC day attempts a copy in the workspace recovery folder. It keeps the newest seven daily copies for that vault. Manual copies remain until removed. A sleeping or stopped worker creates no copies. A daily copy can miss later changes that same day. Local copies share the disk with the original. Make independent off-device copies at the interval your team requires.
+
+If the dashboard shows **Recovery copy failed**, check storage, permissions and the 256 MiB copy limit. Move a damaged daily file aside for investigation. The worker retries on the next cycle and continues reviewing alerts. Confirm a fresh copy and a healthy probe. A successful write does not verify your off-device copy.

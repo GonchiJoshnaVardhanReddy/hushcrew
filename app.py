@@ -20,6 +20,7 @@ import runtime
 import vault
 import watch
 import notifications
+import recovery
 from domain import (CLOSED, GROUPS, ROLES, Problem, active, assignment, check_model, choose, field,
                     hire, log, month, new_case, now, pick, profile, public, replace,
                     require, reserve, resolve, review, uid)
@@ -78,7 +79,10 @@ async def state(request: Request):
     async with gate:
         key = current(request)
         if not key:
-            return {"locked":True,"exists":vault.exists()}
+            exists=vault.exists()
+            if not exists and recovery.available():
+                return {"locked":True,"exists":False,"restore":True}
+            return {"locked":True,"exists":exists}
         state=vault.load(key)
         if not watch.running(state):recover_interrupted(state)
         return public(state)
@@ -106,7 +110,12 @@ def unlock(data):
     attempts[:] = [t for t in attempts if t>now_s-60]
     require(len(attempts)<8,"Too many attempts. Wait a minute.")
     attempts.append(now_s)
-    key = vault.unlock(data.get("password"), data.get("create") is True)
+    if data.get("restore") is True:
+        require(data.get("create") is True,"Choose an empty workspace.")
+        key=recovery.restore(data.get("password"))
+    else:
+        require(not (data.get("create") is True and recovery.available()),"Recovery file found. Reload to restore or move restore.hcrew out first.")
+        key = vault.unlock(data.get("password"), data.get("create") is True)
     attempts.clear()
     session.update(id=secrets.token_urlsafe(32),key=key,until=now_s+3600)
     pending.clear()
@@ -419,6 +428,13 @@ async def commands(s,key,action,data):
         log(s,"MCP disconnected",conn["name"])
     else:
         require(s["profile"],"Finish your security brief first.")
+        if action=="backup":
+            try:
+                path=recovery.snapshot(key)
+            except OSError:
+                raise Problem("Could not save a recovery copy. Check disk space and folder permissions.") from None
+            log(s,"Recovery copy verified",path.name)
+            return {"path":str(path)}
         if action=="signIn":
             watch.startup(s,key,data)
         elif action=="notifications":

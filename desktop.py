@@ -346,9 +346,10 @@ class Desk(W.QMainWindow,Pages,ShipPages):
         return form
     def login(self):
         exists=self.s["exists"]
+        restore=self.s.get("restore",False)
         b=self.welcome("Private workspace" if exists else "Local workspace",True)
-        label(b,"Welcome back" if exists else "Create your workspace",32,INK,True,True)
-        small(b,"Unlock the encrypted workspace on this computer." if exists else
+        label(b,"Restore workspace" if restore else "Welcome back" if exists else "Create your workspace",32,INK,True,True)
+        small(b,"Found restore.hcrew. Enter its original passphrase. Connections and monitoring will be off." if restore else "Unlock the encrypted workspace on this computer." if exists else
               "Choose a passphrase of 10 or more characters. Keep it safe. There’s no recovery key.")
         b.addSpacing(8)
         label(b,"Passphrase",13,INK,True)
@@ -365,10 +366,10 @@ class Desk(W.QMainWindow,Pages,ShipPages):
             if not exists and pw.text()!=again.text():
                 self.error("The two passphrases don’t match.")
                 return
-            self.send("unlock",dict(create=not exists,password=pw.text()),self.initial)
+            self.send("unlock",dict(create=not exists,password=pw.text(),restore=restore),self.initial)
         (pw if exists else again).returnPressed.connect(unlock)
         b.addSpacing(6)
-        button(b,"Unlock workspace" if exists else "Create workspace",unlock,"primary")
+        button(b,"Restore workspace" if restore else "Unlock workspace" if exists else "Create workspace",unlock,"primary")
         b.addStretch()
         small(b,"Opening your existing Wardline workspace." if workspace_dir().name==".wardline" else "Private to this account  ·  Stored on this device")
         pw.setFocus()

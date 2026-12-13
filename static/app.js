@@ -87,12 +87,12 @@ function launch(content) {return introLayout(content,true);}
 function login() {
   const first=!state.exists;
   return launch(`<div class="eyebrow">${first?"Local workspace":"Private workspace"}</div>
-    <h1>${first?"Create your workspace":"Welcome back"}</h1>
-    <p>${first?"Choose a passphrase to encrypt your cases and saved connections on this device.":"Enter your passphrase to open your local workspace."}</p>
+    <h1>${state.restore?"Restore workspace":first?"Create your workspace":"Welcome back"}</h1>
+    <p>${state.restore?"Found restore.hcrew. Enter its original passphrase. Connections and monitoring will be off.":first?"Choose a passphrase to encrypt your cases and saved connections on this device.":"Enter your passphrase to open your local workspace."}</p>
     <form data-form="unlock">
     ${input("password","Passphrase","At least 10 characters","",512,`type="password" minlength="10" autocomplete="${first?"new":"current"}-password"`)}
     ${first?input("again","Confirm passphrase","Enter it again","",512,'type="password" minlength="10" autocomplete="new-password"'):""}
-    ${send(first?"Create workspace":"Unlock workspace")}
+    ${send(state.restore?"Restore workspace":first?"Create workspace":"Unlock workspace")}
     ${first?'<small>Save this passphrase somewhere safe. It can’t be reset.</small>':""}</form>`);
 }
 function connections() {
@@ -252,6 +252,8 @@ function settings(){
   ${state.hasKey?btn("disconnect","Remove saved API key","","bare","api"):""}</div></section>
   <section class="card"><div class="bar"><h2>Security brief</h2>${btn("edit","Edit","Pencil")}</div><div class="pad">
   <strong>${safe(p.name)} · ${safe(p.job)} · ${safe(p.company)}</strong><p>${safe(p.business)}</p><h3>Current priority</h3><p>${safe(p.focus)}</p><h3>${safe(p.question)}</h3><p>${safe(p.detail)}</p></div></section>
+  <section class="card"><div class="bar"><h2>Recovery</h2>${btn("backup","Create recovery copy")}</div>
+  <div class="pad">Monitoring keeps seven daily encrypted copies. Manual copies remain until removed. Store one off this device.</div></section>
   <section class="card"><div class="bar"><h2>Monthly budget</h2>${btn("limits","Edit limits","SlidersHorizontal")}</div>
   <div class="pad"><b>${state.usage.runs} of ${state.limit} model requests · ${state.usage.tokens.toLocaleString()} tokens reported</b>
   <p>Limits count requests, including interrupted attempts. They reset on the first day of each month (UTC). Provider charges vary.</p></div></section></div>`;
@@ -350,6 +352,11 @@ async function click(action,id,origin) {
     case "filter":
       if(id==="Team"){go("team"); break;}
       query=""; filter=id; go("cases"); break;
+    case "backup":{
+      const result=await post("backup");
+      dialog("Verified recovery copy",`<p class="recovery-path">${safe(result.path)}</p><p>Keep a copy off this device. Restore with your original passphrase in an empty workspace.</p>`);
+      break;
+    }
     case "start": newCase({title:state.profile.focus.slice(0,130)}); break;
     case "new": newCase(); break;
     case "sample": newCase({title:"Review support access approvals",group:"Access review",source:"Sample · access register Q4",notes:"The support lead reviewed four workspace members. Three approvals are dated. One record is awaiting a manager’s response. Document the next step for the owner."}); break;
@@ -465,7 +472,7 @@ async function submit(form) {
       await post(action,data);shelf="Skill";panel.close();render();tell("Skill saved. Install it to start using it.");break;
     case "unlock":
       if(!state.exists&&data.password!==data.again)throw Error("Passphrases don’t match.");
-      await post("unlock",{password:data.password,create:!state.exists});
+      await post("unlock",{password:data.password,create:!state.exists,restore:!!state.restore});
       draftSetup=state.onboarding||{};
       step=draftSetup.question?2:1;
       go();break;

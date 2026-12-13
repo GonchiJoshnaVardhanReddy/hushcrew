@@ -166,7 +166,7 @@ class Pages:
                     "The model provider receives alert, profile and reviewer context. Each attempt can use three requests under your limits.")
                 button(top,"Start monitoring",lambda:self.confirm(
                     "Keep a separate process running with the workspace key in memory after lock or close? "
-                    "Hushcrew reads connected alerts and retries failures twice. "+consent,
+                    "Hushcrew keeps seven daily encrypted recovery copies, reads connected alerts and retries failures twice. "+consent,
                     "background",dict(enabled=True)),"primary")
             small(surface,"Keep this computer awake. Stop monitoring before upgrading.")
             if o.get("signIn") is not None and (o["enabled"] or o["signIn"]):
@@ -185,7 +185,7 @@ class Pages:
         else:button(top,"Manage",lambda:self.go("integrations"))
         text=[str(o["queued"])+" queued",str(len(o["attention"]))+" awaiting acknowledgment"]
         for key,description in (("invalid","File errors"),("pagerError","PagerDuty unavailable"),
-            ("capacity","Queue or page limit"),("suspended","Queued alerts paused")):
+            ("backupError","Recovery copy failed"),("capacity","Queue or page limit"),("suspended","Queued alerts paused")):
             if h.get(key):text.append(description)
         if o.get("slack",{}).get("attempts"):
             text.append("Slack delivery held" if o["slack"]["blocked"] else "Slack retry scheduled")
@@ -725,9 +725,11 @@ class Pages:
         for p,on in [("api",s["hasKey"]),("plan",s["plan"])]:
             if on:button(conn,"Disconnect "+PROVIDERS[p],lambda k=p:self.confirm("Remove this connection from the workspace? Check linked accounts with your provider separately.","disconnect",dict(provider=k)),"danger")
         about=box(b,"card",18)
-        title(about,"hushcrew by rahasec   ·   0.7.0")
+        title(about,"hushcrew by rahasec   ·   0.10.0")
         from start import workspace_dir
         small(about,"Your workspace is stored at "+str(workspace_dir())+". Quit the app before backing up this folder.")
+        small(about,"Monitoring saves up to seven daily encrypted copies in the recovery folder. Manual copies are kept until you remove them. Store a copy off this device.")
+        button(about,"Create recovery copy",lambda:self.send("backup",{},lambda r:show_text(self,"Verified recovery copy",r["path"]+"\n\nUse your original passphrase to restore. See Desktop help for instructions.")))
         f=row(about)
         button(f,"Desktop help",lambda:show_text(self,"Desktop help",(ROOT/"HELP.md").read_text(encoding="utf-8")))
         button(f,"Quick guide",lambda:self.guide(0))

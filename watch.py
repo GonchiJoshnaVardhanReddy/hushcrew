@@ -19,6 +19,7 @@ import httpx
 import alerts
 import memory
 import notifications
+import recovery
 import signin
 import vault
 from domain import CLOSED, Problem, field, log, now, require, uid
@@ -106,7 +107,7 @@ def describe(s):
     if not running(s):
         info={"status":"Stopped"}
     info={key:val for key,val in info.items() if key in
-          ("status","checked","invalid","capacity","overdue","held","suspended","pagerError","queued","sourcesReady","deliveryError","deliveryPending")}
+          ("status","checked","invalid","capacity","overdue","held","suspended","pagerError","queued","sourcesReady","deliveryError","deliveryPending","backupError")}
     if info.get("status") not in ("Running","Reviewing","Attention","Error","Starting","Stale","Stopped","Offline"):
         info={"status":"Offline"}
     return dict(enabled=running(s),health=info,signIn=signin.status(),slack=notifications.status(s),queued=len(cfg.get("queue",[])),
@@ -350,9 +351,14 @@ async def cycle(key,generation,*,drain=False):
             return False
         if await notifications.deliver(fresh):
             vault.save(fresh,key)
+        try:
+            recovery.snapshot(key,daily=True)
+            metrics["backupError"]=False
+        except Exception:
+            metrics["backupError"]=True
         channel=notifications.status(fresh)
         metrics.update(deliveryError=bool(channel["attempts"]),deliveryPending=channel["pending"])
-    bad=not metrics["sourcesReady"] or any(metrics[k] for k in ("invalid","pagerError","capacity","overdue","held","suspended","deliveryError"))
+    bad=not metrics["sourcesReady"] or any(metrics[k] for k in ("invalid","pagerError","capacity","overdue","held","suspended","deliveryError","backupError"))
     heartbeat("Attention" if bad else "Running",**metrics)
     return True
 
@@ -478,14 +484,14 @@ def control(s,key,data):
 
 def healthy(result):
     return result.get("status") in ("Running","Reviewing") and result.get("sourcesReady") and not any(
-        result.get(k) for k in ("invalid","pagerError","capacity","overdue","held","suspended","deliveryError"))
+        result.get(k) for k in ("invalid","pagerError","capacity","overdue","held","suspended","deliveryError","backupError"))
 
 
 def export_metrics(path,result):
     """A separate probe can export even if the review worker has crashed."""
     require(path.suffix==".prom","Choose a Prometheus textfile ending in .prom.")
     data=dict(healthy=int(bool(healthy(result))),heartbeat_seconds=int(result.get("checked",0)))
-    for key in ("queued","invalid","overdue","held","suspended","capacity","pagerError","deliveryError","deliveryPending"):
+    for key in ("queued","invalid","overdue","held","suspended","capacity","pagerError","deliveryError","deliveryPending","backupError"):
         data[key.lower()]=int(result.get(key,0))
     text="".join(f"hushcrew_{name} {value}\n" for name,value in data.items())
     with tempfile.NamedTemporaryFile(mode="w",dir=path.parent,delete=False) as out:

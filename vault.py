@@ -39,16 +39,21 @@ def seal(state, key):
     return nonce + AESGCM(key).encrypt(nonce,body,CONTEXT)
 
 
-def unlock(password, create):
+def derive(password,salt):
+    require(isinstance(password,str) and 10 <= len(password) <= 512, "Use 10 to 512 characters.")
+    return hashlib.scrypt(password.encode(),salt=salt,n=2**16,r=8,p=1,maxmem=128*1024**2,dklen=32)
+
+
+def unlock(password, create, *, restored=None):
     require(isinstance(password,str) and 10 <= len(password) <= 512, "Use 10 to 512 characters.")
     db = database()
     try:
         row = db.execute("SELECT salt,payload FROM vault WHERE id=1").fetchone()
         require(bool(row) != create,"Workspace changed. Reload this page.")
         salt = row[0] if row else secrets.token_bytes(16)
-        key = hashlib.scrypt(password.encode(),salt=salt,n=2**16,r=8,p=1,maxmem=128*1024**2,dklen=32)
+        key = derive(password,salt)
         if create:
-            state = initial()
+            state = initial() if restored is None else restored
             db.execute("INSERT INTO vault VALUES(1,?,?,0)",(salt,seal(state,key)))
         else:
             read(row[1],key)

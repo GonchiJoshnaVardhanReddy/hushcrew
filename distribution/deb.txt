@@ -1,6 +1,6 @@
 DEBIAN AND UBUNTU  •  amd64 or arm64 with a desktop environment
 
-Install hushcrew_0.9.0_all.deb in your package manager and open hushcrew.
+Install hushcrew_0.10.0_all.deb in your package manager and open hushcrew.
 The first launch downloads a private runtime for your user account.
 Open a terminal and run hushcrew to see any errors.
 

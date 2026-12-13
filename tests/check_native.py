@@ -169,6 +169,11 @@ def main():
         click(d,"Add note")
         assert d.chief()["lessons"][0]["pinned"]
         click(d,"Settings")
+        from unittest.mock import patch
+        with patch("pages.show_text") as notice:
+            click(d,"Create recovery copy")
+            notice.assert_called_once()
+        backup=next((Path(tmp)/"recovery").glob("manual-*.hcrew"))
         click(d,"Turn off")
         assert d.s["studio"]["paused"]
         click(d,"Lock workspace")
@@ -204,5 +209,18 @@ def main():
             assert not d.grab().isNull()
         d.close()
         qt.processEvents()
-        print("Native Qt flow passed. Setup, 8 guide steps, deck controls, hire, meeting, motion, ship and crew settings, chat, delegation, grading, identity, memory, lock, reopen and all views.")
+        restored=Path(tmp)/"restore-test"
+        restored.mkdir()
+        (restored/"restore.hcrew").write_bytes(backup.read_bytes())
+        os.environ["HUSHCREW_DIR"]=str(restored)
+        d=open_window()
+        assert d.s["restore"]
+        fill(d,"password",pw)
+        fill(d,"confirm",pw)
+        click(d,"Restore workspace")
+        assert d.chief()["name"]=="Nori" and d.s["cases"][0]["id"]==case["id"]
+        assert not d.s["operations"]["enabled"]
+        d.close()
+        qt.processEvents()
+        print("Native Qt flow passed. Backup, restore, Setup, 8 guide steps, deck controls, hire, meeting, motion, ship and crew settings, chat, delegation, grading, identity, memory, lock, reopen and all views.")
 if __name__=="__main__":main()

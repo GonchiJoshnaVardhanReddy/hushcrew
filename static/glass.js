@@ -39,7 +39,7 @@ function monitorCard(full=false){
   if(!o?.health)return "";
   const h=o.health,first=o.attention[0],canStart=state.alertSources.some(x=>x.enabled)||o.connected;
   if(!full&&!o.enabled&&!first&&!o.held.length)return "";
-  const warnings=[o.slack?.blocked?"Slack delivery held":o.slack?.attempts?"Slack retry scheduled":"",h.invalid?h.invalid+" file errors":"",h.pagerError?"PagerDuty unavailable":"",h.capacity?"Queue or page limit reached":"",
+  const warnings=[h.backupError?"Recovery copy failed":"",o.slack?.blocked?"Slack delivery held":o.slack?.attempts?"Slack retry scheduled":"",h.invalid?h.invalid+" file errors":"",h.pagerError?"PagerDuty unavailable":"",h.capacity?"Queue or page limit reached":"",
     h.suspended?h.suspended+" queued alerts paused":"",o.held.length?o.held.length+" reviews on hold":"",
     o.enabled&&!canStart?"Reconnect a source":"",o.attention.filter(x=>x.overdue).length?o.attention.filter(x=>x.overdue).length+" overdue":""].filter(Boolean);
   const rows=full?o.attention.slice(0,5):o.attention.slice(0,1);
@@ -137,7 +137,7 @@ async function glassAction(action,id){
     case "pager":pagerDialog();break;
     case "removePager":await post("pager",{enabled:false});panel.close();render();break;
     case "startWatch":
-      dialog("Enable background reviews?",`<p>A separate process keeps the workspace key in memory and reads connected sources while the app is closed or locked. Stop monitoring here before shutting down or updating.</p>
+      dialog("Enable background reviews?",`<p>A separate process keeps the workspace key in memory and reads connected sources while the app is closed or locked. Monitoring keeps seven daily encrypted recovery copies on this device. Stop monitoring before updating.</p>
         <p>${safe(consentText())} Failed reviews can retry twice, with extra requests under your limits. Your team prepares reviews only. You sign off.</p>
         <div class="actions">${btn("confirmWatch","Enable background reviews","","primary")}${btn("close","Cancel")}</div>`);break;
     case "confirmWatch":case "stopWatch":

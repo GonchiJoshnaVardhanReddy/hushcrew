@@ -91,6 +91,10 @@ def exercise(url):
                 action("nav",key)
                 get('.here[data-id="'+key+'"]').wait_for()
                 inspect(key)
+                if key=="settings":
+                    action("backup")
+                    tab.get_by_text("Verified recovery copy",exact=True).wait_for()
+                    action("close")
                 if key=="desk":
                     action("inbox","Urgent")
                     action("inbox","Open")

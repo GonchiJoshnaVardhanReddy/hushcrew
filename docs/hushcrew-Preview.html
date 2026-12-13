@@ -558,6 +558,7 @@ body:not(.paused) .honey .ring-3{animation:ripple 4s .6s ease-in-out infinite}
 .watch-row{padding-top:10px;border-top:1px solid var(--line)}
 .feed-title .glyph-pager{background:#13784b}
 @media(max-width:700px){.monitor{padding:16px}.watch-row{gap:5px}}
+.recovery-path{overflow-wrap:anywhere}
 
 .trybar{padding:9px 3vw;display:flex;flex-wrap:wrap;align-items:center;gap:9px;background:#eef2ff;color:#101633;font-weight:400;font-size:12px}
 .trybar span{flex:1;min-width:155px}.trybar button{padding:6px 11px;font-size:12px;color:#2645cc}
@@ -607,7 +608,7 @@ function monitorCard(full=false){
   if(!o?.health)return "";
   const h=o.health,first=o.attention[0],canStart=state.alertSources.some(x=>x.enabled)||o.connected;
   if(!full&&!o.enabled&&!first&&!o.held.length)return "";
-  const warnings=[o.slack?.blocked?"Slack delivery held":o.slack?.attempts?"Slack retry scheduled":"",h.invalid?h.invalid+" file errors":"",h.pagerError?"PagerDuty unavailable":"",h.capacity?"Queue or page limit reached":"",
+  const warnings=[h.backupError?"Recovery copy failed":"",o.slack?.blocked?"Slack delivery held":o.slack?.attempts?"Slack retry scheduled":"",h.invalid?h.invalid+" file errors":"",h.pagerError?"PagerDuty unavailable":"",h.capacity?"Queue or page limit reached":"",
     h.suspended?h.suspended+" queued alerts paused":"",o.held.length?o.held.length+" reviews on hold":"",
     o.enabled&&!canStart?"Reconnect a source":"",o.attention.filter(x=>x.overdue).length?o.attention.filter(x=>x.overdue).length+" overdue":""].filter(Boolean);
   const rows=full?o.attention.slice(0,5):o.attention.slice(0,1);
@@ -705,7 +706,7 @@ async function glassAction(action,id){
     case "pager":pagerDialog();break;
     case "removePager":await post("pager",{enabled:false});panel.close();render();break;
     case "startWatch":
-      dialog("Enable background reviews?",`<p>A separate process keeps the workspace key in memory and reads connected sources while the app is closed or locked. Stop monitoring here before shutting down or updating.</p>
+      dialog("Enable background reviews?",`<p>A separate process keeps the workspace key in memory and reads connected sources while the app is closed or locked. Monitoring keeps seven daily encrypted recovery copies on this device. Stop monitoring before updating.</p>
         <p>${safe(consentText())} Failed reviews can retry twice, with extra requests under your limits. Your team prepares reviews only. You sign off.</p>
         <div class="actions">${btn("confirmWatch","Enable background reviews","","primary")}${btn("close","Cancel")}</div>`);break;
     case "confirmWatch":case "stopWatch":
@@ -1932,6 +1933,8 @@ function settings(){
   ${state.hasKey?btn("disconnect","Remove saved API key","","bare","api"):""}</div></section>
   <section class="card"><div class="bar"><h2>Security brief</h2>${btn("edit","Edit","Pencil")}</div><div class="pad">
   <strong>${safe(p.name)} · ${safe(p.job)} · ${safe(p.company)}</strong><p>${safe(p.business)}</p><h3>Current priority</h3><p>${safe(p.focus)}</p><h3>${safe(p.question)}</h3><p>${safe(p.detail)}</p></div></section>
+  <section class="card"><div class="bar"><h2>Recovery</h2>${btn("backup","Create recovery copy")}</div>
+  <div class="pad">Monitoring keeps seven daily encrypted copies. Manual copies remain until removed. Store one off this device.</div></section>
   <section class="card"><div class="bar"><h2>Monthly budget</h2>${btn("limits","Edit limits","SlidersHorizontal")}</div>
   <div class="pad"><b>${state.usage.runs} of ${state.limit} model requests · ${state.usage.tokens.toLocaleString()} tokens reported</b>
   <p>Limits count requests, including interrupted attempts. They reset on the first day of each month (UTC). Provider charges vary.</p></div></section></div>`;
@@ -1989,7 +1992,7 @@ async function click(action,id,origin) {
   if(await glassAction(action,id))return;
   if(await harborClick(action,id,origin))return;
   if(await studioClick(action,id))return;
-  if(["change","models","addServer","oauth","attach","browse","limits"].includes(action))localOnly();
+  if(["backup","change","models","addServer","oauth","attach","browse","limits"].includes(action))localOnly();
   const c=state.cases?currentCase():null;
   switch(action) {
     case "menu": {
@@ -2031,6 +2034,11 @@ async function click(action,id,origin) {
     case "filter":
       if(id==="Team"){go("team"); break;}
       query=""; filter=id; go("cases"); break;
+    case "backup":{
+      const result=await post("backup");
+      dialog("Verified recovery copy",`<p class="recovery-path">${safe(result.path)}</p><p>Keep a copy off this device. Restore with your original passphrase in an empty workspace.</p>`);
+      break;
+    }
     case "start": newCase({title:state.profile.focus.slice(0,130)}); break;
     case "new": newCase(); break;
     case "sample": newCase({title:"Review support access approvals",group:"Access review",source:"Sample · access register Q4",notes:"The support lead reviewed four workspace members. Three approvals are dated. One record is awaiting a manager’s response. Document the next step for the owner."}); break;
@@ -2146,7 +2154,7 @@ async function submit(form) {
       await post(action,data);shelf="Skill";panel.close();render();tell("Skill saved. Install it to start using it.");break;
     case "unlock":
       if(!state.exists&&data.password!==data.again)throw Error("Passphrases don’t match.");
-      await post("unlock",{password:data.password,create:!state.exists});
+      await post("unlock",{password:data.password,create:!state.exists,restore:!!state.restore});
       draftSetup=state.onboarding||{};
       step=draftSetup.question?2:1;
       go();break;

@@ -3,7 +3,7 @@ from pathlib import Path
 import hashlib, json, os, plistlib, re, subprocess, sys, tarfile, tempfile, time, zipfile
 
 output = Path(sys.argv[1]).resolve() if len(sys.argv)>1 else Path(__file__).resolve().parents[2]
-release = "hushcrew-0.9.0"
+release = "hushcrew-0.10.0"
 python = sys.executable
 def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
@@ -20,7 +20,7 @@ def static_checks():
         elif name.endswith(".zip"):
             with zipfile.ZipFile(output/name) as z:
                 assert z.testzip() is None
-                assert not any(".sqlite" in item or "__pycache__" in item or ".venv/" in item for item in z.namelist())
+                assert not any(".hcrew" in item or ".sqlite" in item or "__pycache__" in item or ".venv/" in item for item in z.namelist())
         elif name.endswith(".tar.gz"):
             with tarfile.open(output/name) as t:
                 assert t.getmember("hushcrew-Linux/install.sh").mode & 0o111
@@ -33,7 +33,7 @@ def static_checks():
         assert z.read(folder+"Resources/"+plist["CFBundleIconFile"]).startswith(b"icns")
     with zipfile.ZipFile(output/(release+"-Windows.zip")) as z:
         names=z.namelist()
-        for module in ("watch.py","OPERATIONS.md","alerts.py","planning.py"):
+        for module in ("recovery.py","signin.py","notifications.py","watch.py","OPERATIONS.md","alerts.py","planning.py"):
             assert any(name.endswith("/"+module) for name in names),module
         assert z.read("hushcrew Windows/hushcrew.ico").startswith(b"\x00\x00\x01\x00")
         for name in names:
@@ -138,7 +138,7 @@ def test(work):
     assert not macremove[0].is_symlink() and digest(db)==original
     print("Mac install, launch and remove shell paths OK in Linux simulation. No macOS UI tested.")
 
-    deb=output/"hushcrew_0.9.0_all.deb"
+    deb=output/"hushcrew_0.10.0_all.deb"
     if deb.exists():
         run("dpkg-deb","--info",deb)
         run("dpkg-deb","-x",deb,work/"deb")
