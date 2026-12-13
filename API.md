@@ -1,4 +1,4 @@
-# hushcrew by rahasec · 0.8 internal command contract
+# hushcrew by rahasec · 0.9 internal command contract
 
 The Qt desktop uses a persistent engine over process pipes. Messages contain an action and a data object. The engine calls the local application in memory and returns result, stage, fatal or consent messages. The HTTP-shaped contract below describes that interface and the optional source-only development server. Dashboard traffic never requires a listening port in desktop mode.
 
@@ -130,7 +130,13 @@ A scan returns `report` with checked time, remaining new event count, invalid fi
 
 Format references for exported envelopes are [Grafana webhook payloads](https://grafana.com/docs/grafana/latest/alerting/configure-notifications/manage-contact-points/integrations/webhook-notifier/) and [Alertmanager webhook configuration](https://prometheus.io/docs/alerting/latest/configuration/#webhook_config). Only the documented subset is accepted.
 
-## Background operations in 0.8
+## Background operations in 0.9
+
+- `signIn` takes a boolean `enabled`. Enabling requires active monitoring in the installed Windows default workspace. A null `signIn` status means unsupported.
+- `notifications` takes `enabled` and, for enable, a Slack incoming webhook `url`. Disabling removes the destination. Never record the request body in logs.
+- `retryNotifications` resets held delivery attempts. The next active monitoring cycle reevaluates pending updates. The `slack` status includes enabled, pending, attempts, sent and blocked. Counts refer to status updates, not HTTP requests.
+
+See [operations](OPERATIONS.md) for opt-in behavior and recovery limits.
 
 - `background` takes a boolean `enabled`. Enabling spawns a separate process using the current workspace key. Disabling invalidates its generation, preserving cases and queued records.
 - `syncWatch` returns current state with `synced` true. It does not advance the revision or prolong the session. While monitoring, `pollAlerts` also returns this snapshot and `checkAlerts` is unavailable.

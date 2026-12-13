@@ -10,3 +10,5 @@ Windows 10). Or choose Uninstall hushcrew in Start. Confirm by typing Y.
 If setup failed before registration, use Uninstall hushcrew.cmd from
 the extracted ZIP. Required Windows components include curl.exe,
 Windows PowerShell 5.1 and Windows Script Host for shortcuts.
+
+Optional sign-in restart stores the workspace key protected by your Windows account. Only enable on a trusted device. Stop monitoring before uninstalling.

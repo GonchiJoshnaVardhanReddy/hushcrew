@@ -18,6 +18,8 @@ import time
 import httpx
 import alerts
 import memory
+import notifications
+import signin
 import vault
 from domain import CLOSED, Problem, field, log, now, require, uid
 from start import workspace_dir
@@ -104,10 +106,10 @@ def describe(s):
     if not running(s):
         info={"status":"Stopped"}
     info={key:val for key,val in info.items() if key in
-          ("status","checked","invalid","capacity","overdue","held","suspended","pagerError","queued","sourcesReady")}
+          ("status","checked","invalid","capacity","overdue","held","suspended","pagerError","queued","sourcesReady","deliveryError","deliveryPending")}
     if info.get("status") not in ("Running","Reviewing","Attention","Error","Starting","Stale","Stopped","Offline"):
         info={"status":"Offline"}
-    return dict(enabled=running(s),health=info,queued=len(cfg.get("queue",[])),
+    return dict(enabled=running(s),health=info,signIn=signin.status(),slack=notifications.status(s),queued=len(cfg.get("queue",[])),
                 pager=bool(pager),connected=pager_ready(s),service=pager.get("service",""),
                 region=pager.get("region","US"),attention=attention(s,time.time()),
                 held=[c["id"] for c in s["cases"] if c.get("watchJob",{}).get("held")
@@ -342,7 +344,15 @@ async def cycle(key,generation,*,drain=False):
                 worked=await dispatch(s,key,time.time())
     metrics.update(queued=len(queue),held=len(describe(s)["held"]),
                    suspended=sum(x["scope"]!=scope(s,x["row"][0]) for x in queue))
-    bad=not metrics["sourcesReady"] or any(metrics[k] for k in ("invalid","pagerError","capacity","overdue","held","suspended"))
+    with mutex("writer"):
+        fresh=vault.load(key)
+        if config(fresh).get("generation")!=generation:
+            return False
+        if await notifications.deliver(fresh):
+            vault.save(fresh,key)
+        channel=notifications.status(fresh)
+        metrics.update(deliveryError=bool(channel["attempts"]),deliveryPending=channel["pending"])
+    bad=not metrics["sourcesReady"] or any(metrics[k] for k in ("invalid","pagerError","capacity","overdue","held","suspended","deliveryError"))
     heartbeat("Attention" if bad else "Running",**metrics)
     return True
 
@@ -378,16 +388,65 @@ async def serve(key,generation):
                     return
 
 
-def spawn(key,generation):
+def launch(key,generation,mode):
     # One-time private pipe. No passphrase, key in process arguments, or key file.
     flags=(subprocess.DETACHED_PROCESS|subprocess.CREATE_NEW_PROCESS_GROUP) if os.name=="nt" else 0
-    child=subprocess.Popen([sys.executable,"-E","-s","-B",str(Path(__file__).resolve()),"--pipe"],
+    python=Path(sys.executable)
+    if python.name.lower()=="pythonw.exe":
+        python=python.with_name("python.exe")
+    child=subprocess.Popen([str(python),"-E","-s","-B",str(Path(__file__).resolve()),mode],
              stdin=subprocess.PIPE,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,
              start_new_session=os.name!="nt",creationflags=flags,close_fds=True)
     with child.stdin as stream:
         stream.write(key+generation.encode("ascii"))
+    return child
+
+
+def spawn(key,generation):
     import threading
-    threading.Thread(target=child.wait,daemon=True).start()
+    supervisor=launch(key,generation,"--supervise")
+    threading.Thread(target=supervisor.wait,daemon=True).start()
+
+
+def authorized(key,generation):
+    return config(vault.load(key)).get("generation")==generation
+
+
+def supervise(key,generation):
+    # The supervisor never restarts a worker after explicit stop or generation change.
+    with mutex("supervisor"):
+        failures=0
+        while authorized(key,generation):
+            started=time.monotonic()
+            try:
+                child=launch(key,generation,"--pipe")
+                rc=child.wait()
+            except OSError:
+                rc=1
+            if rc==0 or not authorized(key,generation):
+                return
+            if time.monotonic()-started>300:
+                failures=0
+            failures+=1
+            if failures>3:
+                heartbeat("Error")
+                return
+            heartbeat("Starting")
+            for _ in range(2**failures):
+                time.sleep(1)
+                if not authorized(key,generation):
+                    return
+
+
+def startup(s,key,data):
+    require(type(data.get("enabled")) is bool and signin.supported(),"Check the Windows desktop installation.")
+    if data["enabled"]:
+        require(running(s) and enabled(s),"Start monitoring first.")
+        signin.install(key,config(s)["generation"])
+        log(s,"Windows sign-in enabled","Starts after this user signs in")
+    else:
+        signin.remove()
+        log(s,"Windows sign-in disabled","The current worker can continue")
 
 
 def control(s,key,data):
@@ -395,10 +454,15 @@ def control(s,key,data):
     require(type(data.get("enabled")) is bool,"Choose start or stop.")
     if not data["enabled"]:
         cfg.pop("generation",None)
+        vault.save(s,key)
+        try:
+            signin.remove()
+        except Exception:
+            raise Problem("Stopped. Check the Windows sign-in setting and remove the Hushcrew startup shortcut.") from None
         log(s,"Background reviews stopped","No new checks will start.")
         return
     require(enabled(s),"Connect an alert source first.")
-    with mutex("worker"):
+    with mutex("supervisor"),mutex("worker"):
         generation=uid()
         cfg["generation"]=generation
         log(s,"Background reviews enabled","Runs while the workspace is locked")
@@ -414,14 +478,14 @@ def control(s,key,data):
 
 def healthy(result):
     return result.get("status") in ("Running","Reviewing") and result.get("sourcesReady") and not any(
-        result.get(k) for k in ("invalid","pagerError","capacity","overdue","held","suspended"))
+        result.get(k) for k in ("invalid","pagerError","capacity","overdue","held","suspended","deliveryError"))
 
 
 def export_metrics(path,result):
     """A separate probe can export even if the review worker has crashed."""
     require(path.suffix==".prom","Choose a Prometheus textfile ending in .prom.")
     data=dict(healthy=int(bool(healthy(result))),heartbeat_seconds=int(result.get("checked",0)))
-    for key in ("queued","invalid","overdue","held","suspended","capacity","pagerError"):
+    for key in ("queued","invalid","overdue","held","suspended","capacity","pagerError","deliveryError","deliveryPending"):
         data[key.lower()]=int(result.get(key,0))
     text="".join(f"hushcrew_{name} {value}\n" for name,value in data.items())
     with tempfile.NamedTemporaryFile(mode="w",dir=path.parent,delete=False) as out:
@@ -435,7 +499,7 @@ def export_metrics(path,result):
 async def main():
     parser=argparse.ArgumentParser(description=__doc__)
     modes=parser.add_mutually_exclusive_group(required=True)
-    for option in ("pipe","run","health","stop","enable"):
+    for option in ("pipe","supervise","signin","run","health","stop","enable"):
         modes.add_argument("--"+option,action="store_true")
     parser.add_argument("--metrics",type=Path,help="Write health counters to a .prom file with --health")
     args=parser.parse_args()
@@ -444,11 +508,18 @@ async def main():
         if args.metrics:export_metrics(args.metrics,result)
         print(json.dumps(result))
         return 0 if healthy(result) else 1
-    if args.pipe:
+    if args.signin:
+        key,generation=signin.load()
+        supervise(key,generation)
+        return 0
+    if args.pipe or args.supervise:
         data=sys.stdin.buffer.read(53)
         require(len(data)==52,"Invalid startup message.")
         key,generation=data[:32],data[32:].decode("ascii")
         await asyncio.sleep(.5)
+        if args.supervise:
+            supervise(key,generation)
+            return 0
     else:
         directory=os.getenv("CREDENTIALS_DIRECTORY")
         password=(Path(directory)/"workspace").read_text().rstrip("\r\n") if directory else getpass("Workspace passphrase: ")

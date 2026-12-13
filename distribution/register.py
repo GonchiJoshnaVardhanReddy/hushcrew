@@ -23,6 +23,12 @@ try:
             raise SystemExit("A different hushcrew installation is registered.")
 except FileNotFoundError:
     pass
+# Require explicit re-enrollment after a runtime change.
+if (app/"signin.py").is_file():
+    import sys
+    sys.path.insert(0,str(source/"app"))
+    import signin
+    signin.remove(uninstall=True)
 with tempfile.TemporaryDirectory(dir=root) as tmp:
     tmp = Path(tmp)
     shutil.copytree(source/"app", tmp/"new")

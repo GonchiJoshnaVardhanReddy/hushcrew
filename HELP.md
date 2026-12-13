@@ -1,5 +1,5 @@
 hushcrew by rahasec
-Desktop 0.8.0  /  Local security desk
+Desktop 0.9.0  /  Local security desk
 
 Get started
 
@@ -38,7 +38,7 @@ Grafana and Alertmanager accept standard saved notification envelopes with 1 to 
 What runs automatically
 
 - Connecting a source authorizes team reviews for that source, even if automatic review is off for manual cases. The default folder check takes one alert every 30 seconds while open, unlocked and idle.
-- To continue after locking or closing, choose Integrations → Start monitoring. Read the consent message. The worker holds the key in memory and processes up to ten jobs per cycle while the computer is awake. Stop monitoring before an upgrade, backup or uninstall. The desktop worker needs restarting after reboot. OPERATIONS.md explains supervised Linux startup.
+- To continue after locking or closing, choose Integrations → Start monitoring. Read the consent message. The worker holds the key in memory and processes up to ten jobs per cycle while the computer is awake. Stop monitoring before an upgrade, backup or uninstall. After reboot restart monitoring manually unless you enabled Windows sign-in restart. Integrations also offers optional Slack status updates. OPERATIONS.md explains supervised Linux startup.
 - To read from PagerDuty, open Integrations → PagerDuty, select the account region, enter one service ID and a read-only API key, then verify. Start monitoring for automatic import. The cloud check polls open incidents. It cannot change your provider’s records.
 - Acknowledge an alert to record who picked it up. The first response targets are 15 minutes for Urgent, one hour for High, four hours for Normal and one day for Low. The health check and activity log flag overdue cases. Acknowledgment leaves the case open.
 - The chief assigns an eligible reviewer. The team prepares the brief, second opinion and handoff. The owner gets two follow-ups. A paused case keeps completed steps. Check the budget and provider before choosing Resume review. The crew cannot change the connected application or sign a decision.

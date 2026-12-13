@@ -3,7 +3,7 @@ from pathlib import Path
 import hashlib, json, os, plistlib, re, subprocess, sys, tarfile, tempfile, time, zipfile
 
 output = Path(sys.argv[1]).resolve() if len(sys.argv)>1 else Path(__file__).resolve().parents[2]
-release = "hushcrew-0.8.0"
+release = "hushcrew-0.9.0"
 python = sys.executable
 def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
@@ -138,7 +138,7 @@ def test(work):
     assert not macremove[0].is_symlink() and digest(db)==original
     print("Mac install, launch and remove shell paths OK in Linux simulation. No macOS UI tested.")
 
-    deb=output/"hushcrew_0.8.0_all.deb"
+    deb=output/"hushcrew_0.9.0_all.deb"
     if deb.exists():
         run("dpkg-deb","--info",deb)
         run("dpkg-deb","-x",deb,work/"deb")

@@ -13,6 +13,7 @@ for name in ("hushcrew.png","folds.jpg","lora-welcome.png","marks.json","marks.p
 for name in ("ocean","voyage","models","progression","widgets","pages","desktop"):
     if not (folder/(name+".py")).is_file():raise SystemExit("Missing desktop module. Extract the entire package.")
 if sys.platform=="win32":
+    import win32crypt, win32com.client
     from PySide6 import QtWidgets
     if not Path(sys.executable).with_name("pythonw.exe").exists():
         raise SystemExit("Missing windowed Python runtime.")

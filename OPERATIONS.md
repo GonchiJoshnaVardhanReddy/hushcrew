@@ -1,4 +1,4 @@
-# Hushcrew 0.8 · Running background reviews
+# Hushcrew 0.9 · Running background reviews
 
 **Single-owner pilot.** Use fictional incidents first. Keep your existing monitoring and paging system active. Hushcrew reviews supplied alerts. It cannot observe an endpoint directly, isolate a device, change access, acknowledge a PagerDuty incident or sign off for you.
 
@@ -30,9 +30,26 @@ The worker is a separate process. It receives the workspace key once over a priv
 | Normal | Eligible specialist by role and review history | 4 hours |
 | Low | Eligible specialist by role and review history | 24 hours |
 
-Targets start at queue receipt for worker jobs or case creation for manual folder intake. The worker checks overdue open cases each cycle. It records one escalation in Activity and exposes a count for external monitoring. Waiting records have no visible case until assignment. Acknowledge is distinct from grading, completing tasks and signing the case. No email, text or remote page is sent by Hushcrew itself.
+Targets start at queue receipt for worker jobs or case creation for manual folder intake. The worker checks overdue open cases each cycle. It records one escalation in Activity and exposes a count for external monitoring. Waiting records have no visible case until assignment. Acknowledge is distinct from grading, completing tasks and signing the case. Slack delivery is optional. Maintain an independent on-call path for outages.
 
 Each background review can consume three model requests per attempt under existing monthly caps. Failed stages retry after approximately one and two minutes. Completed review stages are retained. After three attempts the case is held for an operator. A repeated provider failure does not count as an employee strike. Check budget, model and connection, then open the held case and resume. Delivery to a model provider can repeat if a process dies before saving its response.
+
+## Recovery on a desktop
+
+A supervisor holds the same workspace key in memory. If the child process exits with an error, it tries again after 2, 4 and 8 seconds. After five stable minutes the retry count resets on the next failure. A clean exit or an explicit stop ends supervision. A hung process, a supervisor crash or a sleeping laptop can still leave a gap. Watch the heartbeat independently and reconcile the source during recovery.
+
+On the installed Windows desktop with the default workspace, start monitoring and choose **Set up sign-in restart** in Integrations. Confirm only on a trusted, single-user account. This creates a Startup shortcut called Hushcrew background reviews and saves a copy of the workspace key protected with [Windows DPAPI](https://learn.microsoft.com/en-us/windows/win32/api/dpapi/nf-dpapi-cryptprotectdata). Software running as that account may be able to decrypt the workspace without your passphrase. The dashboard still requires your passphrase.
+
+The next sign-in can restart monitoring. Check the heartbeat after login. Windows startup restrictions may prevent it. **Disable sign-in restart** removes the shortcut and key copy while leaving current monitoring active. **Stop monitoring** also revokes the current run. Check these settings again after an upgrade. On macOS restart monitoring manually.
+
+## Optional Slack summaries
+
+1. Create an [incoming webhook](https://docs.slack.dev/messaging/sending-messages-using-incoming-webhooks/) for an approved channel. Treat its URL as a secret.
+2. In Integrations open Slack and enter the URL. It is kept in the encrypted workspace. Start monitoring. Only new, open, non-sample feed cases qualify. Connecting again resets that cutoff.
+3. Test with a fictional urgent event in a staging feed. Expect a case number and a status label for an unacknowledged urgent alert, overdue acknowledgment or held review. Messages omit the alert title, evidence, names and model output. Compare the number with the local inbox. Acknowledgment in Hushcrew stops further acknowledgment reminders.
+4. A batch contains up to 20 updates. Failures trigger backoff. After four failed attempts check the channel and retry held updates in Integrations. A timeout or crash after delivery can duplicate a message. Closed cases drop out. Disconnect to remove the URL and stop retries. Revoke the webhook at Slack if it was exposed.
+
+In the textfile metrics, `hushcrew_deliverypending` counts waiting updates and `hushcrew_deliveryerror` signals delivery trouble. Monitor these separately from Slack.
 
 ## Supervised Linux option
 
@@ -64,4 +81,4 @@ For a graceful stop outside the dashboard, run `python watch.py --stop` under th
 
 ## Before any production use
 
-This is a controlled pilot. Validate the real source and model with approved data, independent notification delivery, missed-event reconciliation, sustained peak throughput, retention, restore times and failover. Obtain independent security and privacy review. This release lacks multi-user identity enforcement, high availability, immutable remote audit storage and automatic boot integration on Windows and macOS. The encrypted workspace is rewritten on each checkpoint. Establish workload limits before deployment.
+This is a controlled pilot. Validate the real source and model with approved data, independent notification delivery, missed-event reconciliation, sustained peak throughput, retention, restore times and failover. Obtain independent security and privacy review. This release lacks multi-user identity enforcement, high availability, immutable remote audit storage and unattended pre-login startup on Windows and macOS. The encrypted workspace is rewritten on each checkpoint. Establish workload limits before deployment.

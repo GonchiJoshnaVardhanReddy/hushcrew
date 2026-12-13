@@ -168,12 +168,27 @@ class Pages:
                     "Keep a separate process running with the workspace key in memory after lock or close? "
                     "Hushcrew reads connected alerts and retries failures twice. "+consent,
                     "background",dict(enabled=True)),"primary")
-            small(surface,"Keep this computer awake. Restart monitoring after reboot. Stop before upgrading.")
+            small(surface,"Keep this computer awake. Stop monitoring before upgrading.")
+            if o.get("signIn") is not None and (o["enabled"] or o["signIn"]):
+                actions=row(surface)
+                if o["signIn"]:
+                    small(actions,"Resumes after Windows sign-in.")
+                    button(actions,"Disable sign-in restart",lambda:self.send("signIn",dict(enabled=False)))
+                else:
+                    small(actions,"Sign-in restart is off.")
+                    button(actions,"Set up sign-in restart",lambda:self.confirm(
+                        "Enable automatic restart after Windows sign-in? Windows will protect a copy of the workspace key for this account. "
+                        "Anyone with access to this session could access workspace data. Use a private computer. "
+                        "This adds a visible Startup shortcut. Stopping monitoring removes permission.",
+                        "signIn",dict(enabled=True)))
+            else:small(surface,"Restart monitoring after reboot unless using a supervised service.")
         else:button(top,"Manage",lambda:self.go("integrations"))
         text=[str(o["queued"])+" queued",str(len(o["attention"]))+" awaiting acknowledgment"]
         for key,description in (("invalid","File errors"),("pagerError","PagerDuty unavailable"),
             ("capacity","Queue or page limit"),("suspended","Queued alerts paused")):
             if h.get(key):text.append(description)
+        if o.get("slack",{}).get("attempts"):
+            text.append("Slack delivery held" if o["slack"]["blocked"] else "Slack retry scheduled")
         if o["enabled"] and not ready:text.append("Reconnect a source")
         small(surface,"   ·   ".join(text))
         from datetime import datetime
@@ -214,6 +229,25 @@ class Pages:
                     "Verify and connect",dict(enabled=True))
             button(actions,"Verify and connect",connect)
             if o["pager"]:button(actions,"Disconnect",lambda:self.send("pager",dict(enabled=False)))
+            actions.addStretch()
+        if o and o.get("slack"):
+            cfg=o["slack"]
+            card=box(b,"card",18)
+            top=row(card)
+            label(top,"Slack notifications",18,INK,True,False,1)
+            badge(top,"Held" if cfg["blocked"] else "Enabled" if cfg["enabled"] else "Off")
+            small(card,"Send case numbers and status labels for new urgent, overdue or held reviews during background monitoring.")
+            actions=row(card)
+            if cfg["enabled"]:
+                small(actions,f"{cfg['sent']} sent · {cfg['pending']} pending · {cfg['attempts']} failed attempts")
+                if cfg["blocked"]:
+                    button(actions,"Retry held updates",lambda:self.send("retryNotifications"))
+                button(actions,"Disconnect",lambda:self.send("notifications",dict(enabled=False)))
+            else:
+                button(actions,"Connect Slack",lambda:self.ask_form("Enable Slack notifications",
+                    [("url","Incoming webhook URL","secret")],"notifications",
+                    "Use an approved channel. Hushcrew saves the URL in the encrypted workspace. Automatic messages exclude titles and evidence. Only future cases qualify.",
+                    "Enable notifications",dict(enabled=True)))
             actions.addStretch()
         small(b,"Use sanitized JSON exports for the local sources below. Without background monitoring, checks run only while unlocked and idle.")
         if self.feed_report and not self.s.get("operations",{}).get("enabled"):

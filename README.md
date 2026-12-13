@@ -8,16 +8,16 @@ A local security review workspace for a small team. Give your chief a record, an
 
 ## Install the desktop preview
 
-**Version 0.8.0** is an unsigned preview. Setup downloads a private runtime and needs internet access. Use fictional records to try it. See the [installation and removal guide](INSTALL.md) before upgrading.
+**Version 0.9.0** is an unsigned preview. Setup downloads a private runtime and needs internet access. Use fictional records to try it. See the [installation and removal guide](INSTALL.md) before upgrading.
 
 | Platform | Download | First step |
 | --- | --- | --- |
-| Windows 10 or 11 | [Single installer](https://github.com/GonchiJoshnaVardhanReddy/hushcrew/raw/refs/heads/main/downloads/0.8.0/hushcrew-0.8.0-Setup.exe) | Run setup. Open hushcrew from Start. You can then delete the installer. |
-| macOS | [Mac package](downloads/0.8.0/hushcrew-0.8.0-macOS.zip) | Extract the folder and run Install hushcrew.command |
-| Ubuntu and Debian | [Debian package](downloads/0.8.0/hushcrew_0.8.0_all.deb) | Open in the package manager |
-| Other Linux desktops | [Linux archive](downloads/0.8.0/hushcrew-0.8.0-Linux.tar.gz) | Extract the folder and run `sh install.sh` |
+| Windows 10 or 11 | [Single installer](https://github.com/GonchiJoshnaVardhanReddy/hushcrew/raw/refs/heads/main/downloads/0.9.0/hushcrew-0.9.0-Setup.exe) | Run setup. Open hushcrew from Start. You can then delete the installer. |
+| macOS | [Mac package](downloads/0.9.0/hushcrew-0.9.0-macOS.zip) | Extract the folder and run Install hushcrew.command |
+| Ubuntu and Debian | [Debian package](downloads/0.9.0/hushcrew_0.9.0_all.deb) | Open in the package manager |
+| Other Linux desktops | [Linux archive](downloads/0.9.0/hushcrew-0.9.0-Linux.tar.gz) | Extract the folder and run `sh install.sh` |
 
-[Windows ZIP](downloads/0.8.0/hushcrew-0.8.0-Windows.zip) · [Source archive](downloads/0.8.0/hushcrew-0.8.0-Source.zip) · [Checksums](downloads/0.8.0/hushcrew-0.8.0-SHA256.txt)
+[Windows ZIP](downloads/0.9.0/hushcrew-0.9.0-Windows.zip) · [Source archive](downloads/0.9.0/hushcrew-0.9.0-Source.zip) · [Checksums](downloads/0.9.0/hushcrew-0.9.0-SHA256.txt)
 
 Windows and macOS have not been run on their native systems in this build. Follow your device policy. Never disable operating system protections to run a preview.
 
@@ -26,6 +26,8 @@ Windows and macOS have not been run on their native systems in this build. Follo
 [Operations guide](OPERATIONS.md) · [Monitoring dashboard](docs/screens/Monitoring.jpg) · [Linux service template](distribution/hushcrew-watch.service)
 
 Connect a local source or verify a read-only PagerDuty connection for one service. Choose **Integrations → Start monitoring** to enable a separate process that continues after lock or window close on an awake computer. The dashboard shows queue depth, last check, overdue acknowledgments and held reviews. Use **Stop monitoring** before upgrading or uninstalling. A supervised Linux deployment needs separate setup.
+
+The desktop retries a crashed worker up to three times. In Integrations you can separately opt into Windows sign-in restart and Slack summaries for new urgent, overdue or held reviews. Review [what is stored and sent](OPERATIONS.md#recovery-on-a-desktop) before enabling either option.
 
 ## From an alert to a review
 

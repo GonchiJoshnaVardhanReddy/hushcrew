@@ -55,7 +55,12 @@ if __name__ == "__main__":
         sys.exit("Use Python 3.12.")
     if "--check-idle" in sys.argv:
         with workspace_lock():
-            pass
+            from watch import Busy,mutex
+            try:
+                with mutex("supervisor"),mutex("worker"):
+                    pass
+            except Busy:
+                sys.exit("Stop monitoring and wait for the worker to exit before continuing.")
     elif "--desktop" in sys.argv:
         from desktop import main
         sys.exit(main())

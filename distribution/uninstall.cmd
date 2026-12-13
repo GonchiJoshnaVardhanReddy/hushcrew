@@ -22,6 +22,13 @@ if exist "%ROOT%\app\start.py" (
 )
 "%SystemRoot%\System32\choice.exe" /c YN /m "Remove hushcrew and its private runtime? Your encrypted workspace will stay."
 if not "%ERRORLEVEL%"=="1" exit /b 0
+if exist "%ROOT%\app\signin.py" (
+    for /d %%D in ("%ROOT%\runtime-*") do (
+        if exist "%%~fD\env\Scripts\python.exe" if exist "%%~fD\env\Lib\site-packages\win32" (
+            "%%~fD\env\Scripts\python.exe" -E -s -B "%ROOT%\app\signin.py" --remove || goto :error
+        )
+    )
+)
 if exist "%MENU%\hushcrew.install" (
     "%PWS%" -NoProfile -NonInteractive -Command "$ErrorActionPreference='Stop'; if(((Get-Item -LiteralPath $env:MENU -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) -or ((Get-Content -Raw -LiteralPath (Join-Path $env:MENU 'hushcrew.install')).Trim() -ne 'hushcrew Desktop Windows v1')){exit 1}" || goto :error
     del /q "%MENU%\hushcrew.lnk" "%MENU%\Uninstall hushcrew.lnk" "%MENU%\hushcrew.install"

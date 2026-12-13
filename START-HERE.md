@@ -1,6 +1,6 @@
 # hushcrew by rahasec
 
-**Desktop 0.8.0** uses real Qt controls. The application menu opens the workspace directly, with no webview, browser tab or always-on web server. Read [INSTALL.md](INSTALL.md) to use the release installers or migrate from Wardline. [HELP.md](HELP.md) explains the workflow.
+**Desktop 0.9.0** uses real Qt controls. The application menu opens the workspace directly, with no webview, browser tab or always-on web server. Read [INSTALL.md](INSTALL.md) to use the release installers or migrate from Wardline. [HELP.md](HELP.md) explains the workflow.
 
 ## Run from source
 
@@ -34,3 +34,7 @@ Install NSIS 3 for the Windows EXE. Without makensis the build still produces th
 Run `python3 tests/check_browser.py` with Playwright and Chromium installed to exercise a disposable local web workspace. Set CHROME to a browser executable path if needed. Use `npm run dev` for a preview of the offline sample only. The native portraits render at runtime. Rebuild icons with `python3 distribution/icons.py` using Pillow. The master image is `static/hushcrew.png`. The development client tests use `node tests/check_ui.js` and `node tests/check_playground.js` after `python3 examples/build_playground.py`. The included notices cover Inter and Lucide. Inspect dependency licenses and resolved versions before publishing a commercial build.
 
 This edition is a single-owner preview for defensive review of user-supplied records. Keep human review enabled for decisions. There is no guarantee of correctness, compliance or suitability for production data. Confirm controls, retention and provider access before working with sensitive material.
+
+## Monitoring options
+
+Start with fictional exports. Check [the operations guide](OPERATIONS.md) before enabling background reviews, Windows sign-in restart or Slack delivery.

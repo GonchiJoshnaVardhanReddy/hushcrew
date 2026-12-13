@@ -21,3 +21,7 @@ The initial narrow view had a guide notification over the review button. The not
 ## 0.8 monitoring update
 
 [Background reviews](docs/screens/Monitoring.jpg) shows a disposable local worker that ingested a fictional alert while the browser displayed Integrations. The Chromium exercise opens the PagerDuty connection form without sending credentials, starts the real worker, refreshes its state, acknowledges an alert and stops monitoring. Native Qt checks cover the Integrations screen and the local folder workflow on Linux.
+
+## 0.9 monitoring options
+
+Check the Slack dialog in both themes without entering a real webhook. Verify narrow layouts. On a disposable Windows account, inspect the restart consent, sign out, sign back in and verify a fresh heartbeat. Disable restart and confirm that another login leaves monitoring stopped. Repeat after uninstall.

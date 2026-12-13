@@ -39,7 +39,7 @@ function monitorCard(full=false){
   if(!o?.health)return "";
   const h=o.health,first=o.attention[0],canStart=state.alertSources.some(x=>x.enabled)||o.connected;
   if(!full&&!o.enabled&&!first&&!o.held.length)return "";
-  const warnings=[h.invalid?h.invalid+" file errors":"",h.pagerError?"PagerDuty unavailable":"",h.capacity?"Queue or page limit reached":"",
+  const warnings=[o.slack?.blocked?"Slack delivery held":o.slack?.attempts?"Slack retry scheduled":"",h.invalid?h.invalid+" file errors":"",h.pagerError?"PagerDuty unavailable":"",h.capacity?"Queue or page limit reached":"",
     h.suspended?h.suspended+" queued alerts paused":"",o.held.length?o.held.length+" reviews on hold":"",
     o.enabled&&!canStart?"Reconnect a source":"",o.attention.filter(x=>x.overdue).length?o.attention.filter(x=>x.overdue).length+" overdue":""].filter(Boolean);
   const rows=full?o.attention.slice(0,5):o.attention.slice(0,1);
@@ -48,13 +48,25 @@ function monitorCard(full=false){
     <small>${h.checked?"Last update "+when(h.checked*1000)+" · ":""}${o.queued} queued · ${o.attention.length} awaiting acknowledgment</small></div>
     <div class="wing">${btn("syncWatch","Refresh","","bare")}
     ${full?o.enabled?btn("stopWatch","Stop monitoring","","secondary"):canStart?btn("startWatch","Start monitoring","","primary"):"":btn("nav","Manage","","secondary","integrations")}</div></div>
-    ${full?'<p>When enabled, the worker continues after you lock or close the app. Keep this computer awake. Restart monitoring after reboot.</p>':""}
+    ${full?`<p>Reviews can continue after lock or close while this computer is awake. ${o.signIn?"Windows sign-in restart is on.":"Restart monitoring after reboot."}</p>`:""}
+    ${full&&o.signIn!=null&&(o.enabled||o.signIn)?`<div class="wing"><small>Windows sign-in · ${o.signIn?"Enabled":"Off"}</small>${btn(o.signIn?"disableSignIn":"showSignIn",o.signIn?"Disable sign-in restart":"Set up sign-in restart")}</div>`:""}
     ${warnings.length?`<strong>${safe(warnings.join(" · "))}</strong>`:""}
     ${rows.map(r=>`<div class="wing watch-row">${btn("case","SEC-"+String(r.number).padStart(3,"0")+" · "+r.priority,"","bare",r.id)}
       <small>${r.overdue?"Overdue":"Acknowledge by"} · ${when(r.deadline*1000)}</small>
       ${btn("acknowledge","Acknowledge","","secondary",r.id)}</div>`).join("")}
     ${o.held.slice(0,4).map(id=>btn("case","Review held · "+caseNumber(state.cases.find(c=>c.id===id)),"","bare",id)).join("")}
   </section>`;
+}
+function slackDialog(){
+  const x=state.operations.slack;
+  dialog("Slack notifications",`<div class="stack">
+    <p>Send case numbers and status labels for new urgent, overdue and held alerts while background monitoring runs. Titles, evidence and customer names stay out of the message.</p>
+    ${x.enabled?`<p>${x.sent} updates sent · ${x.pending} pending · ${x.attempts} failed attempts</p>
+    <div class="wing">${x.blocked?btn("retryNotifications","Retry held updates","","primary"):""}${btn("removeSlack","Disconnect")}</div>`:
+    `<form data-form="notifications">${input("url","Incoming webhook URL","https://hooks.slack.com/services/…","",512,'type="password" autocomplete="off"')}
+    <small>Use an approved Slack channel. The URL is stored in your encrypted workspace. Only future cases are eligible. Connecting sends no test message.</small>
+    ${send("Enable Slack notifications")}</form>`}
+  </div>`);
 }
 function pagerDialog(){
   const o=state.operations;
@@ -77,6 +89,9 @@ function integrations(){
   if(state.operations?.health)sources.unshift({id:"pager",type:"Alerts",name:"PagerDuty",
     info:"Read open incidents directly from one service during background monitoring.",
     enabled:state.operations.connected,paused:state.operations.pager&&!state.operations.connected});
+  if(state.operations?.slack)sources.splice(1,0,{id:"slack",type:"Alerts",name:"Slack",
+    info:"Notify an approved channel about urgent alerts and reviews that need attention.",
+    enabled:state.operations.slack.enabled});
   const filters=["All","Connected","Alerts","Resources"];
   const match=(x,f)=>f==="All"||(f==="Connected"?x.enabled:x.type===f);
   return heading("Integrations","Connect applications and choose what your crew reviews.",btn("tryAlert","Send test alert","","primary"))+monitorCard(true)+`
@@ -86,10 +101,10 @@ function integrations(){
       <small>${state.operations?.enabled?"Background mode selected. Check status above.":connected?"Checks every 30 seconds while unlocked and idle.":"Choose an alert source to get started."}</small>
       ${connected&&!state.operations?.enabled?btn("checkAlerts","Check now"):""}</div></div>
     <div class="stack"><div class="feed-grid">${sources.filter(x=>match(x,feedView)).map(x=>`
-      <section class="card feed"><div class="feed-title"><i class="glyph-${x.id}">${({app:"{ }",pager:"P",grafana:"G",alertmanager:"A",servers:"M",market:"S",new:"+"})[x.id]}</i>
+      <section class="card feed"><div class="feed-title"><i class="glyph-${x.id}">${({app:"{ }",pager:"P",slack:"S",grafana:"G",alertmanager:"A",servers:"M",market:"S",new:"+"})[x.id]}</i>
       <h2>${safe(x.name)}</h2></div><p>${safe(x.info)}</p><div class="wing">
-      <small class="${x.enabled?"connected":""}">${x.id==="new"?"Ready":x.enabled?(x.id==="pager"?"Connected":x.type==="Alerts"?"Watching · "+x.count:"Connected"):x.paused?"Paused":x.path?"Disconnected":"Available"}</small>
-      ${btn(x.id==="pager"?"pager":x.path?"feedDetails":x.id==="new"?"new":"nav",x.path?"View details":"Open","","secondary",x.id)}</div></section>`).join("")}</div>
+      <small class="${x.enabled?"connected":""}">${x.id==="new"?"Ready":x.enabled?(["pager","slack"].includes(x.id)?"Connected":x.type==="Alerts"?"Watching · "+x.count:"Connected"):x.paused?"Paused":x.path?"Disconnected":"Available"}</small>
+      ${btn(["pager","slack"].includes(x.id)?x.id:x.path?"feedDetails":x.id==="new"?"new":"nav",x.path?"View details":"Open","","secondary",x.id)}</div></section>`).join("")}</div>
       ${state.operations?.enabled?"":`<small id="feed-status" role="status">${safe(reportText())}</small>`}
       <p>Alerts create cases and owner to-dos automatically. Your team prepares the review. You decide when to close it.</p>
     </div></div>`;
@@ -110,6 +125,15 @@ function sourceDialog(id){
 }
 async function glassAction(action,id){
   switch(action){
+    case "slack":slackDialog();break;
+    case "removeSlack":await post("notifications",{enabled:false});panel.close();render();break;
+    case "retryNotifications":await post(action);panel.close();render();break;
+    case "showSignIn":
+      dialog("Restart after Windows sign-in?",`<p>Windows will protect a copy of the workspace key for your account. Anyone with access to this Windows session could access workspace data. Use a private, trusted computer.</p>
+      <p>Hushcrew will add a visible Startup shortcut. The worker starts after sign-in and keeps the dashboard locked. Stop monitoring to remove this permission.</p>
+      <div class="actions">${btn("enableSignIn","Enable sign-in restart","","primary")}${btn("close","Cancel")}</div>`);break;
+    case "enableSignIn":case "disableSignIn":
+      await post("signIn",{enabled:action==="enableSignIn"});panel.close();render();break;
     case "pager":pagerDialog();break;
     case "removePager":await post("pager",{enabled:false});panel.close();render();break;
     case "startWatch":

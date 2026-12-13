@@ -1,4 +1,4 @@
-hushcrew by rahasec  /  Desktop 0.8.0
+hushcrew by rahasec  /  Desktop 0.9.0
 
 hushcrew opens in its own Qt window. Closing the window leaves an enabled background worker running.
 Stop monitoring before upgrading or removing the app. A separate browser is only needed if you choose the optional
@@ -18,3 +18,5 @@ Uninstalling hushcrew preserves the workspace in either folder.
 
 These are unsigned preview builds. Do not disable device protections to
 run them. See INSTALL.md for platform details and HELP.md for a tour.
+
+Optional Slack summaries send case numbers and status labels to your chosen channel. See OPERATIONS.md before enabling.

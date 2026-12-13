@@ -455,6 +455,8 @@ async function submit(form) {
   const data=Object.fromEntries(new FormData(form)), action=form.dataset.form;
   if(await harborSubmit(form,action,data))return;
   switch(action){
+    case "notifications":
+      await post(action,{enabled:true,url:data.url});panel.close();render();tell("Notifications enabled for future alerts during background monitoring.");break;
     case "pager":
       await post("pager",{...data,enabled:true});panel.close();render();tell("PagerDuty verified. Start monitoring to import incidents.");break;
     case "approveRule":

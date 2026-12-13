@@ -19,6 +19,7 @@ import memory
 import runtime
 import vault
 import watch
+import notifications
 from domain import (CLOSED, GROUPS, ROLES, Problem, active, assignment, check_model, choose, field,
                     hire, log, month, new_case, now, pick, profile, public, replace,
                     require, reserve, resolve, review, uid)
@@ -418,7 +419,16 @@ async def commands(s,key,action,data):
         log(s,"MCP disconnected",conn["name"])
     else:
         require(s["profile"],"Finish your security brief first.")
-        if action=="background":
+        if action=="signIn":
+            watch.startup(s,key,data)
+        elif action=="notifications":
+            notifications.configure(s,data)
+        elif action=="retryNotifications":
+            channel=notifications.settings(s)
+            require(channel and channel["attempts"]>=notifications.MAX_ATTEMPTS,"No held notifications.")
+            channel["attempts"]=0
+            log(s,"Slack delivery resumed","Retry on next eligible cycle")
+        elif action=="background":
             watch.control(s,key,data)
         elif action=="pager":
             await watch.connect_pager(s,data)

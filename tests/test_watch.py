@@ -19,6 +19,8 @@ import domain
 import memory
 import vault
 import watch
+import notifications
+import signin
 
 
 class Watch(unittest.TestCase):
@@ -242,6 +244,93 @@ class Watch(unittest.TestCase):
         self.assertNotIn(b"Audit export delayed",(Path(os.environ["HUSHCREW_DIR"])/"workspace.sqlite").read_bytes())
         self.cycle()
         self.assertEqual(len(self.load()["cases"]),1)
+
+    def test_alert_delivery_is_private_and_opt_in(self):
+        self.event("old","Urgent")
+        self.cycle()
+        hook="https://hooks.slack.com/services/T000/B000/fictional_token"
+        self.post("notifications",enabled=True,url="https://example.org/",expected=400)
+        state=self.post("notifications",enabled=True,url=hook)["state"]
+        self.assertNotIn("fictional_token",str(state))
+        self.assertEqual(state["operations"]["slack"]["pending"],0)
+        self.event("later","Urgent")
+        out=[]
+        def respond(req):
+            out.append(json.loads(req.content))
+            return httpx.Response(200,text="ok")
+        client=httpx.AsyncClient
+        def mock_client(**kwargs):
+            kwargs["transport"]=httpx.MockTransport(respond)
+            return client(**kwargs)
+        with patch("notifications.httpx.AsyncClient",side_effect=mock_client):
+            self.cycle()
+            self.cycle()
+            self.assertEqual(len(out),1)
+            self.assertEqual(out[0],{"text":"Hushcrew · Open the local inbox\nSEC-002 · Urgent alert"})
+            s=self.load()
+            s["cases"][0]["received"]="2020-01-01T00:00:00+00:00"
+            notifications.settings(s)["next"]=0  # Simulate the next eligible delivery cycle.
+            vault.save(s,self.key)
+            self.cycle()
+            self.assertIn("Acknowledgment overdue",out[1]["text"])
+        self.post("notifications",enabled=False)
+        self.assertNotIn("fictional_token",str(self.load()))
+        self.assertFalse(notifications.settings(self.load()))
+
+    def test_rate_limit_and_hold(self):
+        self.event("current","Urgent")
+        self.cycle()
+        s=self.load()
+        s["private"]["notifications"]=dict(url="https://hooks.slack.com/services/T000/B000/example",
+            after=0,sent=0,next=0,attempts=0)
+        mock=httpx.MockTransport(lambda req:httpx.Response(429,headers={"Retry-After":"350"}))
+        for attempt in range(4):
+            cfg=notifications.settings(s)
+            cfg["next"]=0
+            self.assertTrue(asyncio.run(notifications.deliver(s,mock)))
+            self.assertGreater(cfg["next"],time.time()+330)
+            self.assertFalse(asyncio.run(notifications.deliver(s,mock)))
+        cfg["next"]=0
+        self.assertTrue(notifications.status(s)["blocked"])
+        self.assertFalse(asyncio.run(notifications.deliver(s,mock)))
+        vault.save(s,self.key)
+        self.post("retryNotifications")
+        self.assertFalse(notifications.status(self.load())["blocked"])
+
+    def test_supervisor_backoff_and_stop(self):
+        from unittest.mock import Mock
+        with patch("watch.launch",return_value=Mock(wait=lambda:1)) as launch,patch("watch.time.sleep"):
+            watch.supervise(self.key,self.generation)
+            self.assertEqual(launch.call_count,4)
+            self.assertEqual(watch.health()["status"],"Error")
+            self.post("background",enabled=False)
+            watch.supervise(self.key,self.generation)
+            self.assertEqual(launch.call_count,4)
+
+    def test_signin_requires_running_and_explicit_choice(self):
+        with patch("signin.supported",return_value=True),patch("signin.install") as install,patch("signin.remove") as remove:
+            self.post("signIn",enabled="yes",expected=400)
+            install.assert_not_called()
+            self.post("signIn",enabled=True)
+            install.assert_called_once_with(self.key,self.generation)
+            self.post("background",enabled=False)
+            remove.assert_called_once()
+            self.post("signIn",enabled=True,expected=400)
+
+    @unittest.skipUnless(sys.platform=="win32","Windows user protection and shortcut test")
+    def test_windows_temporary_resume(self):
+        # Use a temporary folder rather than the Windows Startup location.
+        folder=Path(os.environ["HUSHCREW_DIR"])
+        shortcut=folder/"Hushcrew test.lnk"
+        bundle=folder/"test.bin"
+        with patch("signin.supported",return_value=True),patch("signin.BUNDLE",bundle),patch("signin.startup_path",return_value=shortcut):
+            signin.install(self.key,self.generation)
+            self.assertTrue(signin.status())
+            self.assertEqual(signin.load(),(self.key,self.generation))
+            self.assertNotIn(self.key,bundle.read_bytes())
+            signin.remove()
+            self.assertFalse(bundle.exists())
+            self.assertFalse(shortcut.exists())
 
     def test_real_child_after_lock(self):
         self.post("background",enabled=False)
