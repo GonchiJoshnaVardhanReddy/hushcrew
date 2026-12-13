@@ -1,58 +1,57 @@
 # hushcrew by rahasec
 
-**Nightjar · Native desktop preview 0.6.0**
+A local security review workspace for a small team. Give your chief a record, an owner and a question. A specialist prepares a brief, a teammate checks it and the chief returns a handoff. You review the evidence and make the decision.
 
-hushcrew helps small teams review security records. Give the security chief a case, its source and a human owner. The chief assigns a specialist, collects a second opinion and prepares a handoff. You check the evidence, grade the work and make the final decision.
+[Download the offline demo](https://github.com/GonchiJoshnaVardhanReddy/hushcrew/raw/refs/heads/main/docs/hushcrew-Preview.html) · [See the inbox](docs/screens/Inbox.png) · [Native desktop](docs/screens/Desktop.png) · [User guide](HELP.md)
 
-![Nightjar sailing at dusk with six members of a fictional security crew](downloads/0.6.0/Ship.png)
+![Hushcrew model selection with Lora holding an envelope at the right edge of the window](docs/screens/Connections.jpg)
 
-[Watch the desktop preview](downloads/0.6.0/Nightjar.mp4) · [See the Desk view](downloads/0.6.0/Desk.png)
+## Install the desktop preview
 
-**Ship** puts your crew on a moving pirate ship. Pick a sailor, click an empty spot to walk there or choose **Meet** to greet a teammate. Drag to turn the camera. Open **Customize** for a new ship name, sail color, sky and weather. **Pause** stops the animation.
+**Version 0.7.0** is an unsigned preview. Setup downloads a private runtime and needs internet access. Use fictional records to try it. See the [installation and removal guide](INSTALL.md) before upgrading.
 
-**Desk** opens the review queue, chief chat, cases, memory and settings. Press Ctrl+1 for Ship or Ctrl+2 for Desk. Use Command on Mac. Movement, greetings and cosmetic ranks leave model usage and case decisions unchanged.
-
-![Desk showing a fictional review queue and assigned crew](downloads/0.6.0/Desk.png)
-
-## Install
-
-Choose one package and read the [installation and removal guide](INSTALL.md). These preview builds are unsigned. Setup needs internet access. Guided mode works offline after setup.
-
-| Platform | Package | First step |
+| Platform | Download | First step |
 | --- | --- | --- |
-| Windows | [Windows ZIP](downloads/0.6.0/hushcrew-0.6.0-Windows.zip) | Extract all files and run **Install hushcrew.cmd** |
-| macOS | [macOS ZIP](downloads/0.6.0/hushcrew-0.6.0-macOS.zip) | Extract and open **Install hushcrew.command** |
-| Debian or Ubuntu | [Debian package](downloads/0.6.0/hushcrew_0.6.0_all.deb) | Open in the package manager |
-| Other supported Linux desktops | [Linux archive](downloads/0.6.0/hushcrew-0.6.0-Linux.tar.gz) | Extract and run `sh install.sh` as your regular user |
+| Windows 10 or 11 | [Single installer](https://github.com/GonchiJoshnaVardhanReddy/hushcrew/raw/refs/heads/main/downloads/0.7.0/hushcrew-0.7.0-Setup.exe) | Run setup. Open hushcrew from Start. You can then delete the installer. |
+| macOS | [Mac package](downloads/0.7.0/hushcrew-0.7.0-macOS.zip) | Extract the folder and run Install hushcrew.command |
+| Ubuntu and Debian | [Debian package](downloads/0.7.0/hushcrew_0.7.0_all.deb) | Open in the package manager |
+| Other Linux desktops | [Linux archive](downloads/0.7.0/hushcrew-0.7.0-Linux.tar.gz) | Extract the folder and run `sh install.sh` |
 
-[SHA-256 checksums](downloads/0.6.0/hushcrew-0.6.0-SHA256.txt) · [Source archive](downloads/0.6.0/hushcrew-0.6.0-Source.zip)
+[Windows ZIP](downloads/0.7.0/hushcrew-0.7.0-Windows.zip) · [Source archive](downloads/0.7.0/hushcrew-0.7.0-Source.zip) · [Checksums](downloads/0.7.0/hushcrew-0.7.0-SHA256.txt)
 
-Moving from Wardline? Quit the old version and back up the encrypted workspace first. The [migration notes](INSTALL.md#if-you-used-wardline) explain which location hushcrew opens.
+Windows and macOS have not been run on their native systems in this build. Follow your device policy. Never disable operating system protections to run a preview.
 
-## Try your first review
+## From an alert to a review
 
-1. Create a passphrase, name your chief and select **Guided mode** to try the local templates.
-2. Finish or skip the tour and select **Desk**. Open **New case** and choose **Access review**. Use a fictional register as the source and record which approvals have dates.
-3. Choose **Team review**. Read the brief, the second opinion and the handoff before grading each result.
+Choose **Integrations → Send test alert** to see the full review flow with a sample. For an actual source, connect **Custom app**, **Grafana** or **Alertmanager** and copy the local folder path. An exporter needs to save sanitized JSON files there. The [setup guide](HELP.md) lists accepted fields, duplicate handling, privacy implications and queue limits.
 
-The native Qt desktop supports ten roles, customizable personalities, scoped memory, reusable checks, request budgets and a marketplace for skills, plugins and MCP resources. Model connections are optional. The app reviews records you supply. Live monitoring is outside this preview.
-
-## Run from source
-
-With Python 3.12 installed, run the following in the project root on macOS or Linux.
+To publish a sample from your own app, run the [Python example](examples/send_alert.py) from this checkout with the folder you copied. Choose **Check now**, then open **Inbox**.
 
 ```sh
-python3 start.py
+python examples/send_alert.py "/path/to/your/custom-app-folder"
 ```
 
-On Windows, run `py -3 start.py`. The launcher creates a local virtual environment and installs the desktop dependencies.
+Each event creates one case. The specialist prepares a brief, a peer checks it and the chief prepares a handoff. A human owns the follow-ups and signs the decision. Use **Plan to-dos** for case-specific suggestions. With a connected model this costs one request. Guided mode uses local checklists.
 
-- [User guide](HELP.md)
-- [Architecture, development and tests](START-HERE.md)
-- [Internal command reference](API.md)
-- [Platform requirements and testing limits](INSTALL.md#release-notes)
-- [Earlier 0.5 web playground with fictional data](docs/hushcrew-05-Playground.html) — download and open locally.
+[Light theme](docs/screens/Chief-light.jpg) · [Dark theme](docs/screens/Chief-dark.jpg) · [Integrations](docs/screens/Integrations.jpg) · [Native dark mode](docs/screens/Desktop-dark.png)
 
-## Privacy
+## Try a review
 
-The workspace belongs to one local user. Keep your passphrase safe and back up the workspace while the app is closed. Connected model providers may receive submitted context. Use sanitized records and review your provider settings before working with sensitive data.
+1. Create your local passphrase and store it safely. Choose Guided mode to work offline. Optional connections include a ChatGPT plan where eligible, a separately billed OpenAI API key or an installed Ollama model.
+2. Give the chief a name and voice. Answer the short questions about your team and priorities.
+3. Select **New case** in the inbox and choose **Access review**. Try a fictional register with four entries and one missing approval. Give the register a reference and name the person responsible for follow-up.
+4. Request a team review. Compare the brief and second opinion with the source. Record your feedback and the human decision.
+
+![Native inbox showing a review queue, assigned specialists and the monthly budget](docs/screens/Desktop.png)
+
+## Run the web app locally
+
+Use Python 3.12 in a virtual environment. Install dependencies with `python -m pip install -r requirements.txt`, then run `python start.py --web`. Open [the local workspace](http://127.0.0.1:8741/) on the same computer. For native desktop startup use `python start.py`. Close one before starting the other. Both use the same encrypted local workspace.
+
+To try the interface without a workspace, download [hushcrew-Preview.html](docs/hushcrew-Preview.html) and open the saved file in your browser. **Open sample inbox** shows a populated example. **Try setup** lets you name the chief and answer the setup questions. The demo simulates work in memory and excludes real connections, signing in, and some editing actions. Reloading clears your demo changes.
+
+## Scope
+
+This version reviews records you supply. Local alert folders are checked only while the workspace is open, unlocked and idle. There is no always-on monitoring service or remote remediation. Connected services can receive relevant context. Keep secrets out of records and personality notes. Back up your workspace when the app is closed. Uninstalling preserves local records.
+
+[Development and testing](START-HERE.md) · [Command reference](API.md) · [Design review](design-qa.md)

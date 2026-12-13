@@ -11,6 +11,7 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 import academy
+import alerts
 import bridge
 import connectors
 import providers
@@ -60,12 +61,13 @@ async def home():
     return FileResponse(STATIC/"index.html")
 
 
-def current(req):
+def current(req, refresh=True):
     if session and session["until"] <= time.monotonic():
         session.clear()
         pending.clear()
     if session and secrets.compare_digest(req.cookies.get("hushcrew","").encode(), session["id"].encode()):
-        session["until"] = time.monotonic()+3600
+        if refresh:
+            session["until"] = time.monotonic()+3600
         return session["key"]
 
 
@@ -84,7 +86,7 @@ async def state(request: Request):
 async def progress(request: Request):
     # One owner, one serialized writer. Publish stage metadata only, without taking
     # the command lock or reading the mutable case record.
-    if not current(request):
+    if not current(request,refresh=False):
         return failure("Locked",401)
     return {"stage":dict(runtime.live)}
 
@@ -132,6 +134,7 @@ async def finish_connection(key,params):
         plan.update(client_id=cid)
         vault.save(s,key)
         await providers.exchange(plan,transaction,params["code"])
+        if s.get("provider")=="plan": alerts.pause(s)
         log(s,"ChatGPT plan connected","Model permission granted")
         vault.save(s,key)
         return RedirectResponse("/?connection=ok")
@@ -158,11 +161,14 @@ async def infer(s,key,role,instruction,context):
         vault.save(s,key)
 
 
-async def route_case(s, key, data):
+async def route_case(s, key, data, *, feed=None, token=None):
     for flag in ("auto","fromChief","smart"):
         require(flag not in data or type(data[flag]) is bool, "Choose a review option.")
     case = new_case(data)
     case["number"] = len(s["cases"])+1
+    if feed:
+        case.update(feed=feed,alertKey=token)
+        alerts.tasks(case)
     options = GROUPS[case["group"]]
     fallback = choose(s,case["group"])
     smart = data.get("smart") is True and s["provider"]!="guided"
@@ -225,7 +231,11 @@ async def case_action(s,key,action,data):
             if author["active"]:
                 memory.memory_change(s,"remember",dict(id=author["id"],scope=case["group"],
                     text=data.get("lesson"),source=case["id"]))
-    elif action in ("task", "toggleTask"):
+    elif action=="planTasks":
+        require(case["state"] not in CLOSED,"Reopen the case first.")
+        import planning
+        await planning.add_tasks(s,key,case,infer)
+    elif action in ("task", "toggleTask","dismissSuggestion"):
         runtime.change_task(s,case,data,action)
     elif action=="ask":
         require(case["state"] not in CLOSED,"Reopen the case first.")
@@ -313,6 +323,7 @@ async def commands(s,key,action,data):
         for person in s["agents"]:
             person["models"].pop(provider,None)
         if provider==s["provider"]:
+            alerts.pause(s)
             s["studio"]["auto"]=False
             s.update(provider="guided",model="")
         log(s,"Connection removed",provider)
@@ -342,6 +353,7 @@ async def commands(s,key,action,data):
             for person in s["agents"]:
                 person["models"].pop("api",None)
         if provider!=s["provider"] or model!=s["model"] or api_key:
+            alerts.pause(s)
             s["studio"]["auto"]=False
         s.update(provider=provider,model=model)
         log(s,"Connection selected",model or "Guided mode")
@@ -390,7 +402,11 @@ async def commands(s,key,action,data):
         log(s,"MCP disconnected",conn["name"])
     else:
         require(s["profile"],"Finish your security brief first.")
-        if action in academy.MARKET_ACTIONS:
+        if action=="alertSource":
+            alerts.connect(s,data)
+        elif action in ("testAlert","pollAlerts","checkAlerts"):
+            return await alerts.process(s,key,route_case,test=action=="testAlert")
+        elif action in academy.MARKET_ACTIONS:
             academy.market(s,action,data)
         elif action in academy.LEARNING_ACTIONS:
             if action=="reflectRule":
@@ -419,6 +435,7 @@ async def commands(s,key,action,data):
                 target["models"][provider]=value
             else:
                 target["models"].pop(provider,None)
+            alerts.pause(s)
             log(s,"Agent model changed",target["name"]+" · "+(value or "workspace default"))
         elif action=="configure":
             memory.configure(s,data)
@@ -451,7 +468,7 @@ async def command(action: str, request: Request):
         async with gate:
             if action=="unlock":
                 return unlock(data)
-            key=current(request)
+            key=current(request,refresh=action!='pollAlerts')
             if not key:
                 return failure("Workspace locked. Unlock to continue.",401)
             if action=="lock":
@@ -469,7 +486,7 @@ async def command(action: str, request: Request):
                 result=await commands(s,key,action,data)
             finally:
                 runtime.live.clear()
-            if action not in ("models","browse"):
+            if action not in ("models","browse") and not result.get("unchanged"):
                 academy.curate(s)
                 vault.save(s,key)
             return {"state":public(s),**result}

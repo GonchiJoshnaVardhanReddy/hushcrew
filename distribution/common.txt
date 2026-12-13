@@ -1,4 +1,4 @@
-hushcrew by rahasec  /  Desktop 0.6.0
+hushcrew by rahasec  /  Desktop 0.7.0
 
 hushcrew opens in its own Qt window. Closing the window quits the
 application. A separate browser is only needed if you choose the optional
@@ -8,8 +8,8 @@ Setup needs internet for Python and dependencies. Guided mode uses local
 templates and works offline after setup. For your first test, use a
 fictional record and a unique passphrase. There is no passphrase recovery.
 
-After the guide, select a sailor and click the deck to walk. Choose Desk
-to work on cases. See HELP.md for the crew, controls and ranks.
+After the guide, select New case from Inbox to start your first review.
+See HELP.md for the crew, controls and ranks.
 
 If you used Wardline, quit it first and back up .wardline in your home
 folder. hushcrew opens the existing workspace directly when there is no

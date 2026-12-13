@@ -69,7 +69,8 @@ def recap(s):
     cases=[c for c in s["cases"] if c["state"] not in CLOSED]
     cases.sort(key=lambda c: ["Urgent","High","Normal","Low"].index(c["priority"]))
     team=[a for a in s["agents"] if a["active"]]
-    return dict(open=len(cases),reviews=sum(c["state"]=="Review" or any(not o["grade"] for o in c["opinions"]) for c in cases),
+    tasks=sorted([(t["due"],c["number"]) for c in cases for t in c.get("followups",[]) if not t["done"]])
+    return dict(openTasks=len(tasks),deadlines=[dict(due=d,number=n) for d,n in tasks[:6]],open=len(cases),reviews=sum(c["state"]=="Review" or any(not o["grade"] for o in c["opinions"]) for c in cases),
         top=[dict(number=c["number"],priority=c["priority"],workflow=c["group"],state=c["state"]) for c in cases[:6]],
         crew=[dict(name=a["name"],job=ROLES[a["role"]][0]) for a in team],
         suggestions=sum(r["state"]=="Pending" for r in s["rules"]),
@@ -79,6 +80,10 @@ def local_answer(s,question,info,a):
     q=question.casefold()
     if any(term in q for term in ("budget","cost","limits","requests")):
         message=f"{info['remaining']} workspace model requests remain this month. Each role also has a cap. Guided mode uses no model requests."
+    elif any(term in q for term in ("task","todo","to-do","deadline","due","plan my")):
+        message=f"{info['openTasks']} open follow-ups. Earliest due first."
+        if info["deadlines"]:
+            message+="\n"+"\n".join(f"SEC-{t['number']:03} · due {t['due']}" for t in info["deadlines"])
     elif any(term in q for term in ("team","crew","staff","hire","roster")):
         message="On duty\n"+"\n".join(person["name"]+" · "+person["job"] for person in info["crew"])
         message+="\nA new case can bring in a qualified specialist automatically."

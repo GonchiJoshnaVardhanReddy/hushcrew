@@ -1,22 +1,54 @@
 hushcrew by rahasec
-Desktop 0.6.0  /  Local security desk
+Desktop 0.7.0  /  Local security desk
 
 Get started
 
 1. Set a passphrase with at least 10 characters. Store it safely. There is no recovery key. Returning users can use their existing Wardline passphrase.
-2. Name your chief, choose a voice and suit, then select Guided mode for a local walkthrough. The six prompts help your chief understand the work you want to review. Keep secrets out of your answers.
+2. Select Guided mode for an offline walkthrough. Then name your chief and choose a voice and suit. The six prompts help your chief understand the work you want to review. Keep secrets out of your answers.
 3. Follow the guide, or reopen Quick guide from the sidebar at any time.
-4. Select Desk and then New case. For a sample, choose Access review and enter a fictional note such as “Three approvals have a date. One is awaiting the owner’s response.” Add the register reference and owner.
+4. Choose New case from Inbox. For a sample, choose Access review and enter a fictional note such as “Three approvals have a date. One is awaiting the owner’s response.” Add the register reference and owner.
 5. Choose Team review to request a specialist brief, a second opinion and your chief’s handoff. You can also use Chief chat → Delegate to request these together. If a review pauses, check your limits and resume inside the existing case.
 6. Verify what each agent wrote against your source. Grade each record and enter your reasoning. The case owner decides whether to sign off. This desk reviews supplied records. It does not monitor a live system.
 
-Your ship
+Appearance
 
-Board after the tour. Ship and Desk open the same workspace. The roster shows active appointments only. Hire adds an actual specialist. Profile opens identity, memory and tools. A chief can also recruit during case assignment. Select the chief to reach chat, or a specialist to see their open case.
+Use the Light or Dark button on the entrance or top bar at any time. The web and desktop apps remember their choices separately on this device. The web app starts with the browser preference. The native app starts in light mode.
 
-Click a sailor, then an empty point on deck. The dotted line marks the destination. Arrow keys move the selected sailor when the deck has focus. Drag horizontally to rotate, scroll to zoom, or use the bottom toolbar. Choose Reset to return to the starting angle. Wave greets you. Rest puts the character to sleep. Click them again or choose Wake. Choose Meet to visit a teammate. These actions do not send data or change work. The task summary returns after each short reaction.
+Connect an application
 
-Customize saves a name of up to 28 characters, sail color, light and weather. Local time uses your computer clock. Changing weather follows a repeating 40-second sequence of clear skies, rain, clear skies and fireflies. Positions are temporary. Pause stops movement on the deck, with instant repositioning still available. The motion preference applies after unlock. Sea sound is optional, starts muted and stops on lock or quit. Linux audio uses paplay or aplay if available.
+1. Start in Guided mode with fictional data. Open Integrations and choose Send test alert. A sample case should appear with a specialist brief, peer review, chief handoff and two to-dos. This test exercises the case workflow directly.
+2. Choose Custom app, Grafana or Alertmanager. On the web, open View details first. Choose Connect and watch. Each source has its own local folder. Copy its path and use the Example JSON shown there.
+3. Test the folder itself by saving the sample as a UTF-8 file named first.json in that folder. Choose Check now. Return to Inbox and open the new case. Check now again should skip that event.
+4. Have your application or an existing export job write a separate file per event. Write a temporary file and rename it to end in .json when complete. For a remote monitoring service, an exporter on this computer needs to deliver the saved notifications. Hushcrew does not host a webhook or sign into the monitoring service.
+5. Check Integrations for errors. Correct any files with missing fields. Disconnect to stop reading a folder. Disconnecting keeps imported cases and original files. Archive the files separately after you confirm import.
+
+Custom app example
+
+    {
+      "id": "billing-42",
+      "title": "Audit export delayed",
+      "summary": "The billing audit export has no receipt for this period.",
+      "priority": "High"
+    }
+
+Use unique IDs up to 100 characters per event in the Custom app folder, a title up to 130 characters and a summary up to 3,000 characters. Choose Urgent, High, Normal or Low. Normal is the default. Keep each file under 64 KiB. Repeating a source and ID never updates the original case. Add evidence inside that case for corrections.
+
+Grafana and Alertmanager accept standard saved notification envelopes with 1 to 50 entries in alerts. Each firing entry needs status, fingerprint, startsAt, labels.alertname and annotations.summary or annotations.description. The optional labels.severity sets priority. Hushcrew uses the fingerprint and start time together to identify repeats. Resolved records are skipped. They never close a case. Other fields such as URLs and dashboards are ignored.
+
+What runs automatically
+
+- Connecting a source authorizes team reviews for that source, even if automatic review is off for manual cases. One event is selected per check, highest priority first. Checks run about every 30 seconds while the workspace is open, unlocked and idle. Active edits, dialogs and background browser throttling can delay checks. There is no unattended service after exit or lock.
+- The chief assigns an eligible reviewer. The team prepares the brief, second opinion and handoff. The owner gets two follow-ups. A paused case keeps completed steps. Check the budget and provider before choosing Resume review. The crew cannot change the connected application or sign a decision.
+- Guided mode uses templates. With a model connected, a team review can use three requests per alert and share the supplied alert, profile and relevant agent context with that provider. Set role and workspace limits before connecting. Model changes can pause connections. Reconnect each source after checking the new settings.
+- Only allow trusted exporters to write into the dedicated folders. They contain plaintext files outside the encrypted case store. Exclude secrets, personal data and raw logs. Use a small queue and archive processed files. All .json files are reconsidered on each pass.
+
+Plans and to-dos
+
+Open a case to see who owns each step and what has been completed for the current evidence. On the web choose Follow-ups, then Plan to-dos. On desktop use Plan to-dos next to Review plan. Guided mode applies a workflow checklist. A connected model uses one request for up to three suggestions. Hushcrew sets the owner and default due dates. Urgent is due today in UTC, High in one day, Normal in three days and Low in seven days. Dismiss irrelevant chief suggestions. Only mark a task done after checking it. Use Add follow-up for a custom owner and deadline. Ask your chief “What’s due?” for upcoming dates.
+
+Your inbox
+
+Choose Open, Needs review or Urgent to filter the queue. In the web app, select a row to preview the evidence and most recent note. Open the full case to review the work. All cases includes completed reviews and search. Chief chat and the team directory are always available in the sidebar.
 
 Locker and promotions
 
@@ -27,7 +59,7 @@ Each completed run earns 5 XP. A correct grade adds 15 XP. A good escalation add
 - First mate unlocks aurora plumes at 75 XP.
 - Commodore unlocks pilot goggles at 160 XP.
 
-Choose Locker on the ship or a profile to equip an unlocked item. First watch recognizes a completed run. Steady hand recognizes three correct grades. Signal raised recognizes a good escalation. Chart maker recognizes an approved reusable check. Ranks and badges reflect the records in the workspace.
+Choose Locker on a desktop profile to equip an unlocked item. First watch recognizes a completed run. Steady hand recognizes three correct grades. Signal raised recognizes a good escalation. Chart maker recognizes an approved reusable check. Ranks and badges reflect the records in the workspace.
 
 Your crew
 
@@ -46,7 +78,7 @@ The Marketplace includes reviewed local skills, plugins and a bundled MCP handbo
 Shortcuts
 
 Use Ctrl on Windows and Linux, or Command on macOS.
-1 opens Ship. 2 opens Desk. N opens New case. K finds cases. L locks the workspace. Comma opens Settings. R reloads the workspace.
+1 opens Inbox. 2 opens Chief chat. N opens New case. K finds cases. L locks the workspace. Comma opens Settings. R reloads the workspace.
 
 Privacy and exit
 

@@ -1,7 +1,7 @@
 "use strict";
 
 // New UI state is ephemeral unless it is explicitly saved to the local workspace.
-let intakeAt=null, composing="ask", chatDraft="", introEdit=false;
+let inboxView="Open", intakeAt=null, composing="ask", chatDraft="", introEdit=false;
 const voiceLabels={Calm:"Steady and reassuring",Direct:"Decision first",Coach:"Explain in plain language",Analytical:"Facts and uncertainties"};
 const voiceHello={Calm:"We can take this one step at a time.",Direct:"I’ll give you the decision first.",Coach:"I’ll explain why each step matters.",Analytical:"I’ll separate the facts from what’s still uncertain."};
 const chiefName=()=>safe(chief().name);
@@ -33,25 +33,18 @@ function identityForm(a,first=false){
 }
 function identityDialog(id){
   const a=agent(id);
-  dialog("Customize "+nameOf(a.role),`${room(a.role,a.persona.color)}
-    <div class="signature"><strong id="name-preview">${safe(a.name)}</strong><span id="voice-preview">${safe(voiceHello[a.persona.voice])}</span></div>
+  dialog("Customize "+nameOf(a.role),`
+    <div class="signature">${bot(a.role)}<strong id="name-preview">${safe(a.name)}</strong><span id="voice-preview">${safe(voiceHello[a.persona.voice])}</span></div>
     ${identityForm(a)}`);
 }
-function introLayout(content,title="Your security chief",label="",withBot=true){
-  const a=withBot?chief():null;
-  const ink=a?.persona.color||0;
-  return `<section class="entry">
-    <div class="entryhead">${logo()}<div class="entry-status">${icon("LockKeyhole",14)} Local workspace</div></div>
-    <div class="airlock">
-      <aside class="nightbox">
-        <div class="telemetry"><span class="signal-pin"></span> HUSHCREW &nbsp; / &nbsp; STATION 01</div>
-        ${room("chief",ink,true)}
-        <div class="roombase"><div><small>${safe(title)}</small><h2 id="name-preview">${safe(label||a?.name||"Night shift")}</h2></div>
-          ${withBot?btn("motion4",motionLabel(),"Pause","airbutton"):icon("ShieldCheck",27)}</div>
-        <p id="voice-preview">${withBot?safe(voiceHello[a.persona.voice]):"Your personal security desk. A small crew, one clear queue and a human decision at the end."}</p>
-      </aside>
+// Reserve the window-edge illustration for sign-in and first connection.
+function introLayout(content,illustrated=false){
+  return `<section class="entry ${illustrated?"illustrated":"plain"}">
+    <div class="entry-main">${themeControl()}
+      ${illustrated?logo():'<div class="wordmark">hushcrew<small>by rahasec</small></div>'}
       <div class="entrycontent">${content}</div>
-    </div><div class="entryfoot">hushcrew by rahasec &nbsp; • &nbsp; 0.5 <span>Review desk &nbsp; / &nbsp; Single owner</span></div>
+    </div>
+    ${illustrated?'<div class="entry-art" aria-hidden="true"><img width="904" height="850" src="/assets/lora-welcome.png" alt=""></div>':""}
   </section>`;
 }
 const introQuestions=[
@@ -64,31 +57,33 @@ const introQuestions=[
 ];
 function welcome(){
   const a=chief(),u=preferences();
-  if(!u.named||introEdit){
-    return introLayout(`<div class="eyebrow">01 &nbsp; / &nbsp; MEET YOUR CREW</div>
-    <h1>Let’s give your chief a name.</h1><p>Pick a voice and a suit. You can change these for every agent later.</p>
-    ${identityForm(a,true)}`,"Head of cybersecurity",!u.named&&a.name==="Nova"?"Lora":a.name);
-  }
   if(!state.provider||linking){
     selected ||= state.provider||"guided";
-    return introLayout(`<div class="eyebrow">02 &nbsp; / &nbsp; CONNECTION</div>
-      <h1>How should I work?</h1><p>Start with local checklists or connect a model for conversational answers.</p>
-      ${connections()}${btn("firstEdit","Edit chief","ArrowLeft","bare")}`);
+    return introLayout(`<div class="eyebrow">Model connection</div>
+      <h1>Connect your team</h1><p>Start with local checklists or connect a model. You can switch in Settings at any time.</p>
+      ${connections()}${state.provider?btn("cancelProvider","Back","","bare"):btn("lock","Lock workspace","","bare")}`,true);
+  }
+  if(!u.named||introEdit){
+    const name=!u.named&&a.name==="Nova"?"Lora":a.name;
+    return introLayout(`<div class="eyebrow">Your team</div>
+    <h1>Meet your security chief</h1>
+    <div class="signature">${bot(a.role)}<strong id="name-preview">${safe(name)}</strong><span id="voice-preview">${safe(voiceHello[a.persona.voice])}</span></div>
+    ${identityForm(a,true)}${btn("switch-setup","Change connection","","bare")}`);
   }
   const data={...state.onboarding,...draftSetup};
   const n=intakeAt??u.step, [key,phrase,label,tip,length,chips]=introQuestions[n];
   const question=n===5?data.question:phrase;
   const greeting=n===0?`Hi, I’m ${chiefName()}. `:n===1?`Nice to meet you, ${safe(data.name)}. `:"";
   const prior=introQuestions.slice(0,n).map(([k,q,l],i)=>`<button type="button" data-act="introAt" data-id="${i}"><b>${safe(l)}</b><span>${safe(data[k])}</span>${icon("Pencil",14)}</button>`).join("");
-  return introLayout(`<div class="eyebrow">03 &nbsp; / &nbsp; YOUR BRIEF &nbsp; · &nbsp; ${n+1} OF 6</div>
+  return introLayout(`<div class="eyebrow">Workspace brief &nbsp; / &nbsp; ${n+1} OF 6</div>
     <div class="stair">${introQuestions.map((v,i)=>`<i class="${i<=n?"lit":""}"></i>`).join("")}</div>
     ${prior?`<details class="answers"><summary>Your previous answers</summary>${prior}</details>`:""}
-    <div class="greet">${bot("chief","big performing")}<div><small>${chiefName()} · Security chief</small><h1>${greeting}${safe(question)}</h1></div></div>
+    <div class="greet"><div><small>${chiefName()} · Security chief</small><h1>${greeting}${safe(question)}</h1></div></div>
     <form data-form="intake4" data-index="${n}">
       ${length>100?area("value",label,tip,data[key],length,4):input("value",label,tip,data[key],length,'autocomplete="off"')}
       ${chips?`<div class="prompt-chips">${chips.map(ch=>btn("prefill",ch,"","quick",ch)).join("")}</div>`:""}
       <small>${n===4&&!guidedMode()?"Your brief and the chief’s profile go to "+safe(state.model)+" for one follow-up. Leave out secrets.":n===5?"You can edit your brief any time in Settings.":"Keep sensitive details out of your workspace brief."}</small>
-      <div class="wing">${btn(n?"introAt":"switch-setup",n?"Back":"Connection","ArrowLeft","bare",String(n-1))}${send(n===5?"Open my desk":"Continue")}</div>
+      <div class="wing">${btn(n?"introAt":"firstEdit",n?"Back":"Edit chief","ArrowLeft","bare",String(n-1))}${send(n===5?"Open my desk":"Continue")}</div>
     </form>`);
 }
 function previewPose(target){
@@ -105,7 +100,7 @@ function previewIdentity(form){
   const data=new FormData(form);
   target.querySelector("#name-preview").textContent=data.get("name").trim()||"Your agent";
   target.querySelector("#voice-preview").textContent=voiceHello[data.get("voice")];
-  target.querySelector(".city").dataset.ink=data.get("color");
+  target.querySelector(".signature canvas").dataset.ink=data.get("color");
   drawCrew(tick);
 }
 document.addEventListener("input",e=>{
@@ -129,7 +124,7 @@ document.addEventListener("change",async e=>{
   }else previewIdentity(form);
 });
 const guideSteps=[
- ["desk","Get your bearings","Your chief sits above the review queue. Click a name to inspect that agent. The room animation is a preview. A live status card appears during longer requests."],
+ ["desk","Start in your inbox","Select a case to preview the evidence. Needs review shows work waiting for your decision. Try the sample to see how a review works."],
  ["chiefchat","Talk or delegate","Ask about priorities, the team or budget. Choose Delegate to turn a sanitized record into a case and run a complete team review. Guided replies use local summaries."],
  ["team","Make the team yours","Open a crew member and choose Customize. Set their name, voice, color, SOUL.md and USER.md. Memory, model and tool access are separate controls."],
  ["cases","Review your first case","Try a sample or create a case. Check the evidence, grade each output and record the human decision. Three confirmed material errors retire an appointment."],
@@ -156,33 +151,49 @@ function settingsTools(){
     ${btn("walk","Replay guide","CircleHelp","secondary","0") }${btn("motion4",motionLabel(),"Pause","bare")}</div></div></section>`;
 }
 function overview(){
-  const a=chief(),p=state.profile,open=openCases(),review=countReview();
-  const active=state.agents.filter(a=>a.active).length;
-  const recent=open.slice().sort((a,b)=>["Urgent","High","Normal","Low"].indexOf(a.priority)-["Urgent","High","Normal","Low"].indexOf(b.priority));
-  const cards=[["Open",open.length,"Open cases"],["Review",review,"To review"],["Verified",state.cases.filter(c=>c.state==="Verified").length,"Verified"],["Team",active,"On duty"]];
-  return `<div class="commandhead"><div><div class="eyebrow morning">${safe(p.company)} &nbsp; / &nbsp; OPERATIONS</div>
-    <h1>Welcome back, ${safe(p.name.split(" ")[0])}</h1></div><div class="plugbar">${autoButton()}${addCase()}</div></div>
-  <section class="focal"><div class="briefing">
-    <div class="telemetry"><span class="signal-pin"></span> ${chiefName()} &nbsp; / &nbsp; SECURITY CHIEF</div>
-    <h2>${review?review+" case"+(review===1?" needs":"s need")+" your review.":open.length?"Let’s look at the queue.":"Ready for our first review?"}</h2>
-    <p>${recent.length?safe(recent[0].priority+" priority · "+caseNumber(recent[0])+" · "+recent[0].title):safe(p.focus)}</p>
-    <div class="plugbar">${btn("nav","Chat with "+a.name,"MessageSquareText","accent","chiefchat")}
-    ${review?btn("filter","Open reviews","ArrowRight","airbutton","Review"):recent.length?btn("case","Open priority case","ArrowRight","airbutton",recent[0].id):btn("sample","Try a sample case","FileText","airbutton")}</div>
-  </div>${room("chief",a.persona.color,true)}</section>
-  <div class="ledger">${cards.map(([id,count,label])=>`<button data-act="filter" data-id="${id}"><b>${String(count).padStart(2,"0")}</b><span>${label}</span>${icon("ArrowUpRight",16)}</button>`).join("")}</div>
-  ${pluginStrip()}
-  <div class="columns cockpit"><div class="stack"><section class="card"><div class="bar"><h2>Priority queue</h2>${btn("nav","All cases","ArrowUpRight","bare","cases")}</div>
-  ${recent.length?rows(recent.slice(0,5)):state.cases.length?'<div class="pad"><p>All your cases have a decision.</p></div>':rows([])}</section>
-  ${dueWork()}<section class="card"><div class="bar"><h2>Recent activity</h2>${btn("nav","View all","","bare","activity")}</div>${events(3)}</section></div>
-  <section class="card watch"><div class="bar"><h2>On duty</h2>${btn("nav","Crew","ArrowUpRight","bare","team")}</div>
-    ${state.agents.filter(a=>a.active).map(a=>{
-      const last=state.runs.find(r=>r.agent===a.id);
-      const count=a.role==="chief"?open.length:workCount(a);
-      return `<button data-act="agent" data-id="${a.id}" class="member pilot-mini">${bot(a.role,"big")}<span class="text"><b>${safe(a.name)}</b><small>${nameOf(a.role)}</small><small>${count} open · ${last?safe(last.kind)+" / "+safe(last.status):"Ready"}</small></span></button>`;
-    }).join("")}<div class="pad">${addAgent()}</div></section></div>`;
+  const open=openCases(), review=open.filter(needsReview);
+  const group={"Open":open,"Needs review":review,"Urgent":open.filter(c=>c.priority==="Urgent")};
+  const items=group[inboxView].slice().sort((a,b)=>{
+    const rank=["Urgent","High","Normal","Low"];
+    return rank.indexOf(a.priority)-rank.indexOf(b.priority)||b.number-a.number;
+  });
+  const c=items.find(c=>c.id===activeID)||items[0];
+  const tabs=Object.entries(group).map(([key,all])=>[key,key+"  "+all.length]);
+  const top=`<div class="heading"><div><h1>Inbox</h1><p>${review.length?review.length+(review.length===1?" case needs":" cases need")+" your review.":open.length?"Open cases in priority order.":"No pending reviews."}</p></div>${addCase()}</div>`;
+  let content;
+  if(c){
+    const updates=[...c.messages,...c.work,...c.opinions].sort((a,b)=>b.at.localeCompare(a.at));
+    const last=updates[0];
+    content=`<div class="inbox">
+      <div class="inbox-list" aria-label="Case list">${items.map(item=>`<button data-act="peek" data-id="${item.id}" aria-pressed="${item===c}">
+        <small>${caseNumber(item)} · ${safe(item.priority)}</small>
+        <strong>${safe(item.title)}</strong>
+        <small>${safe(agent(item.agent).name)} · ${safe(item.state)}</small>
+      </button>`).join("")}</div>
+      <article class="reading" aria-live="polite">
+        <div class="wing"><small>${caseNumber(c)} &nbsp; / &nbsp; ${safe(c.group)}</small>${chip(c.state)}</div>
+        <h2>${safe(c.title)}</h2>
+        <p>Owner &nbsp; ${safe(c.owner)} &nbsp; · &nbsp; Assigned to ${safe(agent(c.agent).name)}</p>
+        <h3>${safe(c.source)}</h3><p class="excerpt">${safe(c.notes)}</p>
+        ${last?`<div class="recent"><b>${safe(agent(last.author).name)}</b> <small>${when(last.at)}</small><p class="excerpt">${safe(last.text)}</p></div>`:""}
+        <div class="actions">${btn("case",needsReview(c)?"Review case":"Open case","","primary",c.id)}
+        ${btn("nav","Chat with "+chief().name,"","bare","chiefchat")}</div>
+      </article></div>`;
+  }else if(open.length){
+    content=`<div class="clear"><h2>${inboxView==="Urgent"?"No urgent cases":"No cases waiting for review"}</h2>
+      ${btn("inbox","Show open cases","","secondary","Open")}</div>`;
+  }else{
+    content=`<div class="clear"><h2>${state.cases.length?"You’re all caught up.":"Start with a sample review"}</h2>
+      <p>${state.cases.length?"Open All cases to see past decisions.":"One of four access approvals is missing. See how "+chiefName()+" assigns a specialist and prepares the record for review."}</p>
+      <div class="actions">${state.cases.length?btn("nav","All cases","","secondary","cases"):btn("sample","Try sample case")}
+      ${btn("nav","Chat with "+chief().name,"","bare","chiefchat")}</div></div>`;
+  }
+  return top+(open.length?switches(tabs,inboxView,"inbox"):"")+content+
+    dueWork()+pluginStrip()+
+    `<section class="recents"><div class="wing"><h2>Recent activity</h2>${btn("nav","View all","","bare","activity")}</div>${events(3)}</section>`;
 }
 
-const prompts4=["What needs review first?","Who’s on the team?","How much budget is left?","Show learning checks"];
+const prompts4=["What needs review first?","Who’s on the team?","How much budget is left?","What’s due?"];
 function inferredWorkflow(text){
   for(const [match,group] of [[/\b(ai|llm|model|consent)\b/i,"AI security"],[/access|permission|approval|account/i,"Access review"],[/handoff|incident|timeline/i,"Incident handoff"],[/alert|notification|triage/i,"Alert review"],[/release|fix|remediation/i,"Fix verification"],[/control|backup|attestation/i,"Control review"]]){
     if(match.test(text))return group;
@@ -191,16 +202,17 @@ function inferredWorkflow(text){
 }
 function chiefPage(){
   const a=chief(),turns=a.thread||[],delegate=composing==="delegate";
-  const latest=turns.at(-1);
-  return `<div class="commandhead"><div><div class="eyebrow morning">DIRECT LINE &nbsp; / &nbsp; SECURITY CHIEF</div>
+
+  return `<div class="commandhead"><div><div class="eyebrow morning">Security chief</div>
     <h1>${chiefName()}</h1></div><div class="plugbar">${btn("identity","Customize","Pencil","secondary",a.id)}
       ${turns.length?btn("eraseThread","Clear chat","Trash2","bare"):""}</div></div>
-    <div class="talk-grid">
+    <div class="talk-grid ${turns.length?"":"chat-start"}">
+    ${!turns.length?chiefWelcome():""}
     <section class="talk card">
       <div class="history" id="transcript" aria-label="Chief conversation" tabindex="0">
-      <div class="speech">${bot("chief")}<div><b>${chiefName()}</b><p>Hi ${safe(state.profile.name)}. ${safe(voiceHello[a.persona.voice])} Ask about your queue, or delegate a record for the team to review.</p></div></div>
+      <div class="speech first-hello"><div><b>${chiefName()}</b><p>Hi ${safe(state.profile.name)}. ${safe(voiceHello[a.persona.voice])} Ask about your queue, or delegate a record for the team to review.</p></div></div>
       ${turns.map(t=>`<div class="speech mine"><div><small>You · ${when(t.at)}</small><p>${safe(t.question)}</p></div></div>
-        <div class="speech">${bot("chief")}<div><b>${safe(t.by)}</b><small>${safe(t.method)} · v${t.version}</small>
+        <div class="speech"><div><b>${safe(t.by)}</b><small>${safe(t.method)} · v${t.version}</small>
           <p>${safe(t.answer)}</p>${t.case&&workflowCase(t.case)?btn("case","View "+caseNumber(workflowCase(t.case)),"ArrowUpRight","secondary",t.case):""}</div></div>`).join("")}</div>
       <div class="compose">
         ${switches([["ask","Ask"],["delegate","Delegate"]],composing,"compose")}
@@ -216,14 +228,8 @@ function chiefPage(){
         </form>
       </div>
     </section>
-    <aside class="stack"><section class="captain card">${room("chief",a.persona.color)}
-      <div class="pad"><div class="wing"><h2>${chiefName()}</h2>${badge(a.persona.voice)}</div><p>${nameOf("chief")} · ${guidedMode()?"Guided mode":safe(modelFor(a))}</p>
-        <div class="numbers"><span>Open <b>${openCases().length}</b></span><span>Review <b>${countReview()}</b></span>
-          <span>Score <b>${a.score}</b></span></div>
-        <div class="plugbar">${btn("agent","Agent profile","UserRound","secondary",a.id)}</div></div></section>
-      <section class="card pad"><h3>New cases</h3><p>Let the team prepare the whole review when you create a case. Your decision stays separate.</p><div class="plugbar">${autoButton()}</div>
-        ${latest?.case&&workflowCase(latest.case)?`<div class="plugbar">${btn("case","Last handoff","ArrowUpRight","bare",latest.case)}</div>`:""}</section>
-      <small>Up to 50 exchanges stay with this chief. Clearing chat leaves cases and activity records intact.</small></aside></div>`;
+    ${!turns.length?`<div class="shortcuts">${[["desk","Inbox","Prioritize cases"],["integrations","Integrations","Connect alerts"],["team","Your team","Review roles"],["runs","Agent runs","Inspect decisions"]].map(([id,title,hint])=>`<button class="card" data-act="nav" data-id="${id}">${title}<small>${hint}</small></button>`).join("")}</div>`:""}
+    </div>`;
 }
 function updateMatch(form){
   const node=$("#matched");
@@ -261,6 +267,16 @@ async function harborClick(action,id,origin){
       document.querySelectorAll('[data-act="motion"],[data-act="motion4"]').forEach(el=>{el.textContent=motionLabel();});
       drawCrew(tick);break;
     }
+    case "inbox":inboxView=id;activeID="";render();break;
+    case "peek":{
+      activeID=id;
+      const offset=$(".inbox-list").scrollTop;
+      render();
+      $(".inbox-list").scrollTop=offset;
+      $('.inbox-list [aria-pressed="true"]').focus({preventScroll:true});
+      break;
+    }
+    case "cancelProvider":linking=false;selected=state.provider;render();break;
     case "firstEdit":introEdit=true;render();break;
     case "identity":identityDialog(id);break;
     case "introAt":intakeAt=Number(id);render();break;
@@ -275,7 +291,7 @@ async function harborClick(action,id,origin){
     case "jumpGuide":go(id);break;
     case "walk":{
       const n=Number(id);await post("guide",{step:n});
-      if(n>=0)go(guideSteps[n][0]);else {render();tell("You can replay the guide from the top bar.");}
+      if(n>=0)go(guideSteps[n][0]);else {render();}
       break;
     }
     case "autoPrompt":showMode();break;

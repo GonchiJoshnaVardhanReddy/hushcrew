@@ -1,18 +1,11 @@
-"""Rebuild desktop icons with Pillow and an optional separate Qt interpreter."""
+"""Convert the approved, transparent 512 px master to desktop icon formats."""
 from pathlib import Path
 from PIL import Image
-import subprocess
-import sys
 
-def create_icons(repo, dest):
-    subprocess.run([sys.argv[1] if len(sys.argv)>1 else sys.executable,"identity.py"],cwd=repo,check=True)
-    master=dest/"master.png"
-    try:
-        with Image.open(master) as canvas:
-            canvas.save(dest/"hushcrew.icns")
-            canvas.save(dest/"hushcrew.ico",sizes=[(s,s) for s in (16,24,32,48,64,128,256)])
-    finally:
-        master.unlink(missing_ok=True)
+def create_icons(repo,dest):
+    with Image.open(repo/"static"/"hushcrew.png") as master:
+        master.save(dest/"hushcrew.icns")
+        master.save(dest/"hushcrew.ico",sizes=[(s,s) for s in (16,24,32,48,64,128,256)])
 
 if __name__=="__main__":
     create_icons(Path(__file__).resolve().parents[1],Path(__file__).resolve().parent)

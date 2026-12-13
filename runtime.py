@@ -6,6 +6,7 @@ import academy
 import bridge
 import connectors
 import memory
+import planning
 from domain import (CLOSED, GROUPS, ROLES, RULES, Problem, active, field, local_draft, log,
                     month, now, pick, require, uid)
 import vault
@@ -72,6 +73,10 @@ def guided(kind, case, role, tools):
 
 
 def instruction_for(kind):
+    if kind == "Plan to-dos":
+        return ('Propose 1 to 3 concrete human review tasks specific to missing evidence or decisions in this record. '
+                'Use short plain-language imperatives. No system actions, links, commands, inferred people or invented dates. '
+                'Return only a JSON array of task title strings, each at most 160 characters.')
     if kind == "Brief":
         return ("Write a defensive review brief in at most 160 words. Include the record reference, "
                 "important uncertainty and the next human decision.")
@@ -97,6 +102,8 @@ def begin(state, case, agent, kind, extra):
     record = {k:case[k] for k in ("title","source","priority","notes","owner","group")}
     context = dict(profile=state["profile"], case=record, recent=working, preferences=bridge.preferences(agent),
                    approvedNotes=[n["text"] for n in notes], **extra)
+    if kind!="Assignment":
+        context["reviewPlan"]=planning.plan(state,case)
     prompt = memory.instruction(state, agent) + "\n" + instruction_for(kind)
     procedures=academy.active_rules(state,agent["id"],case["group"],kind)
     packs=academy.skills(state,case["group"]) if kind!="Assignment" else []
@@ -108,6 +115,8 @@ def begin(state, case, agent, kind, extra):
                version=policy["version"], calls=0, tokens=0, working=len(working),
                notes=[n["id"] for n in notes], tools=[], status="Running",
                instructions=RULES+"\n"+prompt)
+    if "reviewPlan" in context:
+        run["planSnapshot"]=context["reviewPlan"]["steps"]
     run["identityVersion"]=agent["persona"]["version"]
     run["agentName"]=agent["name"]
     run["procedures"]=[r["id"] for r in procedures]
@@ -209,6 +218,13 @@ def change_task(state, case, data, action):
         action_name = "Follow-up created"
     else:
         entry = pick(case["followups"], data.get("task"))
+        if action=="dismissSuggestion":
+            require(entry.get("origin")=="Chief suggestion" and not entry["done"],"Only open suggestions can be dismissed.")
+            case["followups"].remove(entry)
+            case.setdefault("dismissed",[]).append({**entry,"dismissedAt":now()})
+            log(state,"Suggested task dismissed",entry["title"])
+            case["updated"]=now()
+            return
         entry["done"] = None if entry["done"] else now()
         action_name = "Follow-up completed" if entry["done"] else "Follow-up reopened"
     log(state,action_name,entry["title"])

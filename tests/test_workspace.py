@@ -1,5 +1,7 @@
 """Run with python -m unittest discover -s tests. No external services are used."""
 import os
+import json
+import alerts
 from pathlib import Path
 import tempfile
 import unittest
@@ -588,6 +590,98 @@ class Workspace(unittest.TestCase):
             self.assertEqual(provider.call_count,8)
         self.post("replace",id=self.state["agents"][0]["id"],reason="Shift change")
         self.assertFalse(self.state["agents"][-1]["thread"])
+
+    def test_inbox_automation_dedup_and_lock(self):
+        self.post("alertSource",feed="app",enabled=True)
+        folder=alerts.folder("app")
+        sample=alerts.SAMPLES["app"]
+        (folder/"sample.json").write_text(json.dumps(dict(sample,ignored="skip this field")))
+        (folder/"repeat.json").write_text(json.dumps(sample))
+        before=app.session["until"]
+        r=self.post("pollAlerts")
+        self.assertEqual(app.session["until"],before)
+        c=self.state["cases"][0]
+        self.assertEqual(r["case"],c["id"])
+        self.assertEqual(c["state"],"Review")
+        self.assertEqual(len(c["followups"]),2)
+        self.assertNotIn("skip this field",json.dumps(c))
+        self.assertEqual(self.state["plans"][c["id"]]["outstanding"],2)
+        self.assertEqual([v["done"] for v in self.state["plans"][c["id"]]["steps"]],[True]*4+[False]*2)
+        self.assertEqual(self.state["usage"]["runs"],0)
+        rev=self.state["rev"]
+        self.assertTrue(self.post("pollAlerts")["unchanged"])
+        self.assertEqual(rev,self.state["rev"])
+        self.post("lock")
+        self.post("pollAlerts",expect=401)
+        self.post("unlock",password="test passphrase",create=False)
+        self.assertTrue(self.post("checkAlerts")["unchanged"])
+        self.assertEqual(len(self.state["cases"]),1)
+        self.post("chiefChat",question="What’s due?")
+        self.assertIn("2 open follow-ups",domain.active(self.state,"chief")["thread"][-1]["answer"])
+
+    def test_feed_shape_priority_and_errors(self):
+        for key in ("grafana","alertmanager"):
+            self.post("alertSource",feed=key,enabled=True)
+            item=alerts.SAMPLES[key]["alerts"][0]
+            group=[item,dict(item,status="resolved"),dict(item,startsAt="2026-12-02T00:00:00Z")]
+            (alerts.folder(key)/"group.json").write_text(json.dumps({"alerts":group}))
+        self.post("alertSource",feed="app",enabled=True)
+        root=alerts.folder("app")
+        (root/"first.json").write_text(json.dumps(dict(alerts.SAMPLES["app"],priority="Urgent")))
+        (root/"large.json").write_text("x"*66000)
+        (root/"bad.json").write_text("not json")
+        (root/"wrong.json").write_text('{"id": []}')
+        (root/"draft.tmp").write_text("ignore")
+        r=self.post("checkAlerts")
+        self.assertEqual(r["report"]["invalid"],3)
+        self.assertEqual(r["report"]["waiting"],4)
+        self.assertEqual(self.state["cases"][0]["priority"],"Urgent")
+        for _ in range(4):self.post("checkAlerts")
+        self.assertEqual(len(self.state["cases"]),5)
+        self.assertTrue(self.post("checkAlerts")["unchanged"])
+        self.post("alertSource",feed="app",enabled=False)
+        self.assertEqual(self.post("checkAlerts")["report"]["invalid"],0)
+        self.post("alertSource",feed="other",enabled=True,expect=400)
+
+    def test_feed_model_change_and_recovery(self):
+        self.post("alertSource",feed="app",enabled=True)
+        (alerts.folder("app")/"x.json").write_text(json.dumps(alerts.SAMPLES["app"]))
+        self.connect_model()
+        self.assertTrue(self.state["alertSources"][0]["paused"])
+        self.assertTrue(self.post("checkAlerts")["unchanged"])
+        self.post("alertSource",feed="app",enabled=True)
+        with patch("providers.complete",side_effect=[("First",9),TimeoutError()]) as model:
+            r=self.post("pollAlerts")
+            self.assertTrue(r["paused"])
+            self.assertIn("reviewPlan",model.call_args.args[2])
+        self.assertTrue(self.post("pollAlerts")["unchanged"])
+        with patch("providers.complete",side_effect=[("Second",7),("Handoff",5)]) as model:
+            self.post("teamReview",id=r["case"])
+            self.assertEqual(model.call_count,2)
+        self.assertEqual(len(self.state["cases"]),1)
+        self.assertEqual(self.state["cases"][0]["state"],"Review")
+
+    def test_chief_task_planning(self):
+        cid=self.create()
+        self.post("planTasks",id=cid)
+        self.assertEqual(self.state["plans"][cid]["outstanding"],2)
+        self.post("planTasks",id=cid,expect=400)
+        self.post("amend",id=cid,note="Added policy note",owner="Sam")
+        self.connect_model()
+        with patch("providers.complete",return_value=('["Confirm owner", "confirm owner"]',10)) as model:
+            self.post("planTasks",id=cid)
+            self.assertEqual(model.call_args.args[2]["reviewPlan"]["version"],2)
+        self.assertEqual(self.state["plans"][cid]["outstanding"],3)
+        self.assertEqual(self.state["cases"][0]["followups"][-1]["owner"],"Sam")
+        self.post("amend",id=cid,note="Owner confirmed",owner="Sam")
+        with patch("providers.complete",return_value=('["Look over evidence", 1]',10)):
+            self.post("planTasks",id=cid,expect=400)
+        self.assertEqual(self.state["plans"][cid]["outstanding"],3)
+        self.assertEqual(self.state["usage"]["runs"],2)
+        self.post("dismissSuggestion",id=cid,task=self.state["cases"][0]["followups"][-1]["id"])
+        self.assertEqual(self.state["plans"][cid]["outstanding"],2)
+        self.post("task",id=cid,title="Keep this action",owner="Sam",due="2027-01-01")
+        self.post("dismissSuggestion",id=cid,task=self.state["cases"][0]["followups"][-1]["id"],expect=400)
 
     def test_upgrade_personas_preserves_03_work(self):
         import vault

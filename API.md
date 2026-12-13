@@ -1,4 +1,4 @@
-# hushcrew by rahasec · 0.6 internal command contract
+# hushcrew by rahasec · 0.7 internal command contract
 
 The Qt desktop uses a persistent engine over process pipes. Messages contain an action and a data object. The engine calls the local application in memory and returns result, stage, fatal or consent messages. The HTTP-shaped contract below describes that interface and the optional source-only development server. Dashboard traffic never requires a listening port in desktop mode.
 
@@ -110,3 +110,22 @@ The procedure key is appointment ID, workflow and run kind. Version numbers appl
 ## Data lifecycle
 
 `vault.py` persists a single JSON document in SQLite using a new AES-GCM nonce on each save and a passphrase-derived key. `rev` protects against conflicting saves. `memory.prepare` and `academy.prepare` add defaults when reading older workspaces. Strong multi-user isolation, independent audit storage, online migrations, granular evidence erasure and third-party executable plugins are not implemented. Copy a stopped workspace before upgrading. See INSTALL.md and HELP.md for workspace management and evaluation limits.
+
+## Alert intake and plans in 0.7
+
+These commands run inside an unlocked workspace. There is no external ingestion endpoint. Exporters write files into the source-specific folders described in [HELP.md](HELP.md).
+
+| Command | Input beyond the revision | Result |
+| --- | --- | --- |
+| `alertSource` | `feed` is `app`, `grafana` or `alertmanager` and `enabled` is a boolean | Connects with the current model choices or stops checking a folder |
+| `checkAlerts` | None | Checks enabled sources for the highest-priority new event |
+| `pollAlerts` | None | Same operation without extending the idle session |
+| `testAlert` | None | Creates a fresh fictional case through the same delegation flow without reading the folder |
+| `planTasks` | Case `id` | Generates dated follow-ups for the current evidence version |
+| `dismissSuggestion` | Case `id` and `task` | Archives a pending chief suggestion with a timestamp |
+
+The state exposes `alertSources` with path, sample, enabled flag, pause state and import count. `plans` maps case IDs to the steps, next step, outstanding count and evidence version. The steps are computed from case history. Review runs keep a snapshot, and model instructions remain visible in run history. Generated titles are validated as a short JSON string list. No model output is executed.
+
+A scan returns `report` with checked time, remaining new event count, invalid file count and up to five affected filenames. Empty checks return `unchanged` and preserve the revision. The encrypted case carries a source-scoped event hash before the team starts. A failed review can therefore resume without duplicating the case. The alert review always uses local assignment. With a provider enabled the specialist, peer and chief may each consume one model request.
+
+Format references for exported envelopes are [Grafana webhook payloads](https://grafana.com/docs/grafana/latest/alerting/configure-notifications/manage-contact-points/integrations/webhook-notifier/) and [Alertmanager webhook configuration](https://prometheus.io/docs/alerting/latest/configuration/#webhook_config). Only the documented subset is accepted.

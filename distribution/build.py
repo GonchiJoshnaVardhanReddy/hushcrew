@@ -5,7 +5,7 @@ import hashlib, json, os, plistlib, re, shutil, stat, subprocess, sys, tarfile, 
 
 HERE=Path(__file__).resolve().parent
 SRC=HERE.parent
-VER="0.6.0"
+VER="0.7.0"
 LABEL="hushcrew-"+VER
 OUT=Path(sys.argv[1]).resolve() if len(sys.argv)>1 else SRC.parent
 OUT.mkdir(exist_ok=True, parents=True)
@@ -19,8 +19,8 @@ for key,mask in (("LNX64","manylinux2014_x86"),("LNARM","manylinux2014_aar"),
     assert row["url"].startswith("https://files.pythonhosted.org/packages/") and re.fullmatch("[a-f0-9]{64}",row["sha"])
     REPLACE[key+"_URL"]=row["url"]
     REPLACE[key+"_SHA"]=row["sha"]
-MODULES="models.py voyage.py progression.py ocean.py identity.py engine.py widgets.py pages.py desktop-requirements.txt HELP.md app.py academy.py bridge.py connectors.py desktop.py domain.py handbook.py memory.py providers.py runtime.py start.py vault.py requirements.txt".split()
-ASSETS="marks.png marks.json crew.png sky.png Inter_400Regular.ttf Inter_700Bold.ttf Lucide-LICENSE.txt OFL.txt app.js crew.js drawing.js harbor.css harbor.js icons.js index.html sky.js studio.css studio.js style.css team.js hushcrew.png".split()
+MODULES="alerts.py planning.py models.py voyage.py progression.py ocean.py engine.py widgets.py pages.py desktop-requirements.txt HELP.md app.py academy.py bridge.py connectors.py desktop.py domain.py handbook.py memory.py providers.py runtime.py start.py vault.py requirements.txt".split()
+ASSETS="glass.css glass.js lora-welcome.png folds.jpg marks.png marks.json crew.png sky.png Inter_400Regular.ttf Inter_700Bold.ttf Lucide-LICENSE.txt OFL.txt app.js crew.js drawing.js harbor.css harbor.js icons.js index.html sky.js studio.css studio.js style.css team.js hushcrew.png".split()
 def cp(src, dest, files):
     dest.mkdir(exist_ok=True,parents=True)
     for name in files:
@@ -113,6 +113,15 @@ def build(work):
         template(src,windows/dest)
     files.append(archive(windows,LABEL+"-Windows"))
 
+    nsis=shutil.which("makensis")
+    if nsis:
+        setup=OUT/(LABEL+"-Setup.exe")
+        subprocess.run([nsis,"-V2","-NOCD",f"-DPAYLOAD={windows}",f"-DDEST={setup}",
+                        f"-DVERSION={VER}",str(HERE/"setup.nsi")],check=True)
+        files.append(setup)
+    else:
+        print("Install NSIS to also build the single-file Windows installer.")
+
     mac=work/"hushcrew Mac"
     contents=mac/"hushcrew.app"/"Contents"
     resources=contents/"Resources"
@@ -149,13 +158,15 @@ def build(work):
     if shutil.which("dpkg-deb"):
         files.append(deb(work/"deb"))
     source=work/"hushcrew"
-    cp(SRC,source,MODULES+["evaluate_memory.py","Open-hushcrew.bat","Open-hushcrew.command","START-HERE.md","API.md","INSTALL.md"])
+    cp(SRC,source,MODULES+["package.json","evaluate_memory.py","Open-hushcrew.bat","Open-hushcrew.command","START-HERE.md","API.md","INSTALL.md"])
     (source/"Open-hushcrew.command").chmod(0o755)
     cp(SRC/"static",source/"static",ASSETS)
     for folder,extensions in (("tests",[".py",".js",".json"]),("examples",[".py",".js"]),("docs",[".html"]),
-                               ("distribution",[".js",".sh",".command",".txt",".cmd",".json",".ico",".icns",".py"])):
+                               ("distribution",[".nsi",".js",".sh",".command",".txt",".cmd",".json",".ico",".icns",".py"])):
         root=SRC/folder
         cp(root,source/folder,[p.name for p in root.iterdir() if p.is_file() and p.suffix in extensions and not p.name.startswith("Wardline") and p.name!="terminal.command"])
+    cp(SRC,source,["README.md","design-qa.md"])
+    cp(SRC/"docs/screens",source/"docs/screens",[p.name for p in (SRC/"docs/screens").iterdir() if p.suffix in (".jpg",".png")])
     files.append(archive(source,LABEL+"-Source"))
     sums="".join(hashlib.sha256(f.read_bytes()).hexdigest()+"  "+f.name+"\n" for f in files)
     (OUT/(LABEL+"-SHA256.txt")).write_text(sums)

@@ -14,11 +14,11 @@ def find(rows,key):
 def ref(c):
     return "SEC-%03d"%c["number"]
 def badge(parent,status):
-    green=(LIME,"#1c3935")
-    amber=("#ffd483","#403522")
-    style={"Review":amber,"Ready":green,"Verified":green,"Urgent":("#ffa698","#47292f"),
-           "High":amber,"Complete":green,"Assigned":("#abd0ff","#26354a")}
-    return tag(parent,status,*style.get(status,("#c8ccd4","#30363f")))
+    green=("#156344","#e6f6ee")
+    amber=("#875000","#fff2df")
+    style={"Review":amber,"Ready":green,"Verified":green,"Urgent":("#982436","#ffeaed"),
+           "High":amber,"Complete":green,"Assigned":("#2a478b","#ebf0ff")}
+    return tag(parent,status,*style.get(status,("#3b4665","#f1f3fb")))
 
 class Pages:
     def chief(self):
@@ -48,10 +48,9 @@ class Pages:
         urgent=[c for c in cases if c["priority"]=="Urgent"]
         top=row(b,gap=10)
         heading=box(top,gap=6,stretch=1)
-        label(heading,short(s["profile"]["company"],26).upper()+"    /    "+PROVIDERS[s["provider"]].upper(),11,LIME,True)
-        label(heading,"Review queue",27,INK,True)
-        button(top,"Chat with "+short(chief["name"],13),lambda:self.go("chat"),"","MessageSquareText")
-        button(top,"Delegate",lambda:self.new_case(True),"","Send")
+        label(heading,"Inbox",29,INK,True)
+        button(top,"Chat with "+short(chief["name"],13),lambda:self.go("chat"),"")
+        button(top,"Delegate",lambda:self.new_case(True),"")
         if "attention" in s["installed"]:
             issues=[ref(c)+"  ·  "+short(c["title"]) for c in urgent]
             issues+=["Run paused  ·  "+r["kind"] for r in s["runs"] if r["status"] in ("Interrupted","Failed")]
@@ -82,7 +81,7 @@ class Pages:
         for c in cases:
             pane=box(queue,gap=0)
             line=row(pane,style="issue",pad=(9,7,10,7),gap=12)
-            color={"Urgent":"#ff8d87","High":"#ffd181","Normal":ICE,"Low":MUTED}[c["priority"]]
+            color={"Urgent":"#ab2637","High":"#945500","Normal":ICE,"Low":MUTED}[c["priority"]]
             label(line,c["priority"],12,color,True).setFixedWidth(62)
             label(line,ref(c),12,MUTED).setFixedWidth(74)
             name=label(line,short(c["title"],69),14,INK,True,True,1)
@@ -93,8 +92,6 @@ class Pages:
             status.addStretch()
             assign=row(line,gap=4)
             assign.parentWidget().setFixedWidth(138)
-            person=next((a for a in team if a["id"]==c["agent"]),None)
-            if person:avatar(assign,person,34)
             label(assign,short(self.agent_name(c["agent"]),13),13,ICE,False,True,1)
             frame=line.parentWidget()
             frame.setCursor(Qt.PointingHandCursor)
@@ -151,10 +148,54 @@ class Pages:
         bar.setTextVisible(False);bar.setFixedSize(128,5)
         meter.addStretch()
         button(meter,"Request limits",lambda:self.go("settings"),"flat","Gauge")
+    def integrations(self,b):
+        top=row(b)
+        label(top,"Integrations",27,INK,True,False,1)
+        consent=("Guided mode uses local checklists." if self.s["provider"]=="guided" else
+            "The selected provider receives alert details, relevant profile and review context. Up to 3 requests per alert.")
+        def finished(r):
+            self.feed_report=r["report"]
+            if r.get("case"):self.go("case",r["case"])
+            else:self.render()
+        button(top,"Send test alert",lambda:self.confirm("Create a test case, to-dos and team review? "+consent,"testAlert",{},finished),"primary")
+        sources=self.s.get("alertSources",[])
+        if any(x["enabled"] for x in sources):
+            button(top,"Check now",lambda:self.send("checkAlerts",done=finished))
+        small(b,"Save sanitized JSON notifications to a connected folder. The crew takes one new alert every 30 seconds while the workspace is idle and unlocked. You sign off.")
+        if self.feed_report:
+            r=self.feed_report
+            small(b,f"Checked {r['checked'][11:19]} UTC   ·   {r['waiting']} waiting   ·   {r['invalid']} file errors   "+"   ".join(r["errors"]))
+        for x in sources:
+            surface=box(b,style="card",pad=20,gap=11)
+            top=row(surface)
+            label(top,x["name"],18,INK,True,False,1)
+            badge(top,("Watching · "+str(x["count"])) if x["enabled"] else "Paused" if x["paused"] else "Disconnected")
+            small(surface,x["path"])
+            actions=row(surface)
+            button(actions,"Copy folder",lambda path=x["path"]:W.QApplication.clipboard().setText(path))
+            button(actions,"Example JSON",lambda data=x["sample"]:show_text(self,"Save as an individual .json file",json.dumps(data,indent=2)))
+            actions.addStretch()
+            def toggle(source=x):
+                data=dict(feed=source["id"],enabled=not source["enabled"])
+                if source["enabled"]:self.send("alertSource",data)
+                else:self.confirm("Create this folder and review new alerts automatically? "+consent+
+                    " Files stay on disk as plaintext. Only allow your trusted exporter to write sanitized records.","alertSource",data)
+            button(actions,"Disconnect" if x["enabled"] else "Connect and watch",toggle,"" if x["enabled"] else "primary")
+        bottom=row(b)
+        button(bottom,"MCP resources",lambda:self.go("connections"))
+        button(bottom,"Review skills",lambda:self.go("market"))
+        bottom.addStretch()
     def chat(self,b):
         a=self.chief()
+        if not a["thread"]:
+            from datetime import datetime
+            hour=datetime.now().hour
+            greeting="Good morning" if hour<12 else "Good afternoon" if hour<18 else "Good evening"
+            b.addSpacing(35)
+            put(b,Honey(),align=Qt.AlignHCenter)
+            label(b,greeting+", "+self.s["profile"]["name"].split()[0],31,INK,True,True).setAlignment(Qt.AlignCenter)
+            b.addSpacing(12)
         top=row(b,style="card",pad=16)
-        avatar(top,a,60,action=True)
         info=box(top,gap=3,stretch=1)
         title(info,a["name"])
         small(info,"Security chief   ·   "+a["persona"]["voice"]+"   ·   "+PROVIDERS[self.s["provider"]])
@@ -171,7 +212,7 @@ class Pages:
         q.returnPressed.connect(submit)
         button(entry,"Send",submit,"primary")
         presets=row(ask)
-        for text in ("What’s open?","Who’s on the team?","Check my budget"):
+        for text in ("What’s open?","Who’s on the team?","Check my budget","What’s due?"):
             button(presets,text,lambda t=text:self.send("chiefChat",dict(question=t)),"link")
         presets.addStretch()
         for turn in reversed(a["thread"]):
@@ -262,9 +303,24 @@ class Pages:
             if not pending:button(more,"Sign off",lambda:form("Record a decision",[("outcome","Decision",["Needs work","Inconclusive","Verified","Risk accepted"]),
               ("signer","Signer","text",self.s["profile"]["name"]),("evidence","Evidence reference","text"),("detail","Decision note or future expiry date for accepted risk","text")],"resolve","Record"))
             more.addStretch()
+        plan=self.s.get("plans",{}).get(c["id"])
+        if plan:
+            plan_box=box(b,"card",16)
+            heading=row(plan_box)
+            label(heading,"Review plan   ·   "+str(plan["outstanding"])+" open to-dos",16,INK,True,False,1)
+            if not closed and not any(t.get("plannedVersion")==c.get("evidenceVersion",0) for t in c["followups"]):
+                def plan_tasks():
+                    if self.s["provider"]=="guided":self.send("planTasks",cid)
+                    else:self.confirm("Use one model request to suggest tasks for the owner? Review suggestions before acting.","planTasks",cid)
+                button(heading,"Plan to-dos",plan_tasks)
+            for stage in plan["steps"]:
+                small(plan_box,("✓   " if stage["done"] else "○   ")+stage["title"]+"   ·   "+stage["owner"])
         for t in c["followups"]:
             f=row(b,style="card",pad=14)
+            if t.get("origin"):badge(f,t["origin"])
             label(f,t["title"]+"   ·   "+t["owner"]+"   ·   "+t["due"],14,INK,False,True,1)
+            if not closed and not t["done"] and t.get("origin")=="Chief suggestion":
+                button(f,"Dismiss",lambda k=t["id"]:self.send("dismissSuggestion",dict(cid,task=k)),"link")
             if not closed:button(f,"Reopen task" if t["done"] else "Mark done",lambda k=t["id"]:self.send("toggleTask",dict(cid,task=k)))
             else:badge(f,"Done" if t["done"] else "Open")
         for sign in reversed(c.get("signoffs",[])):
@@ -337,9 +393,9 @@ class Pages:
         if a["active"]:button(top,"Locker",lambda:self.ship_outfit(a["id"]))
         tag(top,"Appointment "+str(a["generation"]))
         hero=row(b,style="deep",pad=17,gap=20)
-        avatar(hero,a,154,True,True)
+        avatar(hero,a,96,False,True)
         copy=box(hero,gap=7,stretch=1)
-        label(copy,a["name"],23,"#ffffff",True,True)
+        label(copy,a["name"],23,INK,True,True)
         label(copy,self.role(role)+"   ·   "+p["voice"],14,LIME,True,True)
         label(copy,f'{a["score"]} points    /    {a["strikes"]} of 3 strikes',14,ICE)
         if a["active"]:
@@ -578,7 +634,7 @@ class Pages:
         for p,on in [("api",s["hasKey"]),("plan",s["plan"])]:
             if on:button(conn,"Disconnect "+PROVIDERS[p],lambda k=p:self.confirm("Remove this connection from the workspace? Check linked accounts with your provider separately.","disconnect",dict(provider=k)),"danger")
         about=box(b,"card",18)
-        title(about,"hushcrew by rahasec   ·   0.6.0")
+        title(about,"hushcrew by rahasec   ·   0.7.0")
         from start import workspace_dir
         small(about,"Your workspace is stored at "+str(workspace_dir())+". Quit the app before backing up this folder.")
         f=row(about)

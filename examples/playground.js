@@ -21,6 +21,7 @@ function localResponse(q){
   const voice=voiceHello[chief().persona.voice];
   if(/team|crew|staff|hire/i.test(q))return voice+"\n\n"+state.agents.filter(a=>a.active).map(a=>a.name+" · "+nameOf(a.role)).join("\n");
   if(/budget|cost|requests/i.test(q))return "This offline preview uses no model requests. The sample workspace has a limit of "+state.limit+" requests.";
+  if(/due|to-do|task/i.test(q))return openCases().reduce((n,c)=>n+c.followups.filter(t=>!t.done).length,0)+" open follow-ups in this sample.";
   if(/learn|memory/i.test(q))return state.rules.filter(r=>r.state==="Pending").length+" pending check(s). Open Learning to see the source.";
   if(/review|case|priorit|queue|next|today/i.test(q))return voice+"\n\n"+countReview()+" case(s) need review. "+openCases().length+" are open.\n"+openCases().map(c=>caseNumber(c)+" · "+c.group+" · "+c.state).join("\n");
   return voice+"\n\nIn the playground, try a suggested prompt or choose Delegate to simulate a team review. The installed app can connect to a model for free-form replies.";
@@ -68,6 +69,7 @@ async function post(action,d={}){
       a.persona={color:d.color,voice:d.voice,soul:d.soul,user:d.user,version:a.persona.version+1};
       u.named=true;break;
     }
+    case "provider":state.provider="guided";break;
     case "intake":state.onboarding[introQuestions[d.step][0]]=d.value;u.step=d.step+1;break;
     case "question":state.onboarding={...d,question:"Who signs off on security decisions at "+d.company+"?"};u.step=5;break;
     case "profile":state.profile={...d};u.named=true;break;
@@ -77,6 +79,31 @@ async function post(action,d={}){
     case "autoReview":u.auto=d.enabled;break;
     case "motion":u.paused=d.paused;break;
     case "hire":sampleAgent(d.role);break;
+    case "testAlert":{
+      const result=await demoCase({group:"Alert review",source:"Sample app · billing-42",title:"[Test] Audit export delayed",notes:"The reporting window is unconfirmed.",priority:"High",owner:state.profile.name,auto:true});
+      const c=state.cases[0];
+      for(const title of ["Confirm the source and time window","Compare both reviews and record a decision"])c.followups.push({id:localID(),title,origin:"Alert plan",done:null,due:stamp().slice(0,10),owner:c.owner});
+      state.plans={[c.id]:{version:1,outstanding:2,steps:["Assign a reviewer","Prepare a brief","Check the brief","Prepare handoff","Review the evidence","Record a decision"].map((title,i)=>({title,done:i<4,owner:[chief().name,agent(c.agent).name,agent(c.opinions[0].author).name,chief().name,c.owner,c.owner][i]}))}};
+      return result;
+    }
+    case "dismissSuggestion":{
+      const c=currentCase();
+      c.followups=c.followups.filter(t=>t.id!==d.task);
+      if(state.plans?.[d.id])state.plans[d.id].outstanding--;
+      break;
+    }
+    case "toggleTask":{
+      const t=currentCase().followups.find(x=>x.id===d.task);
+      t.done=t.done?null:stamp();
+      if(state.plans?.[d.id])state.plans[d.id].outstanding=currentCase().followups.filter(t=>!t.done).length;
+      break;
+    }
+    case "planTasks":{
+      const c=currentCase();
+      c.followups.push({id:localID(),title:"Check the record and confirm the owner",plannedVersion:c.evidenceVersion||0,origin:"Chief suggestion",due:stamp().slice(0,10),owner:c.owner});
+      if(state.plans?.[d.id])state.plans[d.id].outstanding++;
+      break;
+    }
     case "create":return demoCase(d);
     case "install":if(!hasPack(d.id))state.installed.push(d.id);break;
     case "uninstall":state.installed=state.installed.filter(k=>k!==d.id);break;
@@ -86,23 +113,32 @@ async function post(action,d={}){
   return {};
 }
 function sampleStart(first){
-  reset();state=clone(fixture);
+  reset();state=clone(fixture);chief().thread=[];
+  state.alertSources=["Custom app","Grafana","Alertmanager"].map((name,i)=>({name,id:["app","grafana","alertmanager"][i],preview:true,path:"Example local folder",sample:i?{alerts:[{status:"firing",labels:{alertname:"Audit export delayed"},annotations:{summary:"No receipt"},startsAt:stamp(),fingerprint:"test-42"}]}:{id:"billing-42",title:"Audit export delayed",summary:"No receipt",priority:"High"}}));
   if(first){
-    state.studio.named=false;state.studio.step=0;state.studio.guide=0;state.profile={};state.onboarding={};chief().thread=[];
+    state.provider="";state.studio.named=false;state.studio.step=0;state.studio.guide=0;state.profile={};state.onboarding={};chief().thread=[];
   }
   go();
 }
-document.querySelector("#restart").addEventListener("click",()=>{if(!busy)sampleStart(true);});
-document.querySelector("#jump").addEventListener("click",()=>{
+function providerFields(){
+  if(selected!=="guided")return `<p>This preview has no external connections. Select Guided mode to continue.</p>`;
+  return `<form data-form="provider">${send("Use guided mode")}</form>`;
+}
+function sampleLanding(){
+  reset();
+  state=clone(fixture);
+  root.innerHTML=launch(`<div class="eyebrow">Interactive preview</div>
+    <h1>Meet your security team</h1>
+    <p>Follow a case from the first assignment to the final review. Use the sample inbox or set up your own team with fictional details.</p>
+    <div class="actions">${btn("sampleInbox","Open sample inbox","","primary")}${btn("sampleSetup","Try setup","","secondary")}</div>
+    <p class="hint">This preview stays in your browser. No sign-in or API key required.</p>`);
+}
+document.addEventListener("click",event=>{
   if(busy)return;
-  if(!state.studio.named){
-    const form=$('form[data-form="identify"]');
-    if(form){
-      const data=Object.fromEntries(new FormData(form));
-      run(async()=>{await post("identify",{...data,id:chief().id,color:+data.color});state.profile=clone(fixture.profile);state.studio.guide=-1;go();});
-      return;
-    }
-  }
-  state.profile=clone(fixture.profile);state.studio.guide=-1;go();
+  const button=event.target.closest("button");
+  if(!button||busy)return;
+  if(button.id==="restart")sampleLanding();
+  if(button.id==="jump")sampleStart(false);
+  if(button.dataset.act==="sampleSetup")sampleStart(true);
 });
-sampleStart(true);
+sampleLanding();

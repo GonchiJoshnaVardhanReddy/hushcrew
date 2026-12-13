@@ -57,10 +57,10 @@ function market(){
       const on=hasPack(i.id);
       return `<section class="card pack"><div class="pack-top"><span class="stamp ${i.category}">${icon({Skill:"BookOpen",Plugin:"LayoutDashboard",MCP:"Cable"}[i.category],22)}</span>
         <small>${i.category} · v${i.version}</small>${on?badge("Installed","on"):""}</div><h2>${safe(i.name)}</h2>
-        <p>${safe(i.text)}</p><small>${safe(i.origin)} · ${i.category==="Plugin"?"Overview":i.groups.length===Object.keys(state.groups).length?"All workflows":safe(i.groups.join(" / "))}</small>
+        <p>${safe(i.text)}</p><small>${safe(i.origin)} · ${i.category==="Plugin"?"Inbox":i.groups.length===Object.keys(state.groups).length?"All workflows":safe(i.groups.join(" / "))}</small>
         <div class="plugbar">${btn(on?"uninstall":"install",on?"Uninstall":"Install",on?"":"Plus",on?"secondary":"primary",i.id)}
         ${i.origin!=="hushcrew"&&!on?btn("deletePack","Delete","","bare",i.id):""}
-        ${on&&i.category==="Plugin"?btn("nav","Overview","ArrowUpRight","bare","desk"):on&&i.category==="MCP"?btn("browse","Browse","ArrowUpRight","bare","builtin"):""}</div></section>`;
+        ${on&&i.category==="Plugin"?btn("nav","Inbox","ArrowUpRight","bare","desk"):on&&i.category==="MCP"?btn("browse","Browse","ArrowUpRight","bare","builtin"):""}</div></section>`;
     }).join("")}
     ${["All","Installed","MCP"].includes(shelf)?state.connectors.map(c=>`<section class="card pack"><div class="pack-top"><span class="stamp MCP">${icon("Cable",22)}</span>${badge("Custom MCP")}</div><h2>${safe(c.name)}</h2><p>${safe(c.url)}</p><small>Resource preview only</small><div class="plugbar">${btn("browse","Browse","BookOpen","secondary",c.id)}${btn("removeServer","Remove","","bare",c.id)}</div></section>`).join(""):""}
     ${!items.length&&!state.connectors.length?"<p>No installed extensions.</p>":""}</div>
@@ -106,7 +106,7 @@ function editRule(id){
 async function studioClick(action,id){
   switch(action){
 
-    case "staff":dialog(nameOf(id),`${room(id)}<div class="hello">${sprite(id,"avatar big")}<p>${safe(state.roles[id][1])}</p></div>
+    case "staff":dialog(nameOf(id),`<div class="hello">${sprite(id,"avatar big")}<p>${safe(state.roles[id][1])}</p></div>
       <form data-form="hire"><input type="hidden" name="role" value="${id}">${send("Hire specialist","UserPlus")}</form>`);break;
     case "pending":board="Pending";go("learning");break;
     case "shelf":shelf=id;render();break;
@@ -144,7 +144,7 @@ function stageCard(s){
   return `${sprite(s.role,"performing")}<div><strong>${safe(s.agent)} · ${safe(s.phase)}</strong><small>${s.number?"SEC-"+String(s.number).padStart(3,"0")+" · ":""}${safe(duties[roles4.indexOf(s.role)])}</small></div>`;
 }
 function watchJob(action){
-  if(!["create","draft","ask","peer","teamReview","reflectRule","chiefChat"].includes(action))return ()=>{};
+  if(!["testAlert","checkAlerts","pollAlerts","planTasks","create","draft","ask","peer","teamReview","reflectRule","chiefChat"].includes(action))return ()=>{};
   const box=document.createElement("div");
   box.setAttribute("role","status");box.className="pulse";box.hidden=true;
   (panel.open?panel:document.body).append(box);

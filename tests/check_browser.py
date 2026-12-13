@@ -1,0 +1,168 @@
+"""Exercise the real web flow with a disposable local workspace, no external services."""
+import os
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+from urllib.request import urlopen
+from playwright.sync_api import sync_playwright
+
+ROOT=Path(__file__).resolve().parents[1]
+def exercise(url):
+    with sync_playwright() as p:
+        browser=p.chromium.launch(executable_path=os.environ.get("CHROME"),args=["--no-sandbox"])
+        tab=browser.new_page(viewport={"width":1487,"height":1058},reduced_motion="reduce")
+        errors=[]
+        tab.on("pageerror",lambda e:errors.append(str(e)))
+        tab.on("console",lambda m:errors.append(m.text) if m.type=="error" else None)
+        tab.set_default_timeout(5000)
+        get=tab.locator
+        def shot(name):
+            if os.getenv("SNAPS"):
+                target=Path(os.environ["SNAPS"])
+                tab.mouse.move(1,1)
+                tab.screenshot(path=str(target/(name+".png")),full_page=True)
+                if name in ("start","providers","welcome","welcome-dark","integrations-dark","alert-mobile","desk-dark"):
+                    tab.screenshot(path=str(target/(name+".jpg")),quality=92,full_page=True)
+        def inspect(name,illustrated=False):
+            assert bool(get(".entry-art").count())==illustrated, name
+            assert not get(".side img,.side svg,.side canvas").count()
+            for width,height in [(1487,1058),(1024,700),(390,844)]:
+                tab.set_viewport_size(dict(width=width,height=height))
+                tab.wait_for_timeout(50)
+                if width!=1024:shot(name+("-mobile" if width==390 else ""))
+                assert tab.evaluate("document.documentElement.scrollWidth<=innerWidth"),(name,width)
+            tab.set_viewport_size(dict(width=1366,height=780))
+        def action(a,id=None):
+            get('[data-act="'+a+'"]'+('' if id is None else '[data-id="'+id+'"]')).first.click()
+        def submit(key):
+            get('form[data-form="'+key+'"] [type=submit]').click()
+            get('[aria-busy=true]').first.wait_for(state="detached")
+        def fill(key,val):
+            get('[name="'+key+'"]').fill(val)
+        try:
+            tab.goto(url)
+            get('[name=again]').wait_for()
+            inspect("start",True)
+            pw="sample words for test"
+            fill("password",pw)
+            fill("again",pw)
+            submit("unlock")
+            get(".choices").wait_for()
+            inspect("providers",True)
+            for k,selector in [("api","[name=apiKey]"),("plan","[data-act=oauth]"),("ollama","[data-act=models]"),("guided","[data-form=provider]")]:
+                action("choose",k)
+                get(selector).wait_for()
+            submit("provider")
+            get("[name=name]").wait_for()
+            inspect("name")
+            fill("name","Lora")
+            submit("identify")
+            for i,val in enumerate(["Hana","Founder","Kepler Studio","Payroll","Check access approvals","HR signs off"]):
+                get(f'[data-index="{i}"]').wait_for()
+                if i==0:inspect("brief")
+                fill("value",val)
+                submit("intake4")
+            get(".compass").wait_for()
+            action("walk","-1")
+            get(".compass").wait_for(state="detached")
+            inspect("empty")
+            action("nav","chiefchat")
+            inspect("welcome")
+            action("theme")
+            inspect("welcome-dark")
+            assert get("html").get_attribute("data-theme")=="dark"
+            action("nav","integrations")
+            inspect("integrations-dark")
+            action("feedDetails","app")
+            action("toggleFeed")
+            get(".feed-watch .secondary").wait_for()
+            action("theme")
+            inspect("integrations")
+            action("nav","desk")
+            action("sample")
+            get("[name=auto]").check()
+            submit("create")
+            get(".case-tabs").wait_for()
+            inspect("case")
+            for key in ["desk","cases","chiefchat","team","market","servers","settings","learning","runs","activity"]:
+                action("nav",key)
+                get('.here[data-id="'+key+'"]').wait_for()
+                inspect(key)
+                if key=="desk":
+                    action("inbox","Urgent")
+                    action("inbox","Open")
+                    action("peek")
+                if key=="chiefchat":
+                    fill("message","Who’s on the team?")
+                    submit("chief4")
+                    get(".mine").first.wait_for()
+                if key=="team":
+                    action("agent")
+                    action("identity")
+                    fill("name","Leia")
+                    submit("identify")
+                    get(".directory").get_by_text("Leia").first.wait_for()
+            tab.set_viewport_size(dict(width=390,height=844))
+            get(".hamburger").click()
+            action("nav","desk")
+            get(".hamburger").click()
+            action("lock")
+            get("[name=password]").wait_for()
+            inspect("unlock",True)
+            fill("password",pw)
+            submit("unlock")
+            get(".reading").wait_for()
+            assert "Leia" in get(".reading").inner_text()
+            action("theme")
+            tab.set_viewport_size(dict(width=1366,height=780))
+            action("nav","integrations")
+            action("feedDetails","app")
+            path=Path(get(".feed-path code").inner_text())
+            action("close")
+            (path/"demo.json").write_text('{"id":"test-desk-1","title":"Report delayed","summary":"Awaiting updated report"}')
+            tab.evaluate("lastInteraction=0;pollSources()")
+            get(".feed").get_by_text("Watching · 1").first.wait_for()
+            action("nav","desk")
+            inspect("desk-dark")
+            action("nav","integrations")
+            action("tryAlert")
+            action("testAlert")
+            get(".case-plan").wait_for()
+            inspect("alert-dark")
+            action("caseTab","followups")
+            get('[data-act="toggleTask"]').first.wait_for()
+            action("toggleTask")
+            get(".case-plan").get_by_text("1 open to-do").wait_for()
+            action("theme")
+            inspect("alert")
+            assert not errors,errors
+            print("Guided setup, four provider paths, case review, chat, rename, inbox, lock, reopen and responsive views passed.")
+        except Exception:
+            shot("failed")
+            print(errors,tab.locator("body").inner_text()[:900])
+            raise
+        finally:
+            browser.close()
+
+if __name__=="__main__":
+    with tempfile.TemporaryDirectory() as folder:
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1",0))
+            port=sock.getsockname()[1]
+        url=f"http://127.0.0.1:{port}"
+        server=subprocess.Popen([sys.executable,"start.py","--web"],cwd=ROOT,
+            env=dict(os.environ,HUSHCREW_DIR=folder,HUSHCREW_PORT=str(port)))
+        try:
+            for _ in range(120):
+                try:
+                    urlopen(url+"/api/state",timeout=1).close()
+                    break
+                except OSError:
+                    time.sleep(.1)
+            exercise(url)
+        finally:
+            server.terminate()
+            server.wait(timeout=10)

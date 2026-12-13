@@ -3,7 +3,7 @@ from pathlib import Path
 import hashlib, json, os, plistlib, re, subprocess, sys, tarfile, tempfile, time, zipfile
 
 output = Path(sys.argv[1]).resolve() if len(sys.argv)>1 else Path(__file__).resolve().parents[2]
-release = "hushcrew-0.6.0"
+release = "hushcrew-0.7.0"
 python = sys.executable
 def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
@@ -12,7 +12,12 @@ def static_checks():
     for record in (output/(release+"-SHA256.txt")).read_text().splitlines():
         sha,name=record.split("  ")
         assert digest(output/name)==sha, name
-        if name.endswith(".zip"):
+        if name.endswith(".exe"):
+            image=(output/name).read_bytes()
+            assert image.startswith(b"MZ") and b"NullsoftInst" in image
+            pos=int.from_bytes(image[60:64],"little")
+            assert image[pos:pos+4]==b"PE\0\0"
+        elif name.endswith(".zip"):
             with zipfile.ZipFile(output/name) as z:
                 assert z.testzip() is None
                 assert not any(".sqlite" in item or "__pycache__" in item or ".venv/" in item for item in z.namelist())
@@ -131,7 +136,7 @@ def test(work):
     assert not macremove[0].is_symlink() and digest(db)==original
     print("Mac install, launch and remove shell paths OK in Linux simulation. No macOS UI tested.")
 
-    deb=output/"hushcrew_0.6.0_all.deb"
+    deb=output/"hushcrew_0.7.0_all.deb"
     if deb.exists():
         run("dpkg-deb","--info",deb)
         run("dpkg-deb","-x",deb,work/"deb")

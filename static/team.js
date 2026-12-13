@@ -145,8 +145,11 @@ function caseRoom(c){
 function followupList(c){
   const controls=closed(c)?"":btn("task","Add follow-up","Plus","secondary");
   return `<section class="card"><div class="bar"><h2>Follow-ups</h2>${controls}</div>
+    <div class="pad">${!closed(c)&&!c.followups.some(t=>t.plannedVersion===(c.evidenceVersion||0))?btn("planTasks","Plan to-dos","","secondary"):""}
+    <small>${guidedMode()?"Guided plans use local checklists.":"Planning uses one chief model request with case context."} Check suggestions before acting.</small></div>
     ${c.followups.map(t=>`<div class="server">${icon(t.done?"CheckCircle2":"Clock",19)}
-      <div class="text"><strong>${safe(t.title)}</strong><small>${safe(t.owner)} · Due ${safe(t.due)} · ${t.done?"Complete":"Open"}</small></div>
+      <div class="text"><strong>${safe(t.title)}</strong><small>${safe(t.origin?t.origin+" · ":"")}${safe(t.owner)} · Due ${safe(t.due)} · ${t.done?"Complete":"Open"}</small></div>
+      ${!closed(c)&&t.origin==="Chief suggestion"&&!t.done?btn("dismissSuggestion","Dismiss","","bare",t.id):""}
       ${closed(c)?"":btn("toggleTask",t.done?"Reopen":"Complete","","secondary",t.id)}</div>`).join("")||'<div class="pad"><p>Add an owner and deadline for each outstanding decision.</p></div>'}
   </section>`;
 }

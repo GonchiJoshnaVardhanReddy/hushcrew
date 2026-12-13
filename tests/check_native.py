@@ -132,15 +132,21 @@ def main():
         fill(d,"password",pw)
         fill(d,"confirm",pw)
         click(d,"Create workspace")
+        click(d,"Use Guided mode   ·   offline")
         fill(d,"chiefName","Lora")
         click(d,"Meet my chief")
-        click(d,"Use Guided mode   ·   offline")
         for text in ("Hana","Director","Junco","Payroll","Verify supplied access approvals","Review with HR"):
             fill(d,"response",text)
             click(d,"Open my desk" if text=="Review with HR" else "Continue")
         for i in range(8):
             assert d.s["studio"]["guide"]==i
             click(d,"Next" if i<7 else "Finish")
+        assert d.page=="overview"
+        assert not any(w.text()=="Ship" for w in d.body.findChildren(W.QPushButton))
+        assert all(w.icon().isNull() for w in d.body.findChildren(W.QPushButton) if w.objectName() in ("nav","selected"))
+        # Exercise the archived view directly without exposing it in navigation.
+        d.go("ship")
+        settle(d)
         first_boarding(d)
         click(d,"Chat with Lora")
         fill(d,"chatQuestion","Who’s on the team?")
@@ -174,6 +180,22 @@ def main():
         fill(d,"password",pw)
         click(d,"Unlock workspace")
         assert d.chief()["name"]=="Nori" and d.s["cases"][0]["id"]==case["id"]
+        assert d.page=="overview" and d.sea is None
+        d.go("integrations")
+        settle(d)
+        toggle="Dark mode" if any(w.text()=="Dark mode" for w in d.body.findChildren(W.QPushButton)) else "Light mode"
+        click(d,toggle)
+        d.send("alertSource",dict(feed="app",enabled=True))
+        settle(d)
+        source=d.s["alertSources"][0]
+        (Path(source["path"])/"one.json").write_text(json.dumps(source["sample"]))
+        last=d.last
+        d.poll_alerts()
+        settle(d)
+        assert d.last==last and len(d.s["cases"][0]["followups"])==2
+        click(d,"Dark mode" if toggle=="Light mode" else "Light mode")
+        d.go("ship")
+        settle(d)
         assert d.sea.prefs["ship"]=="Skylark" and d.sea.paused
         d.resize(980,680)
         for key in ["ship"]+[k for k,_,_ in NAV]+["case","connections","agent","notes"]:

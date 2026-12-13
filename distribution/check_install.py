@@ -8,7 +8,7 @@ for line in (folder/"requirements.txt").read_text().splitlines():
         name,pin=line.strip().split("==")
         if version(name)!=pin:raise SystemExit(f"Expected {name} {pin}. Check your runtime.")
 import app, mcp, jwt
-for name in ("hushcrew.png","marks.json","marks.png"):
+for name in ("hushcrew.png","folds.jpg","lora-welcome.png","marks.json","marks.png"):
     if not (app.STATIC/name).is_file():raise SystemExit("Missing artwork. Extract the entire package.")
 for name in ("ocean","voyage","models","progression","widgets","pages","desktop"):
     if not (folder/(name+".py")).is_file():raise SystemExit("Missing desktop module. Extract the entire package.")

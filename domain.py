@@ -139,8 +139,11 @@ def initial():
 
 def public(s):
     import memory
+    import alerts, planning
     detail = memory.describe(s)
-    data = {k: v for k,v in s.items() if k not in ("private", "connectors", "usage")}
+    data = {k: v for k,v in s.items() if k not in ("private", "connectors", "usage", "feeds")}
+    data.update(alertSources=alerts.describe(s) if s["profile"] else [],
+                plans={c["id"]:planning.plan(s,c) for c in s["cases"]})
     data.update(**detail, roles=ROLES, groups=GROUPS, usage=month(s),
                 connectors=[{k:v for k,v in c.items() if k != "bearer"} for c in s["connectors"]],
                 account=s["private"].get("plan", {}).get("email", ""),

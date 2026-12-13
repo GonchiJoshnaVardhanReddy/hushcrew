@@ -72,7 +72,7 @@ set "WORK="
 "%PY%" -I -B "%SOURCE%register.py" || goto :error
 echo hushcrew installed. Choose hushcrew in Start.
 echo To uninstall, find hushcrew in Settings - Apps.
-pause
+if /i not "%~1"=="/installer" pause
 exit /b 0
 :unowned
 echo Unrecognized program directory. No files removed.
@@ -82,5 +82,5 @@ set "WORK="
 :error
 if defined WORK if exist "%WORK%" rmdir /s /q "%WORK%"
 echo hushcrew setup could not finish. Read the message above and try again.
-pause
+if /i not "%~1"=="/installer" pause
 exit /b 1
