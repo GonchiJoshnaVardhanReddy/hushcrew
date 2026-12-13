@@ -1,7 +1,7 @@
-hushcrew by rahasec  /  Desktop 0.7.0
+hushcrew by rahasec  /  Desktop 0.8.0
 
-hushcrew opens in its own Qt window. Closing the window quits the
-application. A separate browser is only needed if you choose the optional
+hushcrew opens in its own Qt window. Closing the window leaves an enabled background worker running.
+Stop monitoring before upgrading or removing the app. A separate browser is only needed if you choose the optional
 account sign-in flow. The desk itself does not require a web server.
 
 Setup needs internet for Python and dependencies. Guided mode uses local

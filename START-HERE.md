@@ -1,6 +1,6 @@
 # hushcrew by rahasec
 
-**Desktop 0.7.0** uses real Qt controls. The application menu opens the workspace directly, with no webview, browser tab or always-on web server. Read [INSTALL.md](INSTALL.md) to use the release installers or migrate from Wardline. [HELP.md](HELP.md) explains the workflow.
+**Desktop 0.8.0** uses real Qt controls. The application menu opens the workspace directly, with no webview, browser tab or always-on web server. Read [INSTALL.md](INSTALL.md) to use the release installers or migrate from Wardline. [HELP.md](HELP.md) explains the workflow.
 
 ## Run from source
 
@@ -10,7 +10,7 @@ For an existing Python environment with both the engine packages and PySide6, ru
 
 ## First alert
 
-Open Integrations and choose Send test alert in Guided mode. Then try the Custom app folder and `examples/send_alert.py` using the steps in [HELP.md](HELP.md). Both clients check enabled sources while the workspace is open, unlocked and idle. Switch between light and dark in the top bar.
+Open Integrations and choose Send test alert in Guided mode. Then try the Custom app folder and `examples/send_alert.py` using the steps in [HELP.md](HELP.md). Both clients check folders while the workspace is open, unlocked and idle. For unattended reviews see [operations](OPERATIONS.md). Switch between light and dark in the top bar.
 
 ## Desktop architecture
 

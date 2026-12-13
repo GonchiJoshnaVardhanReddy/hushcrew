@@ -103,13 +103,17 @@ class Desk(W.QMainWindow,Pages,ShipPages):
         control=button(parent,"Light mode" if dark_mode() else "Dark mode",toggle)
     def poll_alerts(self):
         if self.busy or self.closing or W.QApplication.activeModalWidget():return
-        if not any(f["enabled"] for f in self.s.get("alertSources",[])):return
+        watching=self.s.get("operations",{}).get("enabled")
+        if not watching and not any(f["enabled"] for f in self.s.get("alertSources",[])):return
         if time.monotonic()-self.last>=3550:return
         if any(e.isModified() or e.hasFocus() and e.text() for e in self.body.findChildren(W.QLineEdit)):return
         def finished(r):
+            if r.get("synced"):
+                if self.page in ("overview","integrations","cases","runs","history"): self.render()
+                return
             self.feed_report=r["report"]
             if r.get("case") or self.page=="integrations":self.render()
-        self.send("pollAlerts",done=finished)
+        self.send("syncWatch" if watching else "pollAlerts",done=finished)
     def expire(self):
         if not self.s.get("locked",False) and not self.busy and time.monotonic()-self.last>=3600:
             if W.QApplication.activeModalWidget():
@@ -171,7 +175,7 @@ class Desk(W.QMainWindow,Pages,ShipPages):
         self.body.setEnabled(False)
         self.note.setText({"unlock":"Opening your encrypted workspace…","state":"Loading your local workspace…",
            "connect":"Opening the provider’s consent page…","create":"Assigning your case…","teamReview":"Review in progress…"}.get(action,"Working…"))
-        if action!="pollAlerts":self.note.show()
+        if action not in ("pollAlerts","syncWatch"):self.note.show()
         self.worker.write((json.dumps(dict(action=action,data=payload))+"\n").encode("utf-8"))
     def receive(self):
         self.buffer.extend(bytes(self.worker.readAllStandardOutput()))
@@ -200,7 +204,7 @@ class Desk(W.QMainWindow,Pages,ShipPages):
                 self.note.hide()
                 cb=self.callback
                 self.callback=None
-                if self.command!="pollAlerts":self.last=time.monotonic()
+                if self.command not in ("pollAlerts","syncWatch"):self.last=time.monotonic()
                 old={a["id"]:a for a in self.s.get("agents",[]) if a["active"]}
                 if "state" in result: self.s=result["state"]
                 elif "locked" in result or "rev" in result:self.s=result

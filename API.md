@@ -1,4 +1,4 @@
-# hushcrew by rahasec · 0.7 internal command contract
+# hushcrew by rahasec · 0.8 internal command contract
 
 The Qt desktop uses a persistent engine over process pipes. Messages contain an action and a data object. The engine calls the local application in memory and returns result, stage, fatal or consent messages. The HTTP-shaped contract below describes that interface and the optional source-only development server. Dashboard traffic never requires a listening port in desktop mode.
 
@@ -129,3 +129,12 @@ The state exposes `alertSources` with path, sample, enabled flag, pause state an
 A scan returns `report` with checked time, remaining new event count, invalid file count and up to five affected filenames. Empty checks return `unchanged` and preserve the revision. The encrypted case carries a source-scoped event hash before the team starts. A failed review can therefore resume without duplicating the case. The alert review always uses local assignment. With a provider enabled the specialist, peer and chief may each consume one model request.
 
 Format references for exported envelopes are [Grafana webhook payloads](https://grafana.com/docs/grafana/latest/alerting/configure-notifications/manage-contact-points/integrations/webhook-notifier/) and [Alertmanager webhook configuration](https://prometheus.io/docs/alerting/latest/configuration/#webhook_config). Only the documented subset is accepted.
+
+## Background operations in 0.8
+
+- `background` takes a boolean `enabled`. Enabling spawns a separate process using the current workspace key. Disabling invalidates its generation, preserving cases and queued records.
+- `syncWatch` returns current state with `synced` true. It does not advance the revision or prolong the session. While monitoring, `pollAlerts` also returns this snapshot and `checkAlerts` is unavailable.
+- `pager` takes `enabled`. Enabling requires `region` (US or EU), `service` and a read-only `token`. Disabling removes the stored connection. Only verified settings are saved. The private queue and key are excluded from responses.
+- `acknowledge` takes the alert case `id`. It records the profile name and timestamp locally, independently of final sign-off.
+- `state.operations` includes enabled status, latest health, queued count, unacknowledged alerts ordered by deadline, held case IDs and connection status. Deadline and health timestamps use Unix seconds.
+- Workspace commands and background jobs share a writer lock. Wait for a running review to finish before retrying a busy command. Refresh the revision after a conflict. Locking the dashboard works during a background review and leaves the worker running.

@@ -1,0 +1,31 @@
+[Unit]
+Description=Hushcrew defensive alert review worker
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=600
+StartLimitBurst=5
+
+[Service]
+Type=simple
+User=hushcrew
+Group=hushcrew
+StateDirectory=hushcrew
+StateDirectoryMode=0700
+Environment=HUSHCREW_DIR=/var/lib/hushcrew
+WorkingDirectory=/opt/hushcrew
+LoadCredentialEncrypted=workspace:/etc/credstore.encrypted/hushcrew.workspace
+ExecStart=/opt/hushcrew/.venv/bin/python -E -s -B /opt/hushcrew/watch.py --run
+Restart=on-failure
+RestartSec=15
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LimitCORE=0
+
+[Install]
+WantedBy=multi-user.target

@@ -138,6 +138,28 @@ def exercise(url):
             get(".case-plan").get_by_text("1 open to-do").wait_for()
             action("theme")
             inspect("alert")
+            action("nav","integrations")
+            action("pager")
+            get('[data-form="pager"]').wait_for()
+            action("close")
+            (path/"watch.json").write_text('{"id":"watch-real","title":"Test worker","summary":"Report late"}')
+            action("startWatch")
+            action("confirmWatch")
+            get('[data-act="stopWatch"]').wait_for()
+            for _ in range(25):
+                tab.wait_for_timeout(500)
+                action("syncWatch")
+                if get(".monitor h2").inner_text().endswith("Running"): break
+            assert get(".monitor h2").inner_text().endswith("Running")
+            get(".monitor .watch-row").nth(1).wait_for()
+            action("acknowledge")
+            get(".monitor .watch-row").nth(1).wait_for(state="detached")
+            tab.mouse.move(1,1)
+            if os.getenv("SNAPS"):
+                tab.screenshot(path=str(Path(os.environ["SNAPS"])/"worker.jpg"),quality=92,full_page=True)
+            action("stopWatch")
+            get('[data-act="startWatch"]').wait_for()
+            tab.wait_for_timeout(3500)
             assert not errors,errors
             print("Guided setup, four provider paths, case review, chat, rename, inbox, lock, reopen and responsive views passed.")
         except Exception:

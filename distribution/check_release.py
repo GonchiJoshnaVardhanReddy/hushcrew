@@ -3,7 +3,7 @@ from pathlib import Path
 import hashlib, json, os, plistlib, re, subprocess, sys, tarfile, tempfile, time, zipfile
 
 output = Path(sys.argv[1]).resolve() if len(sys.argv)>1 else Path(__file__).resolve().parents[2]
-release = "hushcrew-0.7.0"
+release = "hushcrew-0.8.0"
 python = sys.executable
 def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
@@ -33,6 +33,8 @@ def static_checks():
         assert z.read(folder+"Resources/"+plist["CFBundleIconFile"]).startswith(b"icns")
     with zipfile.ZipFile(output/(release+"-Windows.zip")) as z:
         names=z.namelist()
+        for module in ("watch.py","OPERATIONS.md","alerts.py","planning.py"):
+            assert any(name.endswith("/"+module) for name in names),module
         assert z.read("hushcrew Windows/hushcrew.ico").startswith(b"\x00\x00\x01\x00")
         for name in names:
             if name.endswith(".py"): compile(z.read(name),name,"exec")
@@ -136,7 +138,7 @@ def test(work):
     assert not macremove[0].is_symlink() and digest(db)==original
     print("Mac install, launch and remove shell paths OK in Linux simulation. No macOS UI tested.")
 
-    deb=output/"hushcrew_0.7.0_all.deb"
+    deb=output/"hushcrew_0.8.0_all.deb"
     if deb.exists():
         run("dpkg-deb","--info",deb)
         run("dpkg-deb","-x",deb,work/"deb")

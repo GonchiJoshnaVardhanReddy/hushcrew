@@ -188,7 +188,7 @@ function overview(){
       <div class="actions">${state.cases.length?btn("nav","All cases","","secondary","cases"):btn("sample","Try sample case")}
       ${btn("nav","Chat with "+chief().name,"","bare","chiefchat")}</div></div>`;
   }
-  return top+(open.length?switches(tabs,inboxView,"inbox"):"")+content+
+  return top+monitorCard()+(open.length?switches(tabs,inboxView,"inbox"):"")+content+
     dueWork()+pluginStrip()+
     `<section class="recents"><div class="wing"><h2>Recent activity</h2>${btn("nav","View all","","bare","activity")}</div>${events(3)}</section>`;
 }

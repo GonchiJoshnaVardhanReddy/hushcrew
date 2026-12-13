@@ -5,7 +5,7 @@ import hashlib, json, os, plistlib, re, shutil, stat, subprocess, sys, tarfile, 
 
 HERE=Path(__file__).resolve().parent
 SRC=HERE.parent
-VER="0.7.0"
+VER="0.8.0"
 LABEL="hushcrew-"+VER
 OUT=Path(sys.argv[1]).resolve() if len(sys.argv)>1 else SRC.parent
 OUT.mkdir(exist_ok=True, parents=True)
@@ -19,7 +19,7 @@ for key,mask in (("LNX64","manylinux2014_x86"),("LNARM","manylinux2014_aar"),
     assert row["url"].startswith("https://files.pythonhosted.org/packages/") and re.fullmatch("[a-f0-9]{64}",row["sha"])
     REPLACE[key+"_URL"]=row["url"]
     REPLACE[key+"_SHA"]=row["sha"]
-MODULES="alerts.py planning.py models.py voyage.py progression.py ocean.py engine.py widgets.py pages.py desktop-requirements.txt HELP.md app.py academy.py bridge.py connectors.py desktop.py domain.py handbook.py memory.py providers.py runtime.py start.py vault.py requirements.txt".split()
+MODULES="watch.py OPERATIONS.md alerts.py planning.py models.py voyage.py progression.py ocean.py engine.py widgets.py pages.py desktop-requirements.txt HELP.md app.py academy.py bridge.py connectors.py desktop.py domain.py handbook.py memory.py providers.py runtime.py start.py vault.py requirements.txt".split()
 ASSETS="glass.css glass.js lora-welcome.png folds.jpg marks.png marks.json crew.png sky.png Inter_400Regular.ttf Inter_700Bold.ttf Lucide-LICENSE.txt OFL.txt app.js crew.js drawing.js harbor.css harbor.js icons.js index.html sky.js studio.css studio.js style.css team.js hushcrew.png".split()
 def cp(src, dest, files):
     dest.mkdir(exist_ok=True,parents=True)
@@ -46,7 +46,7 @@ def payload(path, platform):
     (path/"hushcrew.release").write_text(f"hushcrew Desktop {platform} v1\n")
 
 def info(root, name):
-    cp(SRC,root,["HELP.md","INSTALL.md"])
+    cp(SRC,root,["HELP.md","INSTALL.md","OPERATIONS.md"])
     (root/"READ ME FIRST.txt").write_text((HERE/(name+".txt")).read_text()+"\n"+(HERE/"common.txt").read_text(),encoding="utf-8")
 
 def archive(root,name):
@@ -162,7 +162,7 @@ def build(work):
     (source/"Open-hushcrew.command").chmod(0o755)
     cp(SRC/"static",source/"static",ASSETS)
     for folder,extensions in (("tests",[".py",".js",".json"]),("examples",[".py",".js"]),("docs",[".html"]),
-                               ("distribution",[".nsi",".js",".sh",".command",".txt",".cmd",".json",".ico",".icns",".py"])):
+                               ("distribution",[".service",".nsi",".js",".sh",".command",".txt",".cmd",".json",".ico",".icns",".py"])):
         root=SRC/folder
         cp(root,source/folder,[p.name for p in root.iterdir() if p.is_file() and p.suffix in extensions and not p.name.startswith("Wardline") and p.name!="terminal.command"])
     cp(SRC,source,["README.md","design-qa.md"])

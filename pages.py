@@ -51,6 +51,7 @@ class Pages:
         label(heading,"Inbox",29,INK,True)
         button(top,"Chat with "+short(chief["name"],13),lambda:self.go("chat"),"")
         button(top,"Delegate",lambda:self.new_case(True),"")
+        self.monitor(b)
         if "attention" in s["installed"]:
             issues=[ref(c)+"  ·  "+short(c["title"]) for c in urgent]
             issues+=["Run paused  ·  "+r["kind"] for r in s["runs"] if r["status"] in ("Interrupted","Failed")]
@@ -148,6 +149,42 @@ class Pages:
         bar.setTextVisible(False);bar.setFixedSize(128,5)
         meter.addStretch()
         button(meter,"Request limits",lambda:self.go("settings"),"flat","Gauge")
+    def monitor(self,b,full=False):
+        o=self.s.get("operations")
+        if not o or not (full or o["enabled"] or o["attention"] or o["held"]):return
+        h=o["health"]
+        surface=box(b,"card",16)
+        top=row(surface)
+        label(top,"Background reviews · "+h["status"],17,INK,True,True,1)
+        button(top,"Refresh",lambda:self.send("syncWatch"),"link")
+        ready=o["connected"] or any(x["enabled"] for x in self.s["alertSources"])
+        if full:
+            if o["enabled"]:
+                button(top,"Stop monitoring",lambda:self.send("background",dict(enabled=False)))
+            elif ready:
+                consent=("Guided uses local templates." if self.s["provider"]=="guided" else
+                    "The model provider receives alert, profile and reviewer context. Each attempt can use three requests under your limits.")
+                button(top,"Start monitoring",lambda:self.confirm(
+                    "Keep a separate process running with the workspace key in memory after lock or close? "
+                    "Hushcrew reads connected alerts and retries failures twice. "+consent,
+                    "background",dict(enabled=True)),"primary")
+            small(surface,"Keep this computer awake. Restart monitoring after reboot. Stop before upgrading.")
+        else:button(top,"Manage",lambda:self.go("integrations"))
+        text=[str(o["queued"])+" queued",str(len(o["attention"]))+" awaiting acknowledgment"]
+        for key,description in (("invalid","File errors"),("pagerError","PagerDuty unavailable"),
+            ("capacity","Queue or page limit"),("suspended","Queued alerts paused")):
+            if h.get(key):text.append(description)
+        if o["enabled"] and not ready:text.append("Reconnect a source")
+        small(surface,"   ·   ".join(text))
+        from datetime import datetime
+        for a in o["attention"][:5 if full else 1]:
+            line=row(surface)
+            button(line,"SEC-%03d"%a["number"]+" · "+a["priority"],lambda k=a["id"]:self.go("case",k),"link")
+            label(line,("Overdue · " if a["overdue"] else "Acknowledge by ")+datetime.fromtimestamp(a["deadline"]).strftime("%d %b %H:%M"),13,MUTED,False,True,1)
+            button(line,"Acknowledge",lambda k=a["id"]:self.send("acknowledge",dict(id=k)))
+        for key in o["held"][:4]:
+            button(surface,"Review held · "+ref(find(self.s["cases"],key)),lambda k=key:self.go("case",k),"link")
+
     def integrations(self,b):
         top=row(b)
         label(top,"Integrations",27,INK,True,False,1)
@@ -159,10 +196,27 @@ class Pages:
             else:self.render()
         button(top,"Send test alert",lambda:self.confirm("Create a test case, to-dos and team review? "+consent,"testAlert",{},finished),"primary")
         sources=self.s.get("alertSources",[])
-        if any(x["enabled"] for x in sources):
+        if not self.s.get("operations",{}).get("enabled") and any(x["enabled"] for x in sources):
             button(top,"Check now",lambda:self.send("checkAlerts",done=finished))
-        small(b,"Save sanitized JSON notifications to a connected folder. The crew takes one new alert every 30 seconds while the workspace is idle and unlocked. You sign off.")
-        if self.feed_report:
+        self.monitor(b,True)
+        o=self.s.get("operations")
+        if o:
+            card=box(b,"card",18)
+            actions=row(card)
+            label(actions,"PagerDuty",18,INK,True,False,1)
+            badge(actions,"Connected" if o["connected"] else "Paused" if o["pager"] else "Disconnected")
+            small(card,"Read open incidents for one service when background monitoring is on.")
+            actions=row(card)
+            def connect():
+                self.ask_form("Connect PagerDuty",[("region","Account region",["US","EU"],o["region"]),
+                    ("service","Service ID","text",o["service"]),("token","Read-only API key","secret")],
+                    "pager","Store a key in this encrypted workspace. Import incident titles, IDs, urgency, status and times. "+consent,
+                    "Verify and connect",dict(enabled=True))
+            button(actions,"Verify and connect",connect)
+            if o["pager"]:button(actions,"Disconnect",lambda:self.send("pager",dict(enabled=False)))
+            actions.addStretch()
+        small(b,"Use sanitized JSON exports for the local sources below. Without background monitoring, checks run only while unlocked and idle.")
+        if self.feed_report and not self.s.get("operations",{}).get("enabled"):
             r=self.feed_report
             small(b,f"Checked {r['checked'][11:19]} UTC   ·   {r['waiting']} waiting   ·   {r['invalid']} file errors   "+"   ".join(r["errors"]))
         for x in sources:
@@ -282,6 +336,9 @@ class Pages:
         small(card,"Assigned to "+self.agent_name(c["agent"])+"   ·   Owner "+c["owner"]+"   ·   "+c["source"])
         label(card,c["notes"],14,INK,False,True)
         if c.get("automation")=="Paused":small(card,"Review paused. Check your connection and request limits, then resume the review.")
+        if c.get("feed") not in (None,"sample") and not closed:
+            if c.get("acknowledged"):small(card,"Acknowledged by "+c["acknowledged"]["by"])
+            else:button(card,"Acknowledge alert",lambda:self.send("acknowledge",cid))
         actions=row(card,gap=7)
         if closed:button(actions,"Reopen",lambda:self.send("reopen",cid))
         else:

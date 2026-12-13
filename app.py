@@ -18,6 +18,7 @@ import providers
 import memory
 import runtime
 import vault
+import watch
 from domain import (CLOSED, GROUPS, ROLES, Problem, active, assignment, check_model, choose, field,
                     hire, log, month, new_case, now, pick, profile, public, replace,
                     require, reserve, resolve, review, uid)
@@ -78,7 +79,7 @@ async def state(request: Request):
         if not key:
             return {"locked":True,"exists":vault.exists()}
         state=vault.load(key)
-        recover_interrupted(state)
+        if not watch.running(state):recover_interrupted(state)
         return public(state)
 
 
@@ -124,6 +125,15 @@ async def callback(request: Request):
 
 
 async def finish_connection(key,params):
+    try:
+        with watch.mutex("writer"):
+            return await finish_locked(key,params)
+    except watch.Busy:
+        pending.clear()
+        return RedirectResponse("/?connection=failed")
+
+
+async def finish_locked(key,params):
     """Complete a confirmed consent in the current workspace while the gate is held."""
     transaction = pending.copy()
     pending.clear()
@@ -171,6 +181,8 @@ async def route_case(s, key, data, *, feed=None, token=None):
         alerts.tasks(case)
     options = GROUPS[case["group"]]
     fallback = choose(s,case["group"])
+    if feed:
+        fallback={"Urgent":"lead","High":"analyst"}.get(case["priority"],fallback)
     smart = data.get("smart") is True and s["provider"]!="guided"
     result, run_id = await runtime.perform(s,key,case,active(s,"chief"),"Assignment",infer,
         local=not smart, extra=dict(options={r:ROLES[r][:2] for r in options},recommendation=fallback))
@@ -180,6 +192,8 @@ async def route_case(s, key, data, *, feed=None, token=None):
         role = fallback
     else:
         method = "Chief · "+memory.selected_model(s,active(s,"chief")) if smart else "Role match and review history"
+        if feed and case["priority"] in ("Urgent","High"):
+            method=case["priority"]+" alert escalation"
     assignment(s, case, role, method, run_id)
     s["cases"].insert(0,case)
     return await bridge.arrange(s,key,case,data,team_review,vault.save)
@@ -257,6 +271,8 @@ async def case_action(s,key,action,data):
         author = pick(s["agents"], latest["author"])
         candidates = [r for r in GROUPS[case["group"]] if r!=author["role"]]
         role = max(candidates, key=lambda r: (active(s,r) or {}).get("score", 0))
+        if case.get("feed") and case["priority"]=="Urgent" and "analyst" in candidates:
+            role="analyst"
         peer = active(s,role) or hire(s,role,"Second opinion requested by "+active(s,"chief")["name"])
         text, run_id = await runtime.perform(s,key,case,peer,"Second opinion",infer,
             extra={"draftForReview":latest["text"]})
@@ -402,9 +418,20 @@ async def commands(s,key,action,data):
         log(s,"MCP disconnected",conn["name"])
     else:
         require(s["profile"],"Finish your security brief first.")
-        if action=="alertSource":
+        if action=="background":
+            watch.control(s,key,data)
+        elif action=="pager":
+            await watch.connect_pager(s,data)
+        elif action=="acknowledge":
+            c=pick(s["cases"],data.get("id"))
+            require(c.get("feed") and c["state"] not in CLOSED and not c.get("acknowledged"),
+                    "Choose an unacknowledged alert.")
+            c["acknowledged"]=dict(at=now(),by=s["profile"]["name"])
+            log(s,"Alert acknowledged",f"SEC-{c['number']:03}")
+        elif action=="alertSource":
             alerts.connect(s,data)
         elif action in ("testAlert","pollAlerts","checkAlerts"):
+            require(action=="testAlert" or not watch.running(s),"Background monitoring owns the queue. Refresh status instead.")
             return await alerts.process(s,key,route_case,test=action=="testAlert")
         elif action in academy.MARKET_ACTIONS:
             academy.market(s,action,data)
@@ -468,7 +495,7 @@ async def command(action: str, request: Request):
         async with gate:
             if action=="unlock":
                 return unlock(data)
-            key=current(request,refresh=action!='pollAlerts')
+            key=current(request,refresh=action not in ('pollAlerts','syncWatch'))
             if not key:
                 return failure("Workspace locked. Unlock to continue.",401)
             if action=="lock":
@@ -477,19 +504,24 @@ async def command(action: str, request: Request):
                 response=JSONResponse({"state":{"locked":True,"exists":True}})
                 response.delete_cookie("hushcrew")
                 return response
-            s=vault.load(key)
-            require(data.get("rev")==s["rev"],"Workspace changed. Refresh before retrying.")
-            memory.prepare(s)
-            recover_interrupted(s)
-            academy.curate(s)
-            try:
-                result=await commands(s,key,action,data)
-            finally:
-                runtime.live.clear()
-            if action not in ("models","browse") and not result.get("unchanged"):
+            if action in ("pollAlerts","syncWatch"):
+                latest=vault.load(key)
+                if action=="syncWatch" or watch.running(latest):
+                    return {"state":public(latest),"synced":True}
+            with watch.mutex("writer"):
+                s=vault.load(key)
+                require(data.get("rev")==s["rev"],"Workspace changed. Refresh before retrying.")
+                memory.prepare(s)
+                recover_interrupted(s)
                 academy.curate(s)
-                vault.save(s,key)
-            return {"state":public(s),**result}
+                try:
+                    result=await commands(s,key,action,data)
+                finally:
+                    runtime.live.clear()
+                if action not in ("models","browse") and not result.get("unchanged"):
+                    academy.curate(s)
+                    vault.save(s,key)
+                return {"state":public(s),**result}
     except Problem as exc:
         return failure(str(exc))
     except (httpx.HTTPError,TimeoutError):

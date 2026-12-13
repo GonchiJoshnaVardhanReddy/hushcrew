@@ -1,0 +1,483 @@
+"""Opt-in defensive review worker. No network listener or remote write operations."""
+import argparse
+import asyncio
+import tempfile
+from contextlib import contextmanager
+from datetime import datetime
+from getpass import getpass
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import sqlite3
+import subprocess
+import sys
+import time
+
+import httpx
+import alerts
+import memory
+import vault
+from domain import CLOSED, Problem, field, log, now, require, uid
+from start import workspace_dir
+
+MAX_QUEUE=500
+WINDOW=30
+SLA={"Urgent":15,"High":60,"Normal":240,"Low":1440}
+HOSTS={"US":"https://api.pagerduty.com/incidents","EU":"https://api.eu.pagerduty.com/incidents"}
+
+
+class Busy(Problem):
+    pass
+
+
+@contextmanager
+def mutex(name):
+    """Separate OS-backed SQLite locks. Closing a crashed process releases its locks."""
+    path=workspace_dir()
+    path.mkdir(parents=True,exist_ok=True,mode=0o700)
+    db=sqlite3.connect(path/(name+".sqlite"),timeout=0,isolation_level=None)
+    try:
+        try:
+            db.execute("BEGIN IMMEDIATE")
+        except sqlite3.OperationalError as exc:
+            raise Busy("Another review is running. Try again shortly.") from exc
+        yield
+    finally:
+        db.close()
+
+
+def config(s):
+    return s["private"].setdefault("watch",{})
+
+
+def running(s):
+    return bool(config(s).get("generation"))
+
+
+def pager_ready(s):
+    return config(s).get("pager",{}).get("binding")==alerts.binding(s)
+
+
+def enabled(s):
+    return pager_ready(s) or any(f["enabled"] for f in alerts.describe(s))
+
+
+def heartbeat(status,**metrics):
+    # Only health counters, never case data, IDs or provider settings.
+    with sqlite3.connect(workspace_dir()/"health.sqlite",timeout=2) as db:
+        db.execute("CREATE TABLE IF NOT EXISTS health (id INTEGER PRIMARY KEY, body TEXT)")
+        db.execute("INSERT OR REPLACE INTO health VALUES(1,?)",
+                   (json.dumps(dict(checked=time.time(),status=status,**metrics)),))
+
+
+def health():
+    try:
+        path=workspace_dir()/"health.sqlite"
+        if path.is_file():
+            with sqlite3.connect(path,timeout=.1) as db:
+                result=json.loads(db.execute("SELECT body FROM health WHERE id=1").fetchone()[0])
+                if result["status"]!="Stopped" and not 0<=time.time()-result["checked"]<125:
+                    result["status"]="Stale"
+                return result
+    except (sqlite3.Error,TypeError,KeyError,ValueError):
+        pass
+    return {"status":"Offline"}
+
+
+def attention(s,clock):
+    rows=[]
+    for c in s["cases"]:
+        if c.get("feed") in (None,"sample") or c["state"] in CLOSED or c.get("acknowledged"):
+            continue
+        deadline=datetime.fromisoformat(c.get("received",c["created"])).timestamp()+SLA[c["priority"]]*60
+        rows.append(dict(id=c["id"],number=c["number"],priority=c["priority"],
+                         deadline=deadline,overdue=clock>=deadline))
+    return sorted(rows,key=lambda r:r["deadline"])
+
+
+def describe(s):
+    cfg=config(s)
+    pager=cfg.get("pager",{})
+    info=health()
+    if not running(s):
+        info={"status":"Stopped"}
+    info={key:val for key,val in info.items() if key in
+          ("status","checked","invalid","capacity","overdue","held","suspended","pagerError","queued","sourcesReady")}
+    if info.get("status") not in ("Running","Reviewing","Attention","Error","Starting","Stale","Stopped","Offline"):
+        info={"status":"Offline"}
+    return dict(enabled=running(s),health=info,queued=len(cfg.get("queue",[])),
+                pager=bool(pager),connected=pager_ready(s),service=pager.get("service",""),
+                region=pager.get("region","US"),attention=attention(s,time.time()),
+                held=[c["id"] for c in s["cases"] if c.get("watchJob",{}).get("held")
+                      and c["state"] not in CLOSED and c.get("automation")=="Paused"])
+
+
+def safe_text(text):
+    require(text.isprintable(),"Expected printable incident metadata.")
+    return text
+
+
+async def fetch_pager(pager,transport=None):
+    """Bounded snapshot of open incidents. Only explicit service, region and read methods."""
+    headers={"Authorization":"Token token="+pager["token"],
+             "Accept":"application/vnd.pagerduty+json;version=2"}
+    rows=[]
+    async with httpx.AsyncClient(timeout=8,trust_env=False,follow_redirects=False,
+                                 transport=transport) as client:
+        offset=0
+        for _ in range(5):
+            params={"service_ids[]":pager["service"],"statuses[]":["triggered","acknowledged"],
+                    "limit":100,"offset":offset,"date_range":"all","sort_by":"created_at:desc"}
+            async with client.stream("GET",HOSTS[pager["region"]],headers=headers,params=params) as res:
+                res.raise_for_status()
+                raw=bytearray()
+                async for chunk in res.aiter_bytes():
+                    require(len(raw)+len(chunk)<=4194304,"PagerDuty page too large.")
+                    raw.extend(chunk)
+                page=json.loads(raw)
+            require(isinstance(page,dict) and isinstance(page.get("incidents"),list)
+                    and len(page["incidents"])<=100,"Invalid PagerDuty page.")
+            for item in page["incidents"]:
+                require(isinstance(item,dict) and isinstance(item.get("service"),dict)
+                        and item["service"].get("id")==pager["service"],"Check service scope.")
+                if item.get("status") not in ("triggered","acknowledged"):
+                    continue
+                event=safe_text(field(item,"id",80))
+                title=safe_text(field(item,"title",4096))[:130]
+                created=safe_text(field(item,"created_at",60))
+                note=f"PagerDuty incident {event} · {item['status']} · opened {created}. {title}"
+                priority="Urgent" if item.get("urgency")=="high" else "Normal"
+                token=hashlib.sha256(("pagerduty:"+pager["region"]+":"+pager["service"]+":"+event).encode()).hexdigest()
+                rows.append(("pagerduty",token,event,title,note,priority))
+            if not page.get("more"):
+                return rows,False
+            require(page["incidents"],"Invalid PagerDuty pagination.")
+            offset+=len(page["incidents"])
+    return rows,True
+
+
+async def connect_pager(s,data):
+    cfg=config(s)
+    if data.get("enabled") is False:
+        cfg.pop("pager",None)
+        log(s,"PagerDuty disconnected","Read access removed from workspace")
+        return
+    require(data.get("enabled") is True,"Choose a connection mode.")
+    region=field(data,"region",2)
+    service=field(data,"service",48)
+    token=field(data,"token",512)
+    require(region in HOSTS and re.fullmatch("[A-Z0-9]+",service) and token.isascii()
+            and token.isprintable() and " " not in token,"Check the service ID, region and read-only key.")
+    pager=dict(service=service,token=token,region=region,binding=alerts.binding(s))
+    try:
+        async with asyncio.timeout(30):
+            await fetch_pager(pager)
+    except Exception:
+        raise Problem("PagerDuty read failed. Check region, service ID, permissions and availability.") from None
+    cfg["pager"]=pager
+    log(s,"PagerDuty connected",service+" · "+region)
+
+
+def scope(s,kind):
+    if kind=="pagerduty":
+        if not pager_ready(s):
+            return None
+        pager=config(s)["pager"]
+        return [alerts.binding(s),pager["region"],pager["service"]]
+    if s.get("feeds",{}).get(kind)==alerts.binding(s):
+        return [alerts.binding(s)]
+    return None
+
+
+def add_queue(s,rows):
+    cfg=config(s)
+    queue=cfg.setdefault("queue",[])
+    known={c.get("alertKey") for c in s["cases"]}|{x["row"][1] for x in queue}
+    overflow=False
+    for row in sorted(rows,key=lambda x:SLA[x[-1]]):
+        if row[1] in known:
+            continue
+        consent=scope(s,row[0])
+        if not consent:
+            continue
+        if len(queue)>=MAX_QUEUE:
+            overflow=True
+            break
+        queue.append(dict(row=list(row),scope=consent,received=now()))
+        known.add(row[1])
+    queue.sort(key=lambda x:SLA[x["row"][-1]])
+    return overflow
+
+
+def retryable(s,c):
+    job=c.get("watchJob")
+    if not job or c["state"] in CLOSED or c.get("automation") not in ("Assigned","Paused"):
+        return False
+    if c.get("evidenceVersion",0)!=job["version"] or c["agent"]!=job["agent"] or len(c["decisions"])!=1:
+        return False
+    if c["work"] and c["work"][-1]["grade"]:
+        return False
+    return job["scope"]==scope(s,c["feed"])
+
+
+async def run_job(s,key,c,clock):
+    import app
+    job=c["watchJob"]
+    if job["attempts"]>=3:
+        job["held"]=True
+        c["automation"]="Paused"
+        vault.save(s,key)
+        return
+    job["attempts"]+=1
+    job["next"]=clock+60*2**(job["attempts"]-1)
+    c["automation"]="Paused"
+    vault.save(s,key)
+    try:
+        async with asyncio.timeout(90):
+            await app.case_action(s,key,"teamReview",{"id":c["id"]})
+        job["held"]=False
+    except Exception:
+        # Never print provider output or include it in the health channel.
+        app.recover_interrupted(s)
+        job["next"]=time.time()+60*2**(job["attempts"]-1)
+        job["held"]=job["attempts"]>=3
+        log(s,"Review held for operator" if job["held"] else "Review retry scheduled",f"SEC-{c['number']:03}")
+    finally:
+        app.runtime.live.clear()
+    vault.save(s,key)
+
+
+async def dispatch(s,key,clock):
+    """Commit assignment and queue removal together before reviews consume budget."""
+    import app
+    queue=config(s).get("queue",[])
+    existing={c.get("alertKey") for c in s["cases"]}
+    queue[:]=[e for e in queue if e["row"][1] not in existing]
+    work=[(SLA[c["priority"]],0,c) for c in s["cases"] if retryable(s,c)
+          and not c["watchJob"].get("held") and c["watchJob"]["next"]<=clock]
+    for entry in queue:
+        if entry["scope"]==scope(s,entry["row"][0]):
+            work.append((SLA[entry["row"][-1]],1,entry))
+            break
+    if not work:
+        return False
+    _,new,item=min(work,key=lambda t:t[:2])
+    if new:
+        kind,token,event,title,note,priority=item["row"]
+        data=dict(group="Alert review",title=title,notes=note,priority=priority,auto=False,
+                  source=alerts.SOURCES.get(kind,"PagerDuty")+" · "+event,owner=s["profile"]["name"])
+        await app.route_case(s,key,data,feed=kind,token=token)
+        c=s["cases"][0]
+        queue.remove(item)
+        c.update(received=item["received"],automation="Assigned",watchJob=dict(attempts=0,next=0,scope=item["scope"],
+                 agent=c["agent"],version=0,held=False))
+    else:
+        c=item
+    await run_job(s,key,c,clock)
+    return True
+
+
+async def cycle(key,generation,*,drain=False):
+    import app
+    s=vault.load(key)
+    if config(s).get("generation")!=generation:
+        return False
+    rows,issues=await asyncio.to_thread(alerts.scan,s)
+    limited=failed=False
+    if pager_ready(s):
+        try:
+            async with asyncio.timeout(30):
+                more,limited=await fetch_pager(config(s)["pager"])
+                rows+=more
+        except Exception:
+            failed=True
+    with mutex("writer"):
+        fresh=vault.load(key)
+        if config(fresh).get("generation")!=generation:
+            return False
+        if fresh["rev"]!=s["rev"]:
+            raise Busy("Workspace updated during collection.")
+        memory.prepare(s)
+        app.recover_interrupted(s)
+        before=len(config(s).get("queue",[]))
+        overflow=add_queue(s,rows)
+        queue=config(s)["queue"]
+        if len(queue)!=before:
+            vault.save(s,key)
+        clock=time.time()
+        due=attention(s,clock)
+        overdue={r["id"] for r in due if r["overdue"]}
+        changed=False
+        for c in s["cases"]:
+            if c["id"] in overdue and not c.get("escalatedAt"):
+                c["escalatedAt"]=now()
+                log(s,"Acknowledgment overdue",f"SEC-{c['number']:03} · {c['priority']}")
+                changed=True
+        if changed:
+            vault.save(s,key)
+        suspended=sum(x["scope"]!=scope(s,x["row"][0]) for x in queue)
+        metrics=dict(queued=len(queue),invalid=len(issues),pagerError=failed,capacity=limited or overflow,
+                     overdue=len(overdue),sourcesReady=enabled(s),held=len(describe(s)["held"]),suspended=suspended)
+        heartbeat("Reviewing",**metrics)
+        old=len(queue)
+        worked=await dispatch(s,key,clock)
+        if not worked and old!=len(queue):
+            vault.save(s,key)
+    # Yield the writer lease between jobs, and abandon the batch if an operator intervenes.
+    if drain:
+        start=time.monotonic()
+        for _ in range(9):
+            if not queue or not worked or time.monotonic()-start>20:
+                break
+            await asyncio.sleep(.1)
+            with mutex("writer"):
+                fresh=vault.load(key)
+                if config(fresh).get("generation")!=generation:
+                    return False
+                if fresh["rev"]!=s["rev"]:
+                    raise Busy("Workspace changed.")
+                heartbeat("Reviewing",**metrics)
+                worked=await dispatch(s,key,time.time())
+    metrics.update(queued=len(queue),held=len(describe(s)["held"]),
+                   suspended=sum(x["scope"]!=scope(s,x["row"][0]) for x in queue))
+    bad=not metrics["sourcesReady"] or any(metrics[k] for k in ("invalid","pagerError","capacity","overdue","held","suspended"))
+    heartbeat("Attention" if bad else "Running",**metrics)
+    return True
+
+
+async def serve(key,generation):
+    with mutex("worker"):
+        delay=0
+        while True:
+            try:
+                if not await cycle(key,generation,drain=True):
+                    heartbeat("Stopped")
+                    return
+                delay=0
+            except Busy:
+                await asyncio.sleep(3)
+                continue
+            except Exception:
+                delay=min(300,max(30,delay*2))
+                heartbeat("Error")
+            previous=None
+            for _ in range((delay or WINDOW)//3):
+                await asyncio.sleep(3)
+                db=vault.database()
+                try:
+                    revision=db.execute("SELECT version FROM vault WHERE id=1").fetchone()[0]
+                finally:
+                    db.close()
+                if previous==revision:
+                    continue
+                previous=revision
+                if config(vault.load(key)).get("generation")!=generation:
+                    heartbeat("Stopped")
+                    return
+
+
+def spawn(key,generation):
+    # One-time private pipe. No passphrase, key in process arguments, or key file.
+    flags=(subprocess.DETACHED_PROCESS|subprocess.CREATE_NEW_PROCESS_GROUP) if os.name=="nt" else 0
+    child=subprocess.Popen([sys.executable,"-E","-s","-B",str(Path(__file__).resolve()),"--pipe"],
+             stdin=subprocess.PIPE,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,
+             start_new_session=os.name!="nt",creationflags=flags,close_fds=True)
+    with child.stdin as stream:
+        stream.write(key+generation.encode("ascii"))
+    import threading
+    threading.Thread(target=child.wait,daemon=True).start()
+
+
+def control(s,key,data):
+    cfg=config(s)
+    require(type(data.get("enabled")) is bool,"Choose start or stop.")
+    if not data["enabled"]:
+        cfg.pop("generation",None)
+        log(s,"Background reviews stopped","No new checks will start.")
+        return
+    require(enabled(s),"Connect an alert source first.")
+    with mutex("worker"):
+        generation=uid()
+        cfg["generation"]=generation
+        log(s,"Background reviews enabled","Runs while the workspace is locked")
+        vault.save(s,key)
+        try:
+            heartbeat("Starting")
+            spawn(key,generation)
+        except OSError:
+            cfg.pop("generation",None)
+            vault.save(s,key)
+            raise Problem("Could not start the background process.") from None
+
+
+def healthy(result):
+    return result.get("status") in ("Running","Reviewing") and result.get("sourcesReady") and not any(
+        result.get(k) for k in ("invalid","pagerError","capacity","overdue","held","suspended"))
+
+
+def export_metrics(path,result):
+    """A separate probe can export even if the review worker has crashed."""
+    require(path.suffix==".prom","Choose a Prometheus textfile ending in .prom.")
+    data=dict(healthy=int(bool(healthy(result))),heartbeat_seconds=int(result.get("checked",0)))
+    for key in ("queued","invalid","overdue","held","suspended","capacity","pagerError"):
+        data[key.lower()]=int(result.get(key,0))
+    text="".join(f"hushcrew_{name} {value}\n" for name,value in data.items())
+    with tempfile.NamedTemporaryFile(mode="w",dir=path.parent,delete=False) as out:
+        out.write(text)
+    try:
+        os.replace(out.name,path)
+    finally:
+        Path(out.name).unlink(missing_ok=True)
+
+
+async def main():
+    parser=argparse.ArgumentParser(description=__doc__)
+    modes=parser.add_mutually_exclusive_group(required=True)
+    for option in ("pipe","run","health","stop","enable"):
+        modes.add_argument("--"+option,action="store_true")
+    parser.add_argument("--metrics",type=Path,help="Write health counters to a .prom file with --health")
+    args=parser.parse_args()
+    if args.health:
+        result=health()
+        if args.metrics:export_metrics(args.metrics,result)
+        print(json.dumps(result))
+        return 0 if healthy(result) else 1
+    if args.pipe:
+        data=sys.stdin.buffer.read(53)
+        require(len(data)==52,"Invalid startup message.")
+        key,generation=data[:32],data[32:].decode("ascii")
+        await asyncio.sleep(.5)
+    else:
+        directory=os.getenv("CREDENTIALS_DIRECTORY")
+        password=(Path(directory)/"workspace").read_text().rstrip("\r\n") if directory else getpass("Workspace passphrase: ")
+        key=vault.unlock(password,False)
+        del password
+        with mutex("writer"):
+            state=vault.load(key)
+            memory.prepare(state)
+            cfg=config(state)
+            if args.stop:
+                control(state,key,{"enabled":False})
+                vault.save(state,key)
+                return 0
+            if args.enable:
+                require(enabled(state),"Connect a source first.")
+                with mutex("worker"):
+                    cfg["generation"]=uid()
+                    log(state,"Background service authorized","Service manager may resume reviews")
+                    vault.save(state,key)
+                return 0
+            if not running(state):
+                return 0  # An intentional stop must survive a service restart.
+            generation=cfg["generation"]
+    await serve(key,generation)
+    return 0
+
+
+if __name__=="__main__":
+    try:
+        sys.exit(asyncio.run(main()))
+    except (OSError,Problem,sqlite3.Error,ValueError):
+        sys.exit("Could not run the worker. Check workspace access and running processes.")

@@ -1,0 +1,267 @@
+"""Background review integration tests. Only disposable data and mock network responses."""
+import asyncio
+import json
+import os
+from pathlib import Path
+import tempfile
+import time
+import subprocess
+import sys
+import unittest
+from unittest.mock import patch
+
+import httpx
+from fastapi.testclient import TestClient
+
+import alerts
+import app
+import domain
+import memory
+import vault
+import watch
+
+
+class Watch(unittest.TestCase):
+    def setUp(self):
+        root=self.enterContext(tempfile.TemporaryDirectory())
+        self.enterContext(patch.dict(os.environ,HUSHCREW_DIR=root))
+        app.session.clear()
+        app.attempts.clear()
+        self.client=self.enterContext(TestClient(app.app,base_url=app.BASE,
+            headers={"Origin":app.BASE,"X-Hushcrew":"1"}))
+        self.password="fictional workspace password"
+        self.key=vault.unlock(self.password,True)
+        s=self.load()
+        s.update(provider="guided",profile=dict(name="Sam",job="Founder",company="Studio",business="Payroll",
+            focus="Reports",question="Who?",detail="Owner"))
+        memory.prepare(s)
+        alerts.connect(s,dict(feed="app",enabled=True))
+        self.generation=domain.uid()
+        watch.config(s)["generation"]=self.generation
+        vault.save(s,self.key)
+        self.post("unlock",password=self.password,create=False)
+
+    def load(self):
+        return vault.load(self.key)
+
+    def post(self,action,expected=200,**data):
+        r=self.client.post("/api/"+action,json={"rev":self.load()["rev"],**data})
+        self.assertEqual(r.status_code,expected,r.text[:150])
+        return r.json()
+
+    def cycle(self):
+        return asyncio.run(watch.cycle(self.key,self.generation))
+
+    def event(self,event_id,priority="High"):
+        path=alerts.folder("app")/(event_id+".json")
+        path.write_text(json.dumps(dict(alerts.SAMPLES["app"],id=event_id,priority=priority)))
+        return path
+
+    def test_persistent_queue_and_stop(self):
+        low=self.event("low","Low")
+        self.event("urgent","Urgent")
+        self.cycle()
+        s=self.load()
+        self.assertEqual(s["cases"][0]["priority"],"Urgent")
+        roles={x["id"]:x["role"] for x in s["agents"]}
+        c=s["cases"][0]
+        self.assertEqual(roles[c["agent"]],"lead")
+        self.assertEqual(roles[c["opinions"][0]["author"]],"analyst")
+        self.assertEqual(watch.describe(s)["queued"],1)
+        self.assertNotIn("billing audit",str(watch.health()))
+        low.unlink()
+        self.cycle()
+        self.cycle()
+        self.assertEqual(len(self.load()["cases"]),2)
+        self.post("background",enabled=False)
+        self.event("stopped")
+        self.assertFalse(self.cycle())
+        self.assertEqual(len(self.load()["cases"]),2)
+
+    def test_lock_versus_ack_and_escalation(self):
+        self.event("x","Urgent")
+        self.post("lock")
+        self.cycle()
+        s=self.load()
+        c=s["cases"][0]
+        c["received"]="2020-01-01T00:00:00+00:00"
+        vault.save(s,self.key)
+        self.cycle()
+        self.cycle()
+        self.assertEqual(watch.health()["overdue"],1)
+        self.assertEqual(sum(x["action"]=="Acknowledgment overdue" for x in self.load()["log"]),1)
+        self.post("acknowledge",expected=401,id=c["id"])
+        self.post("unlock",password=self.password,create=False)
+        s=self.post("acknowledge",id=c["id"])["state"]
+        self.assertFalse(s["operations"]["attention"])
+        self.assertEqual(s["cases"][0]["state"],"Review")
+        self.post("acknowledge",expected=400,id=c["id"])
+
+    def test_busy_writer_and_no_idle_refresh(self):
+        until=app.session["until"]
+        with watch.mutex("writer"):
+            self.post("background",expected=400,enabled=False)
+            until=app.session["until"]
+            self.assertTrue(self.post("syncWatch")["synced"])
+            self.assertEqual(until,app.session["until"])
+            with self.assertRaises(watch.Busy):self.cycle()
+            self.post("lock")
+
+    def test_bounded_retries_and_resume(self):
+        s=self.load()
+        s.update(provider="api",model="demo")
+        alerts.connect(s,dict(feed="app",enabled=True))
+        vault.save(s,self.key)
+        self.event("x")
+        with patch("providers.complete",side_effect=[("Brief",1),TimeoutError(),TimeoutError(),TimeoutError()]) as model:
+            self.cycle()
+            self.cycle()
+            self.assertEqual(model.call_count,2)
+            for _ in range(2):
+                s=self.load()
+                s["cases"][0]["watchJob"]["next"]=0
+                vault.save(s,self.key)
+                self.cycle()
+            self.cycle()
+            self.assertEqual(model.call_count,4)
+        s=self.load()
+        c=s["cases"][0]
+        self.assertEqual(watch.describe(s)["held"],[c["id"]])
+        self.assertEqual(len(c["work"]),1)
+        with patch("providers.complete",side_effect=[("Peer",1),("Handoff",1)]) as model:
+            result=self.post("teamReview",id=c["id"])
+            self.assertEqual(model.call_count,2)
+            self.assertFalse(result["state"]["operations"]["held"])
+
+    def test_pager_pages_and_redaction(self):
+        pager=dict(service="SA123",token="example-only",region="US")
+        seen=[]
+        def respond(req):
+            self.assertEqual(req.method,"GET")
+            self.assertEqual(req.url.host,"api.pagerduty.com")
+            self.assertEqual(req.url.params["service_ids[]"],pager["service"])
+            seen.append(req.url.params["offset"])
+            return httpx.Response(200,json={"more":len(seen)==1,"incidents":[{
+                "service":{"id":"SA123"},"status":"triggered","urgency":"high",
+                "id":"P"+str(len(seen)),"created_at":domain.now(),"title":"Report delayed","body":"ignored text"}]})
+        rows,limited=asyncio.run(watch.fetch_pager(pager,httpx.MockTransport(respond)))
+        self.assertEqual(seen,["0","1"])
+        self.assertFalse(limited)
+        with patch("watch.fetch_pager",return_value=(rows,False)):
+            data=self.post("pager",enabled=True,**pager)
+            self.assertNotIn("example-only",str(data))
+            self.cycle()
+            self.cycle()
+            self.cycle()
+        s=self.load()
+        self.assertEqual(len(s["cases"]),2)
+        self.assertNotIn("ignored text",str(s))
+        self.assertNotIn("example-only",str(domain.public(s)))
+        self.post("pager",enabled=False)
+        self.assertNotIn("example-only",str(self.load()))
+
+    def test_no_import_on_scope_change(self):
+        self.event("x")
+        self.event("y")
+        self.cycle()
+        self.post("alertSource",feed="app",enabled=False)
+        self.cycle()
+        self.assertEqual(watch.health()["suspended"],1)
+        self.assertEqual(len(self.load()["cases"]),1)
+        self.assertEqual(watch.health()["status"],"Attention")
+
+    def test_health_and_monitor_export(self):
+        watch.heartbeat("Running",sourcesReady=True,queued=2)
+        path=Path(os.environ["HUSHCREW_DIR"])/"worker.prom"
+        watch.export_metrics(path,watch.health())
+        self.assertIn("hushcrew_healthy 1\n",path.read_text())
+        with patch("watch.time.time",return_value=time.time()+200):
+            watch.export_metrics(path,watch.health())
+        self.assertIn("hushcrew_healthy 0\n",path.read_text())
+        self.assertNotIn(self.password,path.read_text())
+
+    def test_burst(self):
+        for i in range(12):
+            self.event(str(i))
+        asyncio.run(watch.cycle(self.key,self.generation,drain=True))
+        self.assertEqual(len(self.load()["cases"]),10)
+        self.assertEqual(watch.health()["queued"],2)
+        asyncio.run(watch.cycle(self.key,self.generation,drain=True))
+        self.assertEqual(len(self.load()["cases"]),12)
+        self.assertEqual(watch.health()["queued"],0)
+
+    def test_service_restart_and_stop(self):
+        self.post("background",enabled=False)
+        self.event("service")
+        root=Path(os.environ["HUSHCREW_DIR"])
+        # Disposable service-manager test fixture.
+        (root/"workspace").write_text(self.password)
+        env=dict(os.environ,CREDENTIALS_DIRECTORY=str(root))
+        command=[sys.executable,"-E","-s","-B",str(Path(watch.__file__).resolve())]
+        def invoke(*args):
+            return subprocess.run([*command,*args],env=env,capture_output=True,timeout=18,check=True)
+        invoke("--enable")
+        for n in range(2):
+            child=subprocess.Popen([*command,"--run"],env=env)
+            try:
+                cutoff=time.time()
+                for _ in range(120):
+                    metrics=watch.health()
+                    if metrics["status"]=="Running" and metrics["checked"]>=cutoff:break
+                    time.sleep(.1)
+                self.assertGreaterEqual(metrics["checked"],cutoff)
+                self.assertEqual(metrics["status"],"Running")
+                self.assertEqual(len(self.load()["cases"]),1)
+                self.assertIn(b"Running",invoke("--health").stdout)
+                if n:
+                    invoke("--stop")
+                    self.assertEqual(child.wait(timeout=10),0)
+            finally:
+                if child.poll() is None:
+                    child.terminate()
+                    child.wait(timeout=5)
+        invoke("--run")
+        self.assertFalse(watch.running(self.load()))
+
+    def test_cloud_failure_preserves_local_work(self):
+        with patch("watch.fetch_pager",return_value=([],False)):
+            self.post("pager",enabled=True,region="US",service="SERVICE1",token="example")
+        self.event("local")
+        with patch("watch.fetch_pager",side_effect=TimeoutError()):
+            self.cycle()
+        self.assertEqual(self.load()["cases"][0]["feed"],"app")
+        self.assertTrue(watch.health()["pagerError"])
+        self.assertFalse(watch.healthy(watch.health()))
+
+    def test_encrypted_queue_survives_interruption(self):
+        path=self.event("waiting")
+        with patch("watch.dispatch",side_effect=RuntimeError("interrupted")):
+            with self.assertRaises(RuntimeError):self.cycle()
+        path.unlink()
+        self.assertEqual(watch.describe(self.load())["queued"],1)
+        self.assertNotIn(b"Audit export delayed",(Path(os.environ["HUSHCREW_DIR"])/"workspace.sqlite").read_bytes())
+        self.cycle()
+        self.assertEqual(len(self.load()["cases"]),1)
+
+    def test_real_child_after_lock(self):
+        self.post("background",enabled=False)
+        self.event("background")
+        self.post("background",enabled=True)
+        self.post("lock")
+        try:
+            for _ in range(120):
+                if watch.health()["status"]=="Running":break
+                time.sleep(.1)
+            self.assertEqual(watch.health()["status"],"Running")
+            self.assertEqual(self.load()["cases"][0]["automation"],"Ready for human review")
+            self.assertFalse(app.session)
+        finally:
+            self.post("unlock",password=self.password,create=False)
+            self.post("background",enabled=False)
+            for _ in range(60):
+                if watch.health()["status"]=="Stopped":break
+                time.sleep(.1)
+            self.assertEqual(watch.health()["status"],"Stopped")
+
+
+if __name__=="__main__":unittest.main()

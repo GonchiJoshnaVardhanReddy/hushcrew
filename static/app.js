@@ -230,6 +230,7 @@ function caseView(){
     <b>${safe(c.owner)}</b><small>Assigned to ${safe(a.name)} · ${nameOf(a.role)}</small>
     <div class="actions">${closed(c)?btn("reopen","Reopen","RotateCcw"):pending?'<small>Review the brief to continue.</small>':btn("resolve","Record decision","BadgeCheck")}</div>
     ${btn("export","Export case","Download","bare")}</div></section>
+    ${c.feed&&c.feed!=="sample"&&!closed(c)?`<div class="card pad">${c.acknowledged?"Acknowledged by "+safe(c.acknowledged.by):btn("acknowledge","Acknowledge alert","","secondary",c.id)}</div>`:""}
     ${planCard(c)}
     <section class="card"><div class="bar"><h2>Assignments</h2>${!closed(c)&&!pending?btn("assign","Change","","bare"):""}</div>
     ${c.decisions.slice().reverse().map(x=>record(x,"decisions")).join("")}</section></div></div>`;
@@ -454,6 +455,8 @@ async function submit(form) {
   const data=Object.fromEntries(new FormData(form)), action=form.dataset.form;
   if(await harborSubmit(form,action,data))return;
   switch(action){
+    case "pager":
+      await post("pager",{...data,enabled:true});panel.close();render();tell("PagerDuty verified. Start monitoring to import incidents.");break;
     case "approveRule":
       await post(action,{id:form.dataset.id,text:data.text});board="Active";panel.close();render();tell("Approved for future matching runs.");break;
     case "addSkill":

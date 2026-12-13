@@ -76,10 +76,11 @@ def save(state,key):
     db = database()
     try:
         prev = state["rev"]
-        state["rev"] += 1
+        snapshot=dict(state,rev=prev+1)
         result = db.execute("UPDATE vault SET payload=?,version=? WHERE id=1 AND version=?",
-                            (seal(state,key),prev+1,prev))
+                            (seal(snapshot,key),prev+1,prev))
         require(result.rowcount==1,"Workspace changed elsewhere. Reload before trying again.")
+        state["rev"]=prev+1
     finally:
         db.close()
 

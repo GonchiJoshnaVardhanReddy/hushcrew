@@ -108,3 +108,11 @@ body:not(.paused) .honey .ring-3{animation:ripple 4s .6s ease-in-out infinite}
  .commandhead h1{font-size:23px}.commandhead .secondary{padding:7px 13px}
  .commandhead{margin-bottom:12px}.heading{flex-wrap:wrap}.feed-layout .stack,.feed-layout .feed-grid{min-width:0}
 }
+
+.monitor{padding:20px 23px;margin-bottom:22px;display:grid;gap:13px}
+.monitor h2{margin-bottom:4px}
+.monitor p{font-size:13px}
+.monitor>strong{color:var(--green)}
+.watch-row{padding-top:10px;border-top:1px solid var(--line)}
+.feed-title .glyph-pager{background:#13784b}
+@media(max-width:700px){.monitor{padding:16px}.watch-row{gap:5px}}

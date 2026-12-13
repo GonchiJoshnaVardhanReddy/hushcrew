@@ -34,6 +34,37 @@ function reportText(){
   const r=feedReport;
   return `Checked ${when(r.checked)} · ${r.waiting} waiting · ${r.invalid} file errors${r.errors.length?" · "+r.errors.join(", "):""}`;
 }
+function monitorCard(full=false){
+  const o=state.operations;
+  if(!o?.health)return "";
+  const h=o.health,first=o.attention[0],canStart=state.alertSources.some(x=>x.enabled)||o.connected;
+  if(!full&&!o.enabled&&!first&&!o.held.length)return "";
+  const warnings=[h.invalid?h.invalid+" file errors":"",h.pagerError?"PagerDuty unavailable":"",h.capacity?"Queue or page limit reached":"",
+    h.suspended?h.suspended+" queued alerts paused":"",o.held.length?o.held.length+" reviews on hold":"",
+    o.enabled&&!canStart?"Reconnect a source":"",o.attention.filter(x=>x.overdue).length?o.attention.filter(x=>x.overdue).length+" overdue":""].filter(Boolean);
+  const rows=full?o.attention.slice(0,5):o.attention.slice(0,1);
+  return `<section class="card monitor">
+    <div class="wing"><div><h2>Background reviews · ${safe(h.status)}</h2>
+    <small>${h.checked?"Last update "+when(h.checked*1000)+" · ":""}${o.queued} queued · ${o.attention.length} awaiting acknowledgment</small></div>
+    <div class="wing">${btn("syncWatch","Refresh","","bare")}
+    ${full?o.enabled?btn("stopWatch","Stop monitoring","","secondary"):canStart?btn("startWatch","Start monitoring","","primary"):"":btn("nav","Manage","","secondary","integrations")}</div></div>
+    ${full?'<p>When enabled, the worker continues after you lock or close the app. Keep this computer awake. Restart monitoring after reboot.</p>':""}
+    ${warnings.length?`<strong>${safe(warnings.join(" · "))}</strong>`:""}
+    ${rows.map(r=>`<div class="wing watch-row">${btn("case","SEC-"+String(r.number).padStart(3,"0")+" · "+r.priority,"","bare",r.id)}
+      <small>${r.overdue?"Overdue":"Acknowledge by"} · ${when(r.deadline*1000)}</small>
+      ${btn("acknowledge","Acknowledge","","secondary",r.id)}</div>`).join("")}
+    ${o.held.slice(0,4).map(id=>btn("case","Review held · "+caseNumber(state.cases.find(c=>c.id===id)),"","bare",id)).join("")}
+  </section>`;
+}
+function pagerDialog(){
+  const o=state.operations;
+  dialog("PagerDuty",`<form data-form="pager"><p>Read open incidents for one service. We use IDs, titles, status, urgency and creation times. Background monitoring must be on for automatic import.</p>
+    ${select("region","Account region",["US","EU"],o.region)}
+    ${input("service","Service ID","Service ID",o.service,48)}
+    ${input("token","Read-only API key","","",512,'type="password" autocomplete="off"')}
+    <small>Stored in your encrypted workspace. ${safe(consentText())}</small>
+    <div class="wing">${send("Verify and connect")}${o.pager?btn("removePager","Disconnect"):""}</div></form>`);
+}
 function integrations(){
   const feeds=state.alertSources||[],connected=feeds.filter(x=>x.enabled).length;
   const sources=[...feeds.map(x=>({...x,type:"Alerts",info:{
@@ -43,20 +74,23 @@ function integrations(){
   }[x.id]})),{id:"servers",name:"MCP servers",type:"Resources",info:"Browse approved resources and attach context to a case.",enabled:!!state.connectors.length},
     {id:"new",name:"Manual intake",type:"Alerts",info:"Paste a sanitized alert and choose the review workflow.",enabled:false},
     {id:"market",name:"Review skills",type:"Resources",info:"Choose the checklists reviewers use when preparing a brief.",enabled:!!state.installed.length}];
+  if(state.operations?.health)sources.unshift({id:"pager",type:"Alerts",name:"PagerDuty",
+    info:"Read open incidents directly from one service during background monitoring.",
+    enabled:state.operations.connected,paused:state.operations.pager&&!state.operations.connected});
   const filters=["All","Connected","Alerts","Resources"];
   const match=(x,f)=>f==="All"||(f==="Connected"?x.enabled:x.type===f);
-  return heading("Integrations","Connect applications and choose what your crew reviews.",btn("tryAlert","Send test alert","","primary"))+`
+  return heading("Integrations","Connect applications and choose what your crew reviews.",btn("tryAlert","Send test alert","","primary"))+monitorCard(true)+`
     <div class="feed-layout"><div class="feed-side"><h3>Overview</h3>
     ${filters.map(f=>`<button data-act="feedView" data-id="${f}" aria-pressed="${f===feedView}">${f}<small>${sources.filter(x=>match(x,f)).length}</small></button>`).join("")}
-    <div class="feed-watch"><h3>${connected?"Watching "+connected+" source"+(connected===1?"":"s"):"Monitoring off"}</h3>
-      <small>${connected?"Checks every 30 seconds while unlocked and idle.":"Choose an alert source to get started."}</small>
-      ${connected?btn("checkAlerts","Check now"):""}</div></div>
+    <div class="feed-watch"><h3>${connected?"Configured · "+connected+" source"+(connected===1?"":"s"):"Local folders"}</h3>
+      <small>${state.operations?.enabled?"Background mode selected. Check status above.":connected?"Checks every 30 seconds while unlocked and idle.":"Choose an alert source to get started."}</small>
+      ${connected&&!state.operations?.enabled?btn("checkAlerts","Check now"):""}</div></div>
     <div class="stack"><div class="feed-grid">${sources.filter(x=>match(x,feedView)).map(x=>`
-      <section class="card feed"><div class="feed-title"><i class="glyph-${x.id}">${({app:"{ }",grafana:"G",alertmanager:"A",servers:"M",market:"S",new:"+"})[x.id]}</i>
+      <section class="card feed"><div class="feed-title"><i class="glyph-${x.id}">${({app:"{ }",pager:"P",grafana:"G",alertmanager:"A",servers:"M",market:"S",new:"+"})[x.id]}</i>
       <h2>${safe(x.name)}</h2></div><p>${safe(x.info)}</p><div class="wing">
-      <small class="${x.enabled?"connected":""}">${x.id==="new"?"Ready":x.enabled?(x.type==="Alerts"?"Watching · "+x.count:"Connected"):x.paused?"Paused":x.path?"Disconnected":"Available"}</small>
-      ${btn(x.path?"feedDetails":x.id==="new"?"new":"nav",x.path?"View details":"Open","","secondary",x.id)}</div></section>`).join("")}</div>
-      <small id="feed-status" role="status">${safe(reportText())}</small>
+      <small class="${x.enabled?"connected":""}">${x.id==="new"?"Ready":x.enabled?(x.id==="pager"?"Connected":x.type==="Alerts"?"Watching · "+x.count:"Connected"):x.paused?"Paused":x.path?"Disconnected":"Available"}</small>
+      ${btn(x.id==="pager"?"pager":x.path?"feedDetails":x.id==="new"?"new":"nav",x.path?"View details":"Open","","secondary",x.id)}</div></section>`).join("")}</div>
+      ${state.operations?.enabled?"":`<small id="feed-status" role="status">${safe(reportText())}</small>`}
       <p>Alerts create cases and owner to-dos automatically. Your team prepares the review. You decide when to close it.</p>
     </div></div>`;
 }
@@ -76,6 +110,16 @@ function sourceDialog(id){
 }
 async function glassAction(action,id){
   switch(action){
+    case "pager":pagerDialog();break;
+    case "removePager":await post("pager",{enabled:false});panel.close();render();break;
+    case "startWatch":
+      dialog("Enable background reviews?",`<p>A separate process keeps the workspace key in memory and reads connected sources while the app is closed or locked. Stop monitoring here before shutting down or updating.</p>
+        <p>${safe(consentText())} Failed reviews can retry twice, with extra requests under your limits. Your team prepares reviews only. You sign off.</p>
+        <div class="actions">${btn("confirmWatch","Enable background reviews","","primary")}${btn("close","Cancel")}</div>`);break;
+    case "confirmWatch":case "stopWatch":
+      await post("background",{enabled:action==="confirmWatch"});panel.close();render();break;
+    case "syncWatch":await post("syncWatch");render();break;
+    case "acknowledge":await post("acknowledge",{id});render();break;
     case "theme":
       appearance=appearance==="dark"?"light":"dark";
       try{localStorage.setItem("hushcrew-theme",appearance);}catch{}
@@ -95,6 +139,7 @@ async function glassAction(action,id){
     case "tryAlert":dialog("Send a test alert",`<p>This creates a sample case, two to-dos and a team handoff. ${safe(consentText())}</p><div class="actions">${btn("testAlert","Run test","","primary")}${btn("close","Cancel")}</div>`);break;
     case "testAlert":case "checkAlerts":case "pollAlerts":{
       const r=await post(action);
+      if(r.synced){if(["desk","integrations","cases","activity","runs"].includes(page))render();break;}
       if(action!=="testAlert")feedReport=r.report;
       if(r.case&&action!=="pollAlerts")go("case",r.case);
       else if(r.case){
@@ -110,8 +155,10 @@ async function glassAction(action,id){
   return true;
 }
 function pollSources(){
-  if(busy||state.locked||panel.open||!state.alertSources?.some(f=>f.enabled))return;
+  if(busy||state.locked||panel.open||(!state.operations?.enabled&&!state.alertSources?.some(f=>f.enabled)))return;
   if(document.querySelector("input:focus,textarea:focus,select:focus")||Date.now()-lastInteraction<3500)return;
-  run(()=>glassAction("pollAlerts"));
+  if(state.operations?.enabled){
+    run(async()=>{await post("syncWatch");if(["desk","integrations","cases","activity","runs"].includes(page))render();});
+  }else run(()=>glassAction("pollAlerts"));
 }
 let lastInteraction=Date.now();
