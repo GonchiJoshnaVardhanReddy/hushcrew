@@ -495,6 +495,16 @@ class Watch(unittest.TestCase):
                 if watch.health()["status"]=="Stopped":break
                 time.sleep(.1)
             self.assertEqual(watch.health()["status"],"Stopped")
+            # The child reports Stopped before its process and supervisor finish exiting.
+            deadline=time.monotonic()+12
+            while True:
+                try:
+                    with watch.mutex("supervisor"),watch.mutex("worker"):
+                        break
+                except watch.Busy:
+                    if time.monotonic()>=deadline:
+                        self.fail("Monitoring processes did not release the workspace")
+                    time.sleep(.1)
 
 
 if __name__=="__main__":unittest.main()
