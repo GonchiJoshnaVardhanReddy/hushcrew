@@ -1,0 +1,36 @@
+name: Desktop acceptance
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/desktop.yml'
+      - 'downloads/**'
+      - 'tests/**'
+      - 'distribution/accept.py'
+permissions:
+  contents: read
+concurrency:
+  group: desktop-acceptance-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  install:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, macos-15, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 18
+    env:
+      QT_QPA_PLATFORM: offscreen
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Install release and exercise native app
+        run: python3 distribution/accept.py
+        if: runner.os != 'Windows'
+      - name: Install Windows executable and exercise native app
+        if: runner.os == 'Windows'
+        run: python distribution/accept.py
