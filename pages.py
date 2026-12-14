@@ -61,11 +61,18 @@ class Pages:
                 strip=box(b,"guide",13)
                 title(strip,"Needs attention")
                 small(strip,"\n".join(issues[:3]))
-        head=row(b)
-        tabs=row(head,style="tabs",pad=3,gap=2)
-        head.addStretch()
-        button(head,"All cases  →",lambda:self.go("cases"),"link")
-        queue=box(b,gap=0)
+        tabs=row(b,gap=12)
+        tools=row(b,gap=9)
+        search=edit(tools,hint="Search cases, owners or agents")
+        search.setAccessibleName("Search this queue")
+        search.setClearButtonEnabled(True)
+        tools.setStretch(0,1)
+        order=W.QComboBox()
+        order.setAccessibleName("Sort cases")
+        order.addItems(["Priority","Newest","Oldest"])
+        tools.addWidget(order)
+        button(tools,"All cases  →",lambda:self.go("cases"),"link")
+        queue=box(b,"card",12,gap=0)
         cols=row(queue,pad=(9,3,10,10),gap=12)
         for text,w in [("Priority",62),("ID",74),("Case",0),("Status",114),("Assigned to",138),("",26)]:
             col=label(cols,text,12,MUTED,False,False,0 if w else 1)
@@ -105,24 +112,57 @@ class Pages:
             rows.append((c,pane.parentWidget()))
         choices={"Open":cases,"Needs review":waiting,"Urgent":urgent}
         controls={}
+        deadlines={r["id"]:r["deadline"] for r in s.get("operations",{}).get("attention",[])}
+        ranks={"Urgent":0,"High":1,"Normal":2,"Low":3}
+        by_id={c["id"]:widget for c,widget in rows}
+        terms={c["id"]:" ".join([ref(c),c["title"],c["owner"],c["source"],c["group"],
+                 c["priority"],c["state"],self.agent_name(c["agent"])]).casefold() for c in cases}
+        current="Open"
+        last_order=None
+        def refresh():
+            nonlocal last_order
+            words=search.text().casefold().split()
+            if order.currentIndex()!=last_order:
+                last_order=order.currentIndex()
+                if last_order:
+                    ordered=sorted(cases,key=lambda c:c["number"],reverse=last_order==1)
+                else:
+                    ordered=sorted(cases,key=lambda c:(ranks[c["priority"]],deadlines.get(c["id"],float("inf")),c["number"]))
+                for c in ordered:
+                    widget=by_id[c["id"]]
+                    queue.removeWidget(widget)
+                    queue.addWidget(widget)
+            items={c["id"] for c in choices[current] if all(w in terms[c["id"]] for w in words)}
+            for key,widget in by_id.items():widget.setVisible(key in items)
+            blank.parentWidget().setVisible(not items)
+            if words:
+                message.setText("No matching cases")
+                hint.setText("Clear the search or try a different queue.")
+            else:
+                message.setText({"Open":"Your queue is clear","Needs review":"No reviews waiting","Urgent":"No urgent cases"}[current])
+                hint.setText("Add a record with its source and owner. "+short(chief["name"],22)+" can assign a specialist." if not s["cases"] else "Open All cases to search the full history.")
         def show_group(group):
+            nonlocal current
+            current=group
             for k,control in controls.items():
-                control.setObjectName("chosen" if k==group else "tab")
-                control.style().unpolish(control);control.style().polish(control)
-            visible={c["id"] for c in choices[group][:8]}
-            for case,widget in rows:widget.setVisible(case["id"] in visible)
-            blank.parentWidget().setVisible(not visible)
-            message.setText({"Open":"Your queue is clear","Needs review":"No reviews waiting","Urgent":"No urgent cases"}[group])
-            hint.setText("Add a record with its source and owner. "+short(chief["name"],22)+" can assign a specialist." if not s["cases"] else "Open All cases to search the full history.")
+                control.setChecked(k==group)
+            if search.text():search.clear()
+            else:refresh()
         for key,items in choices.items():
-            controls[key]=button(tabs,key+"   "+str(len(items)),lambda k=key:show_group(k),"tab")
+            control=button(tabs,key+"   "+str(len(items)),lambda k=key:show_group(k),"queueFilter")
+            control.setCheckable(True)
+            control.setMinimumHeight(56)
+            tabs.setStretch(tabs.count()-1,1)
+            controls[key]=control
+        search.textChanged.connect(refresh)
+        order.currentIndexChanged.connect(refresh)
         show_group("Open")
         h=row(b)
         label(h,"On duty",17,INK,True)
         label(h,len(team),13,MUTED)
         h.addStretch()
         button(h,"Manage team  →",lambda:self.go("team"),"link")
-        crew=box(b,gap=12)
+        crew=box(b,"card",12,gap=12)
         count=3 if self.width()>=1100 else 2
         for i,person in enumerate(team):
             if i%count==0:line=row(crew,gap=12)

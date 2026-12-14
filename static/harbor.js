@@ -152,49 +152,6 @@ function settingsTools(){
     <div class="plugbar">${btn("identity","Customize "+chief().name,"Pencil","secondary",chief().id)}
     ${btn("walk","Replay guide","CircleHelp","secondary","0") }${btn("motion4",motionLabel(),"Pause","bare")}</div></div></section>`;
 }
-function overview(){
-  const open=openCases(), review=open.filter(needsReview);
-  const group={"Open":open,"Needs review":review,"Urgent":open.filter(c=>c.priority==="Urgent")};
-  const items=group[inboxView].slice().sort((a,b)=>{
-    const rank=["Urgent","High","Normal","Low"];
-    return rank.indexOf(a.priority)-rank.indexOf(b.priority)||b.number-a.number;
-  });
-  const c=items.find(c=>c.id===activeID)||items[0];
-  const tabs=Object.entries(group).map(([key,all])=>[key,key+"  "+all.length]);
-  const top=`<div class="heading"><div><h1>Inbox</h1><p>${review.length?review.length+(review.length===1?" case needs":" cases need")+" your review.":open.length?"Open cases in priority order.":"No pending reviews."}</p></div>${addCase()}</div>`;
-  let content;
-  if(c){
-    const updates=[...c.messages,...c.work,...c.opinions].sort((a,b)=>b.at.localeCompare(a.at));
-    const last=updates[0];
-    content=`<div class="inbox">
-      <div class="inbox-list" aria-label="Case list">${items.map(item=>`<button data-act="peek" data-id="${item.id}" aria-pressed="${item===c}">
-        <small>${caseNumber(item)} · ${safe(item.priority)}</small>
-        <strong>${safe(item.title)}</strong>
-        <small>${safe(agent(item.agent).name)} · ${safe(item.state)}</small>
-      </button>`).join("")}</div>
-      <article class="reading" aria-live="polite">
-        <div class="wing"><small>${caseNumber(c)} &nbsp; / &nbsp; ${safe(c.group)}</small>${chip(c.state)}</div>
-        <h2>${safe(c.title)}</h2>
-        <p>Owner &nbsp; ${safe(c.owner)} &nbsp; · &nbsp; Assigned to ${safe(agent(c.agent).name)}</p>
-        <h3>${safe(c.source)}</h3><p class="excerpt">${safe(c.notes)}</p>
-        ${last?`<div class="recent"><b>${safe(agent(last.author).name)}</b> <small>${when(last.at)}</small><p class="excerpt">${safe(last.text)}</p></div>`:""}
-        <div class="actions">${btn("case",needsReview(c)?"Review case":"Open case","","primary",c.id)}
-        ${btn("nav","Chat with "+chief().name,"","bare","chiefchat")}</div>
-      </article></div>`;
-  }else if(open.length){
-    content=`<div class="clear"><h2>${inboxView==="Urgent"?"No urgent cases":"No cases waiting for review"}</h2>
-      ${btn("inbox","Show open cases","","secondary","Open")}</div>`;
-  }else{
-    content=`<div class="clear"><h2>${state.cases.length?"You’re all caught up.":"Start with a sample review"}</h2>
-      <p>${state.cases.length?"Open All cases to see past decisions.":"One of four access approvals is missing. See how "+chiefName()+" assigns a specialist and prepares the record for review."}</p>
-      <div class="actions">${state.cases.length?btn("nav","All cases","","secondary","cases"):btn("sample","Try sample case")}
-      ${btn("nav","Chat with "+chief().name,"","bare","chiefchat")}</div></div>`;
-  }
-  return top+monitorCard()+(open.length?switches(tabs,inboxView,"inbox"):"")+content+
-    dueWork()+pluginStrip()+
-    `<section class="recents"><div class="wing"><h2>Recent activity</h2>${btn("nav","View all","","bare","activity")}</div>${events(3)}</section>`;
-}
-
 function inferredWorkflow(text){
   for(const [match,group] of [[/\b(ai|llm|model|consent)\b/i,"AI security"],[/access|permission|approval|account/i,"Access review"],[/handoff|incident|timeline/i,"Incident handoff"],[/alert|notification|triage/i,"Alert review"],[/release|fix|remediation/i,"Fix verification"],[/control|backup|attestation/i,"Control review"]]){
     if(match.test(text))return group;
@@ -266,7 +223,9 @@ async function harborClick(action,id,origin){
       document.querySelectorAll('[data-act="motion"],[data-act="motion4"]').forEach(el=>{el.textContent=motionLabel();});
       drawCrew(tick);break;
     }
-    case "inbox":inboxView=id;activeID="";render();break;
+    case "clearQueue":
+      inboxQuery="";render();document.querySelector("#queue-search")?.focus();break;
+    case "inbox":inboxQuery="";inboxView=id;activeID="";render();break;
     case "peek":{
       activeID=id;
       const offset=$(".inbox-list").scrollTop;

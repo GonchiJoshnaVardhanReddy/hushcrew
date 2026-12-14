@@ -59,7 +59,7 @@ async function sendCommand(action,values) {
 
 function reset(){
   document.body.classList.remove("menu");
-  panel.close(); panel.innerHTML=""; inboxView="Open"; page="desk"; activeID=""; step=1; selected=""; query="";
+  panel.close(); panel.innerHTML=""; inboxQuery=""; inboxOrder="Priority"; inboxView="Open"; page="desk"; activeID=""; step=1; selected=""; query="";
   feedReport=null;feedView="All";resetHarbor(); board="Pending";shelf="All";linking=false;toast.hidden=true;toast.textContent="";draftSetup={}; previousForm={}; attachment=null; catalog={}; serverID=""; filter="All";
 }
 async function run(fn) {
@@ -80,6 +80,7 @@ function dialog(title,body) {
 function go(next="desk",id=""){
   toast.hidden=true;
   caseTab="brief"; page=next; activeID=id; panel.close(); document.body.classList.remove("menu");
+  if(next!=="desk")inboxQuery="";
   if(next!=="cases"){filter="All";query="";}
   render(); window.scrollTo(0,0);
 }

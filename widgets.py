@@ -103,6 +103,13 @@ QPushButton#link,QPushButton#chosen{{color:{text_color(PURPLE)};}}
 QPushButton:hover,QPushButton#nav:hover,QPushButton#tab:hover,QPushButton#flat:hover,QPushButton#link:hover,QPushButton#chosen,QPushButton#primary:hover,QPushButton#lime:hover,QFrame#issue:hover,QFrame#crewRow:hover,QFrame#onWatch{{background:{selected};color:{ink};}}
 QLineEdit,QPlainTextEdit,QSpinBox,QComboBox,QTextEdit{{background:{pane};color:{ink};border-color:{line};border-radius:10px;}}
 """
+    glass+=f"""
+QPushButton#queueFilter{{min-height:38px;background:{pane};color:{ink};border:1px solid {line};border-radius:14px;font-size:15px;font-weight:bold;}}
+QPushButton#queueFilter:hover{{border-color:#8193ff;}}
+QPushButton#queueFilter:checked,QPushButton#primary{{color:white;border-color:#4657da;background:qlineargradient(x1:0,y1:0,x2:1,y2:1,stop:0 #273bae,stop:1 #5868ee);}}
+QPushButton#queueFilter:focus{{border:2px solid #8b9afc;}}
+QPushButton#selected{{background:{selected};color:{ink};border-color:{line};border-radius:10px;}}
+"""
     pal=app.palette()
     for role,value in ((G.QPalette.Window,bg),(G.QPalette.Base,bg),(G.QPalette.Text,ink),
             (G.QPalette.ButtonText,ink),(G.QPalette.Button,bg),(G.QPalette.WindowText,ink),

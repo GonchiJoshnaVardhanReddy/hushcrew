@@ -211,6 +211,12 @@ def main():
         d.resize(980,680)
         for key in ["ship"]+[k for k,_,_ in NAV]+["case","connections","agent","notes"]:
             d.go(key,case["id"] if key=="case" else d.chief()["id"])
+            if key=="overview":
+                search=d.body.findChild(W.QLineEdit)
+                search.setText("no-match-000")
+                assert not any(w.isVisible() for w in d.body.findChildren(W.QFrame,"issue"))
+                search.clear()
+                d.body.findChild(W.QComboBox).setCurrentIndex(1)
             settle(d)
             assert not d.grab().isNull()
         d.close()

@@ -4,7 +4,7 @@ A local security review workspace for a small team. Give your chief a record, an
 
 [Technical guide and workflow diagrams](documents/README.md) · [Download the PDF](documents/Hushcrew-Technical-Guide.pdf)
 
-[Download the offline demo](https://github.com/GonchiJoshnaVardhanReddy/hushcrew/raw/refs/heads/main/docs/hushcrew-Preview.html) · [See the inbox](docs/screens/Inbox.png) · [Native desktop](docs/screens/Desktop.png) · [User guide](HELP.md)
+[Download the offline demo](https://github.com/GonchiJoshnaVardhanReddy/hushcrew/raw/refs/heads/main/docs/hushcrew-Preview.html) · [Light inbox](docs/screens/Inbox.jpg) · [Dark inbox](docs/screens/Inbox-dark.jpg) · [Native desktop](docs/screens/Desktop.png) · [User guide](HELP.md)
 
 ![Hushcrew model selection with Lora holding an envelope at the right edge of the window](docs/screens/Connections.jpg)
 
@@ -75,3 +75,9 @@ To try the interface without a workspace, download [hushcrew-Preview.html](docs/
 This version reviews records you supply. By default local folders are checked while the workspace is open, unlocked and idle. The optional worker automates intake and review. This single-owner pilot requires human sign-off and cannot remediate remote systems. Connected services can receive relevant context. Keep secrets out of records and personality notes. Back up your workspace when the app is closed. Uninstalling preserves local records.
 
 [Development and testing](START-HERE.md) · [Command reference](API.md) · [Design review](design-qa.md)
+
+## Inbox development
+
+The browser inbox and chief’s work queue use strict TypeScript 7 in `static/shift.ts`. The browser loads the generated JavaScript directly. The native desktop uses Qt 6. Both clients keep the existing Python review engine. Search stays local and checks case IDs, titles, owners, agents, groups, sources, priorities and states. Selecting another queue clears the search. Priority sorts by severity, then acknowledgment deadline, then oldest case number.
+
+Use Node 24, npm and Python 3 for frontend development. Run `npm ci`, edit the TypeScript source, then run `npm run build` and `npm test`. Commit the generated `static/shift.js` and `docs/hushcrew-Preview.html` with source changes. Users opening the offline demo need only a browser.

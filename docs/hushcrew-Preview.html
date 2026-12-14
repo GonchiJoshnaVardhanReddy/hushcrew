@@ -570,6 +570,70 @@ dialog::backdrop{background:#0b133836;backdrop-filter:blur(7px)}
 .shift-run small{display:block;margin-top:3px}.shift-mode{margin-top:14px;border-top:1px solid var(--line);padding-top:12px}
 @media(max-width:1120px){.chief-workspace{grid-template-columns:1fr}.shift-panel{border-left:0;border-top:1px solid var(--line);padding:20px 0 0}.shift-panel dl{justify-content:flex-start;gap:42px}}
 
+/* Shift workspace */
+:root{--accent:#364ddd;--accent-ink:#fff;--tint:#4058ed12;--warning:#9b5206;--alarm:#ba2845}
+:root[data-theme=dark]{--accent:#b4c0ff;--accent-ink:#151d44;--tint:#8398ff24;--warning:#ffbf75;--alarm:#ff95aa}
+.body .primary,.body .primary:hover{background:var(--accent);color:var(--accent-ink);border-radius:12px;padding-inline:19px}
+.side .nav{border-radius:10px}
+.side .nav.here,.side .nav.here:hover{background:var(--tint);color:var(--accent);font-weight:700;box-shadow:none}
+.side .nav.here em{background:var(--accent);color:var(--accent-ink);padding:2px 7px;border-radius:8px}
+.body .content{padding-top:26px}
+.content:has(.queue-tabs) .heading{margin-bottom:19px}
+.queue-tabs,.queue-tools{display:grid;gap:14px;margin:0 0 18px;grid-template-columns:repeat(3,minmax(0,1fr))}
+.queue-tabs button,.queue-tools label,.queue-tools select{
+  background:var(--glass);color:var(--ink);border:1px solid var(--edge);box-shadow:var(--shadow);
+  backdrop-filter:blur(18px);border-radius:16px;display:flex;align-items:center;gap:12px;
+  min-width:0;justify-content:flex-start;padding:16px 20px;font-size:14px;font-weight:400}
+.queue-tabs button{isolation:isolate;position:relative;overflow:hidden}
+.queue-tabs b{margin-left:auto;font-size:27px;letter-spacing:-.04em;font-variant-numeric:tabular-nums}
+.queue-tabs svg,.queue-tools svg{width:20px;height:20px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linejoin:round;stroke-linecap:round;flex:none}
+.queue-tabs svg{color:var(--accent)}
+.queue-tabs button:nth-child(2) svg{color:var(--warning)}
+.queue-tabs button:last-child svg{color:var(--alarm)}
+.queue-tabs button:hover{border-color:var(--accent)}
+.queue-tabs [aria-pressed=true]{color:white;background:linear-gradient(115deg,#273bae,#4857db 75%,#687af5);box-shadow:0 5px 14px #283b9f28;border-color:#ffffff30}
+.queue-tabs [aria-pressed=true] svg{color:inherit}
+.queue-tabs [aria-pressed=true]::after{content:"";position:absolute;inset:0;z-index:-1;background:repeating-radial-gradient(ellipse 50% 190% at 97% 153%,transparent 0 8px,#ffffff26 9px,transparent 10px);mask-image:linear-gradient(90deg,transparent 28%,black 82%,transparent)}
+.queue-tools{grid-template-columns:minmax(0,1fr) auto;gap:10px;margin-bottom:12px}
+.queue-tools label,.queue-tools select{border-radius:12px;padding:0 14px;height:42px;font-size:13px;color:var(--soft);margin:0}
+.queue-tools label{flex-direction:row}
+.queue-tools label:focus-within{outline:2px solid var(--accent)}
+.queue-tools svg{width:16px}
+.queue-tools input,.queue-tools input:focus{padding:0;min-width:0;flex:1;background:transparent;color:var(--ink);border:none;outline:none;box-shadow:none;font:inherit;margin:0}
+.queue-tools input::placeholder{color:var(--grey);opacity:1}
+.queue-tools select{width:auto;padding-right:22px}
+.queue-tools option{background:var(--pane)}
+#queue-body .inbox{padding:0;overflow:hidden;grid-template-columns:minmax(240px,34%) minmax(0,1fr)}
+#queue-body .inbox-list{padding:12px;max-height:65vh}
+#queue-body .inbox-list button{padding:16px;gap:7px;border:1px solid transparent;margin-bottom:4px;overflow-wrap:anywhere}
+#queue-body .inbox-list button:hover{background:var(--frost)}
+#queue-body .inbox-list button[aria-pressed=true]{background:var(--tint);border-color:color-mix(in srgb,var(--accent) 26%,transparent)}
+.case-key{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;font-variant-numeric:tabular-nums;gap:6px}
+.case-key span{display:flex;align-items:center;gap:6px}
+.case-key span::before{content:"";background:currentColor;width:7px;height:7px;border-radius:50%}
+[data-priority=High]{color:var(--warning)}[data-priority=Urgent]{color:var(--alarm)}[data-priority=Normal]{color:var(--accent)}
+#queue-body .reading{background:var(--frost);padding:clamp(18px,2.2vw,36px);overflow-wrap:anywhere}
+.case-byline{display:flex;align-items:center;gap:9px;flex-wrap:wrap;color:var(--grey);font-size:13px;margin:12px 0}
+.case-byline .pixel{width:32px;height:36px}.case-byline b{color:var(--ink)}
+.case-byline span:last-child{padding-left:12px;border-left:1px solid var(--line)}
+.queue-next{background:var(--tint);padding:12px 16px;border-radius:12px;font-size:14px;margin-top:18px;line-height:1.55}
+.queue-next b{display:block;color:var(--accent);font-size:12px}
+@media(prefers-reduced-motion:no-preference){
+ .queue-tabs button,.side .nav,#queue-body .inbox-list button{transition:background-color .15s,border-color .15s,box-shadow .15s}
+ body:not(.paused) #queue-body .reading{animation:read-in .18s ease-out}
+ @keyframes read-in{from{opacity:.65;transform:translateY(3px)}}
+}
+@media(max-width:1100px){.queue-tabs button{padding:14px 12px;gap:7px}}
+@media(max-width:800px){
+ #queue-body .inbox{display:block}
+ #queue-body .inbox-list{max-height:220px;margin:0;padding:8px}
+ #queue-body .reading{border:0;border-top:1px solid var(--line)}
+ .queue-tabs{gap:7px}.queue-tabs button{font-size:12px;flex-flow:column-reverse;gap:3px;padding:12px 2px;border-radius:12px}
+ .queue-tabs svg{display:none}.queue-tabs b{margin:0;font-size:22px}
+ .queue-tools label,.queue-tools select{padding:0 8px;gap:6px}
+ .queue-tools input{font-size:16px}
+}
+
 .trybar{padding:9px 3vw;display:flex;flex-wrap:wrap;align-items:center;gap:9px;background:#eef2ff;color:#101633;font-weight:400;font-size:12px}
 .trybar span{flex:1;min-width:155px}.trybar button{padding:6px 11px;font-size:12px;color:#2645cc}
 .trybar button:hover{background:#dfe6ff}.entry{min-height:calc(100svh - 50px)}
@@ -593,7 +657,7 @@ dialog::backdrop{background:#0b133836;backdrop-filter:blur(7px)}
 
 
 
-function rankShift(items            , deadlines           )             {
+function rankShift                     (items    , deadlines           )     {
   const rank                          = {Urgent:0,High:1,Normal:2,Low:3};
   const due = new Map(deadlines.map(d=>[d.id,d.deadline]         ));
   const time=(c          )=>due.get(c.id)??Number.MAX_SAFE_INTEGER;
@@ -621,6 +685,123 @@ function shiftPanel()        {
     ${runs.map(r=>`<div class="shift-run"><div><b>${safe(agent(r.agent)?.name||"Previous agent")}</b><small>${safe(r.kind)}</small></div><small>${safe(r.status)}</small></div>`).join("")||"<p>Recent reviews will appear here.</p>"}
     <div class="shift-mode">${btn("nav",preferences().continuous?"Continuous review on":"Review settings","","bare","settings")}</div>
   </aside>`;
+}
+
+// Only the search results are replaced while typing, keeping focus and IME state intact.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+let inboxQuery="", inboxOrder="Priority";
+function inboxGroups(){
+  const open=openCases();
+  return {Open:open,"Needs review":open.filter(needsReview),Urgent:open.filter(c=>c.priority==="Urgent")};
+}
+function selectQueue(cases            ,query       ,order       )            {
+  const terms=query.toLowerCase().trim().split(/\s+/);
+  const shown=cases.filter(c=>{
+    const text=[caseNumber(c),c.title,c.owner,c.source,c.group,c.priority,c.state,agent(c.agent)?.name].join(" ").toLowerCase();
+    return terms.every(term=>text.includes(term));
+  });
+  if(order==="Newest")return shown.sort((a,b)=>b.number-a.number);
+  if(order==="Oldest")return shown.sort((a,b)=>a.number-b.number);
+  return rankShift(shown,state.operations?.attention||[]);
+}
+function queueControls(groups                               )       {
+  const icons=[
+    "M3 7l9-4 9 4-9 4z M3 12l9 4 9-4 M3 17l9 4 9-4",
+    "M5 4h14v16H5z M9 12l2 2 4-5",
+    "M12 3L2 20h20z M12 10v4 M12 17v.2"
+  ];
+  return `<div class="queue-tabs" role="group" aria-label="Filter inbox">
+    ${Object.entries(groups).map(([key,items],i)=>`<button data-act="inbox" aria-pressed="${key===inboxView}" data-id="${key}">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="${icons[i]}"/></svg>
+      <span>${key}</span><b>${items.length}</b></button>`).join("")}
+    </div><div class="queue-tools"><label>
+    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="M15 15l6 6"/></svg>
+    <input type="search" id="queue-search" autocomplete="off" aria-label="Search this queue by case, owner or agent" placeholder="Search queue" value="${safe(inboxQuery)}"></label>
+    <select aria-label="Sort cases" id="queue-order">${["Priority","Newest","Oldest"].map(x=>`<option${x===inboxOrder?" selected":""}>${x}</option>`).join("")}</select></div>`;
+}
+function queueBody(group            )       {
+  const items=selectQueue(group,inboxQuery,inboxOrder);
+  const c=items.find(c=>c.id===activeID)||items[0];
+  if(!c){
+    if(inboxQuery.trim())return `<div class="clear" role="status"><h2>No matching cases</h2>${btn("clearQueue","Clear search")}</div>`;
+    return `<div class="clear"><h2>${inboxView==="Urgent"?"No urgent cases":"No cases waiting for review"}</h2>
+      ${btn("inbox","Show open cases","","secondary","Open")}</div>`;
+  }
+  const last=[...c.messages,...c.work,...c.opinions].sort((a,b)=>b.at.localeCompare(a.at))[0];
+  const person=agent(c.agent);
+  const next=state.plans?.[c.id]?.next;
+  return `<div class="inbox">
+    <div class="inbox-list" aria-label="Case list">${items.map(item=>`<button data-act="peek" data-id="${safe(item.id)}" aria-pressed="${item===c}">
+      <small class="case-key">${caseNumber(item)} <span data-priority="${safe(item.priority)}">${safe(item.priority)}</span></small>
+      <strong>${safe(item.title)}</strong>
+      <small>${safe(agent(item.agent)?.name)} · ${safe(item.state)}</small>
+    </button>`).join("")}</div>
+    <article class="reading" aria-live="polite">
+      <div class="wing"><small>${caseNumber(c)} &nbsp; / &nbsp; ${safe(c.group)}</small>${chip(c.state)}</div>
+      <h2>${safe(c.title)}</h2>
+      <div class="case-byline">${person?sprite(person.role):""}<span>Assigned to <b>${safe(person?.name)}</b></span><span>Owner <b>${safe(c.owner)}</b></span></div>
+      <h3>${safe(c.source)}</h3><p class="excerpt">${safe(c.notes)}</p>
+      ${next?`<div class="queue-next"><b>Next · ${safe(next.owner)}</b> ${safe(next.title)}</div>`:""}
+      ${last?`<div class="recent"><b>${safe(agent(last.author)?.name||"Previous agent")}</b> <small>${when(last.at)}</small><p class="excerpt">${safe(last.text)}</p></div>`:""}
+      <div class="actions">${btn("case",needsReview(c)?"Review case":"Open case","","primary",c.id)}
+      ${btn("nav","Chat with "+chief().name,"","bare","chiefchat")}</div>
+    </article></div>`;
+}
+function updateQueue(){
+  const body=document.querySelector("#queue-body");
+  if(!body)return;
+  activeID="";
+  body.innerHTML=queueBody(inboxGroups()[inboxView]);
+  drawCrew();
+}
+document.addEventListener("input",event=>{
+  const target=event.target;
+  if(target instanceof HTMLInputElement && target.id==="queue-search"){
+    inboxQuery=target.value;
+    updateQueue();
+  }
+});
+document.addEventListener("change",event=>{
+  const target=event.target;
+  if(target instanceof HTMLSelectElement && target.id==="queue-order"){
+    inboxOrder=target.value;
+    updateQueue();
+  }
+});
+
+function overview()       {
+  const groups=inboxGroups(),open=groups.Open,review=groups["Needs review"];
+  const top=`<div class="heading"><div><h1>Inbox</h1><p>${review.length?review.length+(review.length===1?" case needs":" cases need")+" your review.":open.length?"Open cases in priority order.":"No pending reviews."}</p></div>${addCase()}</div>`;
+  let content;
+  if(open.length){
+    content=queueControls(groups)+'<div id="queue-body">'+queueBody(groups[inboxView])+'</div>';
+  }else{
+    content=`<div class="clear"><h2>${state.cases.length?"You’re all caught up.":"Start with a sample review"}</h2>
+      <p>${state.cases.length?"Open All cases to see past decisions.":"One of four access approvals is missing. See how "+chiefName()+" assigns a specialist and prepares the record for review."}</p>
+      <div class="actions">${state.cases.length?btn("nav","All cases","","secondary","cases"):btn("sample","Try sample case")}
+      ${btn("nav","Chat with "+chief().name,"","bare","chiefchat")}</div></div>`;
+  }
+  return top+monitorCard()+content+
+    dueWork()+pluginStrip()+
+    `<section class="recents"><div class="wing"><h2>Recent activity</h2>${btn("nav","View all","","bare","activity")}</div>${events(3)}</section>`;
 }
 
 "use strict";
@@ -1561,49 +1742,6 @@ function settingsTools(){
     <div class="plugbar">${btn("identity","Customize "+chief().name,"Pencil","secondary",chief().id)}
     ${btn("walk","Replay guide","CircleHelp","secondary","0") }${btn("motion4",motionLabel(),"Pause","bare")}</div></div></section>`;
 }
-function overview(){
-  const open=openCases(), review=open.filter(needsReview);
-  const group={"Open":open,"Needs review":review,"Urgent":open.filter(c=>c.priority==="Urgent")};
-  const items=group[inboxView].slice().sort((a,b)=>{
-    const rank=["Urgent","High","Normal","Low"];
-    return rank.indexOf(a.priority)-rank.indexOf(b.priority)||b.number-a.number;
-  });
-  const c=items.find(c=>c.id===activeID)||items[0];
-  const tabs=Object.entries(group).map(([key,all])=>[key,key+"  "+all.length]);
-  const top=`<div class="heading"><div><h1>Inbox</h1><p>${review.length?review.length+(review.length===1?" case needs":" cases need")+" your review.":open.length?"Open cases in priority order.":"No pending reviews."}</p></div>${addCase()}</div>`;
-  let content;
-  if(c){
-    const updates=[...c.messages,...c.work,...c.opinions].sort((a,b)=>b.at.localeCompare(a.at));
-    const last=updates[0];
-    content=`<div class="inbox">
-      <div class="inbox-list" aria-label="Case list">${items.map(item=>`<button data-act="peek" data-id="${item.id}" aria-pressed="${item===c}">
-        <small>${caseNumber(item)} · ${safe(item.priority)}</small>
-        <strong>${safe(item.title)}</strong>
-        <small>${safe(agent(item.agent).name)} · ${safe(item.state)}</small>
-      </button>`).join("")}</div>
-      <article class="reading" aria-live="polite">
-        <div class="wing"><small>${caseNumber(c)} &nbsp; / &nbsp; ${safe(c.group)}</small>${chip(c.state)}</div>
-        <h2>${safe(c.title)}</h2>
-        <p>Owner &nbsp; ${safe(c.owner)} &nbsp; · &nbsp; Assigned to ${safe(agent(c.agent).name)}</p>
-        <h3>${safe(c.source)}</h3><p class="excerpt">${safe(c.notes)}</p>
-        ${last?`<div class="recent"><b>${safe(agent(last.author).name)}</b> <small>${when(last.at)}</small><p class="excerpt">${safe(last.text)}</p></div>`:""}
-        <div class="actions">${btn("case",needsReview(c)?"Review case":"Open case","","primary",c.id)}
-        ${btn("nav","Chat with "+chief().name,"","bare","chiefchat")}</div>
-      </article></div>`;
-  }else if(open.length){
-    content=`<div class="clear"><h2>${inboxView==="Urgent"?"No urgent cases":"No cases waiting for review"}</h2>
-      ${btn("inbox","Show open cases","","secondary","Open")}</div>`;
-  }else{
-    content=`<div class="clear"><h2>${state.cases.length?"You’re all caught up.":"Start with a sample review"}</h2>
-      <p>${state.cases.length?"Open All cases to see past decisions.":"One of four access approvals is missing. See how "+chiefName()+" assigns a specialist and prepares the record for review."}</p>
-      <div class="actions">${state.cases.length?btn("nav","All cases","","secondary","cases"):btn("sample","Try sample case")}
-      ${btn("nav","Chat with "+chief().name,"","bare","chiefchat")}</div></div>`;
-  }
-  return top+monitorCard()+(open.length?switches(tabs,inboxView,"inbox"):"")+content+
-    dueWork()+pluginStrip()+
-    `<section class="recents"><div class="wing"><h2>Recent activity</h2>${btn("nav","View all","","bare","activity")}</div>${events(3)}</section>`;
-}
-
 function inferredWorkflow(text){
   for(const [match,group] of [[/\b(ai|llm|model|consent)\b/i,"AI security"],[/access|permission|approval|account/i,"Access review"],[/handoff|incident|timeline/i,"Incident handoff"],[/alert|notification|triage/i,"Alert review"],[/release|fix|remediation/i,"Fix verification"],[/control|backup|attestation/i,"Control review"]]){
     if(match.test(text))return group;
@@ -1675,7 +1813,9 @@ async function harborClick(action,id,origin){
       document.querySelectorAll('[data-act="motion"],[data-act="motion4"]').forEach(el=>{el.textContent=motionLabel();});
       drawCrew(tick);break;
     }
-    case "inbox":inboxView=id;activeID="";render();break;
+    case "clearQueue":
+      inboxQuery="";render();document.querySelector("#queue-search")?.focus();break;
+    case "inbox":inboxQuery="";inboxView=id;activeID="";render();break;
     case "peek":{
       activeID=id;
       const offset=$(".inbox-list").scrollTop;
@@ -1805,7 +1945,7 @@ function tell(message) {
 
 function reset(){
   document.body.classList.remove("menu");
-  panel.close(); panel.innerHTML=""; inboxView="Open"; page="desk"; activeID=""; step=1; selected=""; query="";
+  panel.close(); panel.innerHTML=""; inboxQuery=""; inboxOrder="Priority"; inboxView="Open"; page="desk"; activeID=""; step=1; selected=""; query="";
   feedReport=null;feedView="All";resetHarbor(); board="Pending";shelf="All";linking=false;toast.hidden=true;toast.textContent="";draftSetup={}; previousForm={}; attachment=null; catalog={}; serverID=""; filter="All";
 }
 async function run(fn) {
@@ -1826,6 +1966,7 @@ function dialog(title,body) {
 function go(next="desk",id=""){
   toast.hidden=true;
   caseTab="brief"; page=next; activeID=id; panel.close(); document.body.classList.remove("menu");
+  if(next!=="desk")inboxQuery="";
   if(next!=="cases"){filter="All";query="";}
   render(); window.scrollTo(0,0);
 }

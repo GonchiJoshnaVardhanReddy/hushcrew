@@ -42,3 +42,12 @@ for(let id=0;id<10;id++){
 assert.equal(new Set(frames.map(x=>JSON.stringify(x))).size,10);
 if(process.argv.includes("--frames")) console.log(JSON.stringify(frames));
 else console.log(views.length+" views, 7 dialogs, 8 tabs, 10 unique crew and working frames passed.");
+
+// Filtering works across fields and sorting must preserve the source records.
+const before=run('JSON.stringify(state.cases)');
+assert.equal(run('selectQueue(openCases(),"VEGA sec-003","Priority").length'),1);
+assert.equal(run('selectQueue(openCases(),"missing-search-term","Newest").length'),0);
+assert.equal(run('selectQueue(openCases(),"","Newest")[0].number'),4);
+assert.equal(run('selectQueue(openCases(),"","Oldest")[0].number'),2);
+assert.equal(run('selectQueue(openCases(),"","Priority")[0].priority'),"High");
+assert.equal(run('JSON.stringify(state.cases)'),before);

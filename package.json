@@ -3,6 +3,12 @@
   "version": "0.11.0",
   "private": true,
   "scripts": {
-    "dev": "python3 examples/preview_server.py"
+    "dev": "python3 examples/preview_server.py",
+    "typecheck": "tsc --noEmit --strict --target es2023 static/shift.ts",
+    "build": "npm run typecheck && node tests/build-shift.mjs && python3 examples/build_playground.py",
+    "test": "npm run typecheck && node tests/build-shift.mjs --check && node tests/check_ui.js && node tests/check_playground.js"
+  },
+  "devDependencies": {
+    "typescript": "7.0.2"
   }
 }

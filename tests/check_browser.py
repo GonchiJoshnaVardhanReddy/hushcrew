@@ -105,6 +105,10 @@ def exercise(url):
                 if key=="desk":
                     action("inbox","Urgent")
                     action("inbox","Open")
+                    get("#queue-search").fill("no-match-000")
+                    action("clearQueue")
+                    assert get("#queue-search").input_value()==""
+                    get("#queue-order").select_option("Newest")
                     action("peek")
                 if key=="chiefchat":
                     fill("message","Who’s on the team?")
