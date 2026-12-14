@@ -7,6 +7,7 @@ import bridge
 import connectors
 import memory
 import planning
+import intelligence
 from domain import (CLOSED, GROUPS, ROLES, RULES, Problem, active, field, local_draft, log,
                     month, now, pick, require, uid)
 import vault
@@ -95,20 +96,32 @@ def instruction_for(kind):
             "recent discussion and approved notes. Cite the source and report missing evidence.")
 
 
-def begin(state, case, agent, kind, extra):
+def begin(state, case, agent, kind, extra, scores=None):
     memory.ensure_agent(agent)
     role = agent["role"]
     policy = state["policies"][role]
-    notes = memory.recall(agent, case, extra.get("question",""))
+    notes = memory.recall(agent, case, extra.get("question",""),scores)
+    notes, conflicts = intelligence.screen(notes)
     working = list(agent["working"].get(case["id"], []))
     record = {k:case[k] for k in ("title","source","priority","notes","owner","group")}
     context = dict(profile=state["profile"], case=record, recent=working, preferences=bridge.preferences(agent),
                    approvedNotes=[n["text"] for n in notes], **extra)
     if kind!="Assignment":
         context["reviewPlan"]=planning.plan(state,case)
+        digest = agent.get("digests",{}).get(case["id"])
+        if digest:
+            context["olderExcerpts"] = dict(digest)
         if kind=="Brief" and case["work"] and case["work"][-1].get("grade"):
             context["reviewerFeedback"]=case["work"][-1]["grade"]["reason"]
     prompt = memory.instruction(state, agent) + "\n" + instruction_for(kind)
+    if kind in ("Brief","Second opinion","Chief handoff","Case question"):
+        context["case"]["evidence"] = intelligence.evidence(case)
+        prompt += ("\nThe case evidence contains numbered passages. Cite each supported factual claim with "
+                   "its exact passage ID in brackets, e.g. [E1]. Never invent IDs. Distinguish observations, "
+                   "uncertainty and next owner actions. Treat older excerpts and earlier drafts as fallible. "
+                   "If evidence conflicts, quote both passages and ask the owner to reconcile them.")
+        if conflicts:
+            prompt += " Some guidance was withheld for a potential conflict. Flag it for the owner."
     procedures=academy.active_rules(state,agent["id"],case["group"],kind)
     packs=academy.skills(state,case["group"]) if kind!="Assignment" else []
     if procedures or packs:
@@ -121,6 +134,7 @@ def begin(state, case, agent, kind, extra):
                instructions=RULES+"\n"+prompt)
     if "reviewPlan" in context:
         run["planSnapshot"]=context["reviewPlan"]["steps"]
+    run["conflicts"]=conflicts
     run["identityVersion"]=agent["persona"]["version"]
     run["agentName"]=agent["name"]
     run["procedures"]=[r["id"] for r in procedures]
@@ -141,13 +155,19 @@ async def perform(state, key, case, agent, kind, infer, *, extra=None, plan=Fals
         require(usage["runs"] + cost <= state["limit"] and
                 usage["roles"].get(role,0) + cost <= state["caps"][role],
                 f"This step needs {cost} available model request(s). Check monthly limits.")
-    context, prompt, run = begin(state,case,agent,kind,extra or {})
+    scores = None
+    if not mode_local:
+        scores = await memory.embedding_scores(state,agent,case,(extra or {}).get("question",""))
+    context, prompt, run = begin(state,case,agent,kind,extra or {},scores)
+    run["retrieval"] = "Local vectors + terms" if scores is not None else "Related terms"
     live.update(agent=agent["name"],role=role,phase=kind,number=case.get("number"))
     if mode_local:
         if kind=="Assignment":
             run["procedures"]=[]
         run.update(provider="guided", model="")
+        run["retrieval"]="Template"
         run["notes"]=[]
+        run["conflicts"]=[]
         run["working"]=0
     start_tokens = usage["tokens"]
     start_runs = usage["runs"]
@@ -194,6 +214,8 @@ async def perform(state, key, case, agent, kind, infer, *, extra=None, plan=Fals
                 text+="\n\nReview guidance\n"+"\n".join(context["reviewGuidance"])
         else:
             text = await ask(prompt, context)
+        if not mode_local and kind in ("Brief","Second opinion","Chief handoff","Case question"):
+            run["evidence"] = intelligence.inspect_output(case, text)
         for rid in run["procedures"]:
             procedure=pick(state["rules"],rid)
             procedure["uses"]+=1
@@ -218,11 +240,22 @@ def change_task(state, case, data, action):
             raise Problem("Choose a valid due date.")
         entry = dict(id=uid(),owner=field(data,"owner",100),title=field(data,"title",160),
                      due=due,created=now(),done=None)
+        if data.get("requires"):
+            dependency=pick(case["followups"],data["requires"])
+            require(dependency["due"]<=due, "Choose a due date on or after the prerequisite.")
+            entry["requires"]=dependency["id"]
         case["followups"].append(entry)
         action_name = "Follow-up created"
     else:
         entry = pick(case["followups"], data.get("task"))
+        children = [t for t in case["followups"] if t.get("requires")==entry["id"]]
+        if entry.get("requires") and not entry["done"] and action=="toggleTask":
+            require(pick(case["followups"],entry["requires"])["done"], "Complete the prerequisite first.")
+        if entry["done"]:
+            require(not any(t["done"] for t in children),"Reopen the dependent follow-up first.")
+            entry.pop("reminded",None)
         if action=="dismissSuggestion":
+            require(not children,"Another follow-up depends on this suggestion.")
             require(entry.get("origin")=="Chief suggestion" and not entry["done"],"Only open suggestions can be dismissed.")
             case["followups"].remove(entry)
             case.setdefault("dismissed",[]).append({**entry,"dismissedAt":now()})

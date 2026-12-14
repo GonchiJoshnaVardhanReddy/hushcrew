@@ -146,6 +146,8 @@ async def models(s, provider, key=""):
 async def complete(s, instruction, payload):
     provider, model = s["provider"], s["model"]
     prompt = RULES + "\n" + instruction
+    if isinstance(payload.get("case"),dict) and payload["case"].get("evidence"):
+        payload = {**payload,"case":{k:v for k,v in payload["case"].items() if k!="notes"}}
     context = json.dumps(payload, ensure_ascii=False)
     async with client() as http:
         if provider == "ollama":

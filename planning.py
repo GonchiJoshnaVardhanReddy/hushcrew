@@ -26,7 +26,10 @@ def plan(s,c):
     pending=sorted((t for t in c.get("followups",[]) if not t["done"]),key=lambda t:t["due"])
     next_step=next((x for x in steps if not x["done"]),None)
     if pending and next_step==steps[-1]:
-        next_step=dict(title="Review outstanding to-dos",owner=c["owner"],done=False)
+        waiting={t["id"] for t in pending}
+        first=next((t for t in pending if t.get("requires") not in waiting),None)
+        next_step=dict(title=first["title"],owner=first["owner"],done=False) if first else dict(
+            title="Review outstanding to-dos",owner=c["owner"],done=False)
     return dict(steps=steps,next=None if decision else next_step,outstanding=len(pending),
                 version=c.get("evidenceVersion",0)+1)
 

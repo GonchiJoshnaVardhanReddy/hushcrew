@@ -51,6 +51,31 @@ class Connections(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(await providers.complete(s,"summary",{}),("Test",0))
         self.assertNotIn("renewed",str(domain.public(s)))
 
+    async def test_embedding_recall_is_local_scoped_and_optional(self):
+        import memory, os
+        agent=dict(role="access",lessons=[
+            dict(id="n",text="Manager confirmation",scope="All workflows",pinned=False),
+            dict(id="x",text="Unrelated private note",scope="AI security",pinned=True),
+            dict(id="y",text="Old note",scope="All workflows",expires="2001-01-01",pinned=True)])
+        case=dict(title="Consent",group="Access review",notes="Pending")
+        calls=[]
+        def respond(request):
+            self.assertEqual(request.url.host,"127.0.0.1")
+            calls.append(request.url.path)
+            if request.url.path=="/api/tags":
+                return httpx.Response(200,json={"models":[{"name":"local-test"}]})
+            self.assertEqual(json.loads(request.content)["input"][1:],["Manager confirmation"])
+            return httpx.Response(200,json={"embeddings":[[1,0],[.96,.02]]})
+        with patch.dict(os.environ,HUSHCREW_LOCAL_EMBEDDINGS="local-test"),patch(
+                "providers.client",side_effect=lambda:httpx.AsyncClient(transport=httpx.MockTransport(respond))):
+            self.assertIsNone(await memory.embedding_scores(dict(provider="api"),agent,case,""))
+            self.assertFalse(calls)
+            scores=await memory.embedding_scores(dict(provider="ollama"),agent,case,"")
+            self.assertEqual([row["id"] for row in memory.recall(agent,case,scores=scores)],["n"])
+            self.assertEqual(calls,["/api/tags","/api/embed"])
+            with patch("providers.models",return_value=[]):
+                self.assertIsNone(await memory.embedding_scores(dict(provider="ollama"),agent,case,""))
+
     async def test_http_connector(self):
         server=FastMCP("Policies",stateless_http=True,json_response=True,log_level="ERROR")
 

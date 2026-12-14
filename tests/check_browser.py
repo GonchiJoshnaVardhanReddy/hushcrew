@@ -104,7 +104,15 @@ def exercise(url):
                 action("nav",key)
                 get('.here[data-id="'+key+'"]').wait_for()
                 inspect(key)
+                if key=="runs":
+                    tab.get_by_text("Review quality",exact=True).wait_for()
                 if key=="settings":
+                    action("limits")
+                    get('[name=enableAllocation]').check()
+                    fill("cents","120")
+                    fill("perCall","4")
+                    submit("limits")
+                    tab.get_by_text("120 cent limit",exact=False).wait_for()
                     action("continuousPrompt")
                     action("continuousStart")
                     tab.get_by_text("Stop continuous review",exact=True).wait_for()

@@ -66,15 +66,16 @@ function memoryBody(a) {
     const c=workflowCase(id);
     if(!c) return "";
     return `<details class="trace"><summary>${caseNumber(c)} · ${safe(c.title)} (${items.length})</summary>
+      ${Object.entries(a.digests?.[id]||{}).map(([k,v])=>`<p class="pre"><small>Earlier · ${safe(k)}</small>${safe(v)}</p>`).join("")}
       ${items.map(t=>`<p class="pre"><b>${safe(t.kind)}</b> · ${safe(t.text)}</p>`).join("")}
       ${btn("clearContext","Clear this context","RotateCcw","bare",a.id+"."+id)}
     </details>`;
   });
   return `<div class="memory-heading"><h3>Long-term memory</h3>${a.active?btn("note","Add note","Plus","secondary",a.id):""}</div>
-    <p>Up to ${state.recall} approved notes per run, ranked by scope, priority, word matches and recency.</p>
+    <p>Up to ${state.recall} approved notes per run, ranked by scope, priority, related terms and recency. Potentially conflicting pairs are withheld.</p>
     ${notes.join("")||'<p class="quiet">No approved notes yet.</p>'}
     <div class="memory-heading"><h3>Working memory</h3></div>
-    <p>Last ${state.window} entries per case. Clearing context leaves the original case records intact.</p>
+    <p>Last ${state.window} entries per case, plus short excerpts of older entries. Clearing context leaves the original case records intact.</p>
     ${working.join("")||'<p class="quiet">No recent context.</p>'}
     ${a.memory.length?`<details class="trace"><summary>Previous release · archived feedback</summary><p>${a.memory.map(safe).join("<br>")}</p></details>`:""}
     <div class="actions">${btn("agent","Agent profile","ArrowLeft","bare",a.id)}</div>`;
@@ -93,9 +94,30 @@ function executionList(runs) {
   }).join("");
 }
 
+function qualityPanel(){
+  const m=state.measurements;
+  if(!m)return "";
+  const g=m.grades;
+  return `<section class="card pad">
+    <h2>Review quality</h2>
+    <p>${m.completed} completed runs · ${m.interrupted} failed or interrupted · ${m.disputed} runs with conflicting notes</p>
+    <p>${m.cited} of ${m.checked} checked outputs cite known passages without unknown IDs. Read the passages to verify each claim.</p>
+    <small>Owner grades · ${g.correct||0} correct · ${g.escalate||0} escalations · ${g.blocked||0} blocked · ${g.error||0} material errors</small>
+  </section>`;
+}
+function evidenceTrace(r,a){
+  const e=r.evidence;
+  const conflicts=(r.conflicts||[]).map(id=>a.lessons.find(n=>n.id===id)?.text||"Note removed");
+  return (conflicts.length?`<details open class="trace"><summary>Potential conflict · notes withheld</summary>
+    ${conflicts.map(n=>`<p>${safe(n)}</p>`).join("")}</details>`:"")+
+    (e?`<details open class="trace"><summary>${safe(e.status)} · Evidence v${e.version}</summary>
+     <p>${safe(e.source)}</p><small>Verify each claim against its passage. Only reference IDs are checked automatically.</small>
+     ${e.invalid.length?`<p>Unknown IDs · ${safe(e.invalid.join(", "))}</p>`:""}
+     ${Object.entries(e.references).map(([id,text])=>`<p class="pre"><b>[${safe(id)}]</b> ${safe(text)}</p>`).join("")}</details>`:"");
+}
 function runsPage(){
   return `${heading("Agent runs","Inspect case assignments, tool results and model use.")}
-    <section class="card">${executionList(state.runs)}</section>`;
+    ${qualityPanel()}<section class="card">${executionList(state.runs)}</section>`;
 }
 
 function traceBody(r) {
@@ -106,9 +128,9 @@ function traceBody(r) {
   const notes=r.notes.map(id=>a.lessons.find(n=>n.id===id)?.text || "Note removed");
   return `<div class="inline">${bot(a.role)}<div><strong>${safe(r.agentName||a.name)} · ${safe(r.kind)}</strong>
     <small>${safe(r.status)} · ${when(r.at)}</small></div></div>
-    <dl><dt>Identity</dt><dd>${r.identityVersion?"v"+r.identityVersion:"Earlier release"}</dd><dt>Source</dt><dd>${safe(r.model||"Local rules")}</dd>
+    ${evidenceTrace(r,a)}<dl><dt>Identity</dt><dd>${r.identityVersion?"v"+r.identityVersion:"Earlier release"}</dd><dt>Source</dt><dd>${safe(r.model||"Local rules")}</dd>
       <dt>Model use</dt><dd>${r.calls} requests · ${r.tokens} reported tokens</dd>
-      <dt>Context</dt><dd>${r.working} recent entries · ${r.notes.length} approved notes</dd>
+      <dt>Recall</dt><dd>${safe(r.retrieval||"Earlier run")}</dd><dt>Context</dt><dd>${r.working} recent entries · ${r.notes.length} approved notes</dd>
       <dt>Skills</dt><dd>${(r.skillPacks||[]).map(i=>safe(i.name)+" v"+i.version).join(", ")||"None"}</dd>
       <dt>Learned checks</dt><dd>${(r.procedures||[]).map(id=>{const v=state.rules.find(x=>x.id===id);return v?safe(v.name)+" v"+v.version:"Archived";}).join(", ")||"None"}</dd></dl>
     ${notes.length?`<details class="trace"><summary>Recalled notes</summary>${notes.map(t=>`<p>${safe(t)}</p>`).join("")}</details>`:""}
@@ -147,10 +169,13 @@ function followupList(c){
   return `<section class="card"><div class="bar"><h2>Follow-ups</h2>${controls}</div>
     <div class="pad">${!closed(c)&&!c.followups.some(t=>t.plannedVersion===(c.evidenceVersion||0))?btn("planTasks","Plan to-dos","","secondary"):""}
     <small>${guidedMode()?"Guided plans use local checklists.":"Planning uses one chief model request with case context."} Check suggestions before acting.</small></div>
-    ${c.followups.map(t=>`<div class="server">${icon(t.done?"CheckCircle2":"Clock",19)}
-      <div class="text"><strong>${safe(t.title)}</strong><small>${safe(t.origin?t.origin+" · ":"")}${safe(t.owner)} · Due ${safe(t.due)} · ${t.done?"Complete":"Open"}</small></div>
+    ${c.followups.map(t=>{
+      const parent=c.followups.find(other=>other.id===t.requires);
+      return `<div class="server">${icon(t.done?"CheckCircle2":"Clock",19)}
+      <div class="text"><strong>${safe(t.title)}</strong><small>${safe(t.origin?t.origin+" · ":"")}${safe(t.owner)} · Due ${safe(t.due)} · ${t.done?"Complete":parent&&!parent.done?"Waiting":"Open"}</small>
+        ${parent?`<small>Requires · ${safe(parent.title)}</small>`:""}</div>
       ${!closed(c)&&t.origin==="Chief suggestion"&&!t.done?btn("dismissSuggestion","Dismiss","","bare",t.id):""}
-      ${closed(c)?"":btn("toggleTask",t.done?"Reopen":"Complete","","secondary",t.id)}</div>`).join("")||'<div class="pad"><p>Add an owner and deadline for each outstanding decision.</p></div>'}
+      ${closed(c)||(parent&&!parent.done)?"":btn("toggleTask",t.done?"Reopen":"Complete","","secondary",t.id)}</div>`;}).join("")||'<div class="pad"><p>Add an owner and deadline for each outstanding decision.</p></div>'}
   </section>`;
 }
 
@@ -165,6 +190,8 @@ function workPanel(c) {
   const canResume=last&&!last.grade&&c.opinions.some(o=>o.draft===last.id);
   const teamButton = canRun&&(!hasHandoff||last.grade)?
     `<div class="review-launch">
+      ${c.watchJob?.scheduled?btn("cancelSchedule","Cancel scheduled review · "+when(c.watchJob.next*1000),"","secondary"):
+        state.operations?.enabled&&!c.feed&&!last&&!c.watchJob&&c.decisions.length===1?btn("schedule","Schedule review","","secondary"):""}
       ${btn("teamReview",canResume?"Finish team handoff":"Run team review","Workflow","primary")}
       <small>Specialist → second reviewer → chief. ${guidedMode()?"Uses local checklists.":"Up to three model requests. Completed steps are saved."}</small>
     </div>`:"";

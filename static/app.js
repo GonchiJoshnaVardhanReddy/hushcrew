@@ -225,6 +225,8 @@ function caseView(){
     <div class="columns"><div class="stack">
     <section class="card"><div class="bar"><h2>Evidence</h2>${!closed(c)&&!pending?btn("amend","Add note","Plus","bare"):""}</div>
       <div class="pad"><small>${safe(c.source)}</small><p class="pre">${safe(c.notes)}</p></div></section>
+    ${c.related?.length?`<section class="card pad"><h2>Possibly related</h2><small>Similar titles in the same workflow and source. Check each record separately.</small>
+      ${c.related.map(workflowCase).filter(Boolean).map(x=>btn("case",caseNumber(x)+" · "+x.title,"","bare",x.id)).join("")}</section>`:""}
     ${caseNavigation(c)}
     ${workPanel(c)}
     ${signoffs.length?`<section class="card"><div class="bar"><h2>Human decisions</h2></div>${signoffs.map(x=>`<article class="record"><b>${safe(x.outcome)} · ${safe(x.by)}</b><p>${safe(x.detail)} · ${safe(x.evidence)}</p><small>Recorded by ${safe(x.recordedBy)} · ${when(x.at)}</small></article>`).join("")}</section>`:""}</div>
@@ -258,6 +260,7 @@ function settings(){
   <div class="pad">Monitoring keeps seven daily encrypted copies. Manual copies remain until removed. Store one off this device.</div></section>
   <section class="card"><div class="bar"><h2>Monthly budget</h2>${btn("limits","Edit limits","SlidersHorizontal")}</div>
   <div class="pad"><progress class="budget" aria-label="Monthly requests used" value="${state.usage.runs}" max="${Math.max(1,state.limit)}"></progress><b>${state.usage.runs} of ${state.limit} model requests · ${state.usage.tokens.toLocaleString()} tokens reported</b>
+  <p>API allowance · ${state.usage.allocatedCents||0} US cents reserved this month · ${state.allocation?.enabled?state.allocation.cents+" cent limit":"off"}</p>
   <p>Limits count requests, including interrupted attempts. They reset on the first day of each month (UTC). Provider charges vary.</p></div></section></div>`;
 }
 function render(){
@@ -390,6 +393,11 @@ async function click(action,id,origin) {
     }
     case "caseTab":caseTab=id;render();break;
     case "due":go("case",id);caseTab="followups";render();break;
+    case "schedule":
+      dialog("Schedule one review",`<form data-form="scheduleReview" data-id="${safe(c.id)}">
+      <p>Choose a local time within 90 days. Keep monitoring running on this computer. Stopping monitoring or changing the assignment cancels eligibility. A connected review may use up to three requests per attempt.</p>
+      <label>Local date and time<input name="at" type="datetime-local" required></label>${send("Schedule review")}</form>`);break;
+    case "cancelSchedule":await post("scheduleReview",{id:c.id,cancel:true});render();break;
     case "teamReview":
       try{await post("teamReview",{id:c.id});}finally{render();}
       break;
@@ -397,6 +405,7 @@ async function click(action,id,origin) {
     case "task":
       dialog("New follow-up",`<form data-form="task">${input("title","Action","Confirm and record the sign-off","",160)}
         ${input("owner","Responsible person","",c.owner)}
+        ${c.followups.length?`<label>Requires<select name="requires"><option value="">No prerequisite</option>${c.followups.map(t=>`<option value="${safe(t.id)}">${safe(t.title)}</option>`).join("")}</select></label>`:""}
         ${input("due","Due date","","",10,'type="date"')}${send("Create follow-up","Plus")}</form>`);break;
     case "dismissSuggestion":case "toggleTask":await post(action,{id:c.id,task:id});render();break;
     case "dismiss": confirmAction("Dismiss "+agent(id).name+"?","Your chief can hire a new specialist later. Past grades stay in history.","release",id);break;
@@ -422,6 +431,10 @@ async function click(action,id,origin) {
     case "edit": dialog("Edit security brief",`<form data-form="profile">${briefFields(state.profile)}${area("detail",state.profile.question,"",state.profile.detail)}${send("Save brief","Check")}</form>`); break;
     case "limits": dialog("Monthly run limits",`<form data-form="limits"><small>Each model request uses one run. Set zero to pause. Replacement agents share their role's budget.</small>
       ${input("limit","Workspace","",""+state.limit,6,'type="number" min="0" max="100000"')}
+      <label class="check"><input name="enableAllocation" type="checkbox" ${state.allocation?.enabled?"checked":""}>Limit OpenAI API allocations</label>
+      <small>Each API attempt reserves a fixed allowance, including failed attempts. Actual charges may differ. Set a separate provider limit.</small>
+      <div class="pair">${input("cents","Monthly allowance (US cents)","",state.allocation?.cents??1000,9,'type="number" min="0" max="100000000"')}
+      ${input("perCall","Reserve per attempt (US cents)","",state.allocation?.perCall??5,7,'type="number" min="1" max="1000000"')}</div>
       <div class="pair">${Object.keys(state.roles).map(role=>input(role,nameOf(role)+" · "+(state.usage.roles[role]||0)+" used","",state.caps[role],6,'type="number" min="0" max="100000"')).join("")}</div>${send("Save limits","Check")}</form>`);break;
     case "disconnect":confirmAction("Remove connection?","Saved credentials for this provider will be cleared.","clear",id);break;
     case "clear":{
@@ -465,6 +478,8 @@ async function submit(form) {
   const data=Object.fromEntries(new FormData(form)), action=form.dataset.form;
   if(await harborSubmit(form,action,data))return;
   switch(action){
+    case "scheduleReview":
+      await post(action,{id:form.dataset.id,at:Math.floor(new Date(data.at).getTime()/1000)});panel.close();render();break;
     case "notifications":
       await post(action,{enabled:true,url:data.url});panel.close();render();tell("Notifications enabled for future alerts during background monitoring.");break;
     case "pager":
@@ -489,7 +504,7 @@ async function submit(form) {
       await post("profile",{...(state.profile.name?state.profile:draftSetup),...data});
       go("settings");break;
     case "limits":
-      await post(action,{limit:+data.limit,caps:Object.fromEntries(Object.keys(state.roles).map(r=>[r,+data[r]]))});
+      await post(action,{limit:+data.limit,allocation:{enabled:!!data.enableAllocation,cents:+data.cents,perCall:+data.perCall},caps:Object.fromEntries(Object.keys(state.roles).map(r=>[r,+data[r]]))});
       panel.close();render();break;
     case "modelOverride":
       await post(action,{id:form.dataset.id,model:data.model==="default"?"":data.model});

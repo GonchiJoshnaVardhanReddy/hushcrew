@@ -16,6 +16,7 @@ import bridge
 import connectors
 import providers
 import memory
+import intelligence
 import runtime
 import vault
 import watch
@@ -205,6 +206,7 @@ async def route_case(s, key, data, *, feed=None, token=None):
         if feed and case["priority"] in ("Urgent","High"):
             method=case["priority"]+" alert escalation"
     assignment(s, case, role, method, run_id)
+    case["related"]=intelligence.related(s,case)
     s["cases"].insert(0,case)
     if not feed and s["studio"].get("continuous") and data.get("auto",True):
         case["continuous"]=s["studio"]["continuous"]
@@ -244,7 +246,12 @@ async def case_action(s,key,action,data):
     case = pick(s["cases"],data.get("id"))
     agent = pick(s["agents"],case["agent"])
     latest = case["work"][-1] if case["work"] else None
-    if action=="teamReview":
+    scheduled=case.get("watchJob",{})
+    if scheduled.get("scheduled") and action in ("assign","draft","amend","resolve","teamReview") and not scheduled["attempts"]:
+        watch.schedule(s,case,{"cancel":True})
+    if action=="scheduleReview":
+        watch.schedule(s,case,data)
+    elif action=="teamReview":
         await team_review(s,key,case)
         if case.get("automation")=="Paused":
             case["automation"]="Ready for human review"
@@ -419,6 +426,7 @@ async def commands(s,key,action,data):
         require(isinstance(caps,dict) and set(caps)==set(ROLES),"Check the role limits.")
         require(all(type(x) is int and 0<=x<=100000 for x in [data.get("limit"),*caps.values()]),
                 "Use whole numbers from 0 to 100,000.")
+        intelligence.configure_budget(s,data)
         s.update(caps=caps,limit=data["limit"])
         log(s,"Monthly limits changed",f"{s['limit']} model requests")
     elif action in ("browse","addServer","removeServer"):

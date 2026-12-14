@@ -1,7 +1,25 @@
 """Deterministic retrieval checks, not an LLM accuracy estimate. Run with Python 3.12."""
 import json
-from memory import keywords, recall
+from memory import keywords, recall, ensure_agent, now, RECALL
 from domain import GROUPS
+
+
+def previous(agent, case, question=""):
+    """Scope first, then prioritize pinned notes, explicit matches and recent approvals."""
+    ensure_agent(agent)
+    terms = keywords(" ".join([case["title"], case["group"], case["notes"], question]))
+    ranked = []
+    for index, note in enumerate(agent["lessons"]):
+        if note.get("expires") and note["expires"]<=now()[:10]:
+            continue
+        if note["scope"] not in ("All workflows", case["group"]):
+            continue
+        overlap = len(terms & keywords(note["text"]))
+        specific = note["scope"] == case["group"]
+        if not specific and not note["pinned"] and not overlap:
+            continue
+        ranked.append((note["pinned"], overlap, specific, index, note))
+    return [entry[-1] for entry in sorted(ranked, reverse=True)[:RECALL]]
 
 
 def old(agent, case):
@@ -60,4 +78,4 @@ def measure(fn):
 
 
 if __name__ == "__main__":
-    print(json.dumps({"0.2":measure(old),"0.4":measure(recall)},indent=2))
+    print(json.dumps({"0.2":measure(old),"c66a0ea":measure(previous),"current":measure(recall)},indent=2))

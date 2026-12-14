@@ -246,12 +246,35 @@ async def continuous_review(s,key,c):
     return dict(case=c["id"],paused=c["automation"]=="Paused")
 
 
+def schedule(s,c,data):
+    """One owner-authorized first review tied to this monitoring session."""
+    if data.get("cancel") is True:
+        require(c.get("watchJob",{}).get("scheduled"),"No scheduled review.")
+        c.pop("watchJob")
+        c.pop("automation",None)
+        log(s,"Scheduled review cancelled",c["title"])
+        return
+    require(running(s),"Start monitoring before scheduling a review.")
+    require(not c.get("feed") and not c["work"] and c["state"]=="Assigned" and
+            len(c["decisions"])==1 and not c.get("watchJob"),"Choose an unstarted manual case.")
+    at=data.get("at")
+    require(type(at) is int and time.time()<at<=time.time()+90*86400,
+            "Choose a future time within 90 days.")
+    c.update(automation="Assigned",watchJob=dict(scheduled=at,next=at,attempts=0,
+        generation=config(s)["generation"],agent=c["agent"],scope=alerts.binding(s),
+        version=c.get("evidenceVersion",0),held=False))
+    log(s,"Review scheduled",c["title"])
+
+
 def retryable(s,c):
     job=c.get("watchJob")
     if not job or c["state"] in CLOSED or c.get("automation") not in ("Assigned","Paused"):
         return False
     if c.get("evidenceVersion",0)!=job["version"] or c["agent"]!=job["agent"] or len(c["decisions"])!=1:
         return False
+    if job.get("scheduled"):
+        return (job["generation"]==config(s).get("generation") and job["scope"]==alerts.binding(s)
+                and (not c["work"] or (job["attempts"] and not c["work"][-1]["grade"])))
     if job.get("continuous"):
         if not enrolled(s,c) or job["continuous"]!=c["continuous"] or job["scope"]!=alerts.binding(s):
             return False
@@ -269,6 +292,9 @@ async def run_job(s,key,c,clock):
         c["automation"]="Paused"
         vault.save(s,key)
         return
+    if job.get("scheduled") and not job["attempts"]:
+        import planning
+        planning.owner_checks(s,c)
     job["attempts"]+=1
     job["next"]=clock+60*2**(job["attempts"]-1)
     c["automation"]="Paused"
@@ -277,6 +303,8 @@ async def run_job(s,key,c,clock):
         async with asyncio.timeout(90):
             await app.case_action(s,key,"teamReview",{"id":c["id"]})
         job["held"]=False
+        if job.get("scheduled"):
+            c.pop("watchJob",None)
     except Exception:
         # Never print provider output or include it in the health channel.
         app.recover_interrupted(s)
@@ -358,7 +386,9 @@ async def cycle(key,generation,*,drain=False):
         clock=time.time()
         due=attention(s,clock)
         overdue={r["id"] for r in due if r["overdue"]}
+        from intelligence import mark_due
         changed=mark_overdue(s,overdue)
+        changed=mark_due(s) or changed
         if changed:
             vault.save(s,key)
         metrics=dict(**queue_metrics(s,clock),invalid=len(issues),pagerError=failed,capacity=limited or overflow,

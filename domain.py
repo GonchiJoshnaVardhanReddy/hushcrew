@@ -118,6 +118,8 @@ def reserve(s, role, model=None):
     runs = usage["roles"].get(role, 0)
     require(usage["runs"] < s["limit"], "Monthly workspace limit reached. Adjust it in Settings.")
     require(runs < s["caps"][role], "Monthly role limit reached. Adjust it in Settings.")
+    from intelligence import allocate
+    allocate(s,usage)
     usage["runs"] += 1
     usage["roles"][role] = runs + 1
     log(s, "Model request reserved", ROLES[role][0] + " · " + (model or s["model"]))
@@ -144,6 +146,8 @@ def public(s):
     data = {k: v for k,v in s.items() if k not in ("private", "connectors", "usage", "feeds")}
     data.update(operations=watch.describe(s) if s["profile"] else {},alertSources=alerts.describe(s) if s["profile"] else [],
                 plans={c["id"]:planning.plan(s,c) for c in s["cases"]})
+    from intelligence import measurements
+    data["measurements"]=measurements(s)
     data.update(**detail, roles=ROLES, groups=GROUPS, usage=month(s),
                 connectors=[{k:v for k,v in c.items() if k != "bearer"} for c in s["connectors"]],
                 account=s["private"].get("plan", {}).get("email", ""),

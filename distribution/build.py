@@ -19,7 +19,7 @@ for key,mask in (("LNX64","manylinux2014_x86"),("LNARM","manylinux2014_aar"),
     assert row["url"].startswith("https://files.pythonhosted.org/packages/") and re.fullmatch("[a-f0-9]{64}",row["sha"])
     REPLACE[key+"_URL"]=row["url"]
     REPLACE[key+"_SHA"]=row["sha"]
-MODULES="cleanup.py recovery.py signin.py notifications.py watch.py OPERATIONS.md alerts.py planning.py models.py voyage.py progression.py ocean.py engine.py widgets.py pages.py desktop-requirements.txt HELP.md app.py academy.py bridge.py connectors.py desktop.py domain.py handbook.py memory.py providers.py runtime.py start.py vault.py requirements.txt".split()
+MODULES="intelligence.py cleanup.py recovery.py signin.py notifications.py watch.py OPERATIONS.md alerts.py planning.py models.py voyage.py progression.py ocean.py engine.py widgets.py pages.py desktop-requirements.txt HELP.md app.py academy.py bridge.py connectors.py desktop.py domain.py handbook.py memory.py providers.py runtime.py start.py vault.py requirements.txt".split()
 ASSETS="coast.js coast.css shift.js shift.ts glass.css glass.js lora-welcome.png folds.jpg marks.png marks.json crew.png sky.png Inter_400Regular.ttf Inter_700Bold.ttf Lucide-LICENSE.txt OFL.txt app.js crew.js drawing.js harbor.css harbor.js icons.js index.html sky.js studio.css studio.js style.css team.js hushcrew.png".split()
 def cp(src, dest, files):
     dest.mkdir(exist_ok=True,parents=True)

@@ -7,6 +7,8 @@ import bridge
 
 from domain import GROUPS, ROLES, RULES, field, log, now, pick, require, uid
 
+import intelligence
+
 WINDOW = 8
 RECALL = 4
 FORMATS = {
@@ -140,6 +142,8 @@ def remember(agent, case, kind, text):
     ensure_agent(agent)
     items = agent["working"].setdefault(case["id"], [])
     items.append(dict(kind=kind, text=text[:800], at=now()))
+    for entry in items[:-WINDOW]:
+        intelligence.compact(agent, case["id"], entry)
     del items[:-WINDOW]
 
 
@@ -153,6 +157,7 @@ def memory_change(state, action, data):
     elif action == "clearContext":
         case = pick(state["cases"], data.get("case"))
         agent["working"].pop(case["id"], None)
+        agent.get("digests",{}).pop(case["id"],None)
         log(state, "Working memory cleared", agent["name"] + " · " + case["title"])
     else:
         require(agent["active"], "This appointment is retired.")
@@ -187,20 +192,66 @@ def keywords(content):
     return set(re.findall(r"\w{3,}", content.casefold()))
 
 
-def recall(agent, case, question=""):
+def recall(agent, case, question="", scores=None):
     """Scope first, then prioritize pinned notes, explicit matches and recent approvals."""
     ensure_agent(agent)
-    terms = keywords(" ".join([case["title"], case["group"], case["notes"], question]))
+    terms = intelligence.vector(" ".join([case["title"], case["group"], case["notes"], question]))
     ranked = []
     for index, note in enumerate(agent["lessons"]):
         if note.get("expires") and note["expires"]<=now()[:10]:
             continue
         if note["scope"] not in ("All workflows", case["group"]):
             continue
-        overlap = len(terms & keywords(note["text"]))
+        overlap = intelligence.similarity(terms, intelligence.vector(note["text"]))
+        semantic = (scores or {}).get(note.get("id"),0)
+        if semantic >= .72:
+            overlap = .4*overlap + .6*semantic
         specific = note["scope"] == case["group"]
         if not specific and not note["pinned"] and not overlap:
             continue
         ranked.append((note["pinned"], overlap, specific, index, note))
     return [entry[-1] for entry in sorted(ranked, reverse=True)[:RECALL]]
 
+
+async def embedding_scores(state,agent,case,question):
+    """Optional local ranking. Return None on fallback, never persist vectors."""
+    import asyncio
+    import math
+    import os
+    import httpx
+    import providers
+    model=os.getenv("HUSHCREW_LOCAL_EMBEDDINGS","").strip()
+    if state["provider"]!="ollama" or not model:
+        return None
+    candidates=[n for n in agent.get("lessons",[]) if
+                (not n.get("expires") or n["expires"]>now()[:10])
+                and n["scope"] in ("All workflows",case["group"])][-64:]
+    if not candidates:
+        return None
+    query=" ".join([case["title"],case["group"],question,case["notes"][:1200]])
+    texts=[query]+[n["text"] for n in candidates]
+    try:
+        async with asyncio.timeout(8):
+            if model not in {row["id"] for row in await providers.models(state,"ollama")}:
+                return None
+            async with providers.client() as http:
+                reply=await http.post(providers.OLLAMA+"/embed",json={"model":model,"input":texts})
+                reply.raise_for_status()
+                vectors=reply.json()["embeddings"]
+            if not isinstance(vectors,list) or len(vectors)!=len(texts):
+                return None
+            width=len(vectors[0])
+            if not 1<=width<=8192:
+                return None
+            normalized=[]
+            for v in vectors:
+                if not isinstance(v,list) or len(v)!=width or not all(type(x) in (int,float) and math.isfinite(x) for x in v):
+                    return None
+                length=math.hypot(*v)
+                if not length or not math.isfinite(length):
+                    return None
+                normalized.append([x/length for x in v])
+            return {note["id"]:sum(x*y for x,y in zip(normalized[0],v))
+                    for note,v in zip(candidates,normalized[1:])}
+    except (httpx.HTTPError,Problem,ValueError,TypeError,KeyError,AttributeError,OverflowError,TimeoutError):
+        return None

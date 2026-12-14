@@ -48,6 +48,60 @@ class Workspace(unittest.TestCase):
         return self.post("create",group="Access review",title="Review access",priority="Normal",
                          owner="Sam",notes="Missing owner reply",source="Record 2026",**params)["case"]
 
+    def test_intelligence_and_cost(self):
+        self.connect_model()
+        case=self.create()
+        who=self.state["cases"][0]["agent"]
+        for text in ["Retain employee approvals for 30 days","Retain employee approvals for 60 days"]:
+            self.post("remember",id=who,text=text,scope="Access review")
+        self.post("limits",limit=10,caps=self.state["caps"],allocation=dict(enabled=True,cents=5,perCall=5))
+        with patch("providers.complete",return_value=("Pending [E1] [E77]",10)) as model:
+            self.post("draft",id=case)
+            ctx=model.call_args.args[2]
+            self.assertEqual(ctx["approvedNotes"],[])
+            self.assertEqual(ctx["case"]["evidence"],{"E1":"Missing owner reply"})
+            run=self.state["runs"][0]
+            self.assertEqual(run["evidence"]["invalid"],["E77"])
+            self.assertEqual(len(run["conflicts"]),2)
+            self.assertEqual(self.state["measurements"]["cited"],0)
+            self.post("peer",id=case,expect=400)
+            self.assertEqual(model.call_count,1)
+            self.assertEqual(self.state["usage"]["allocatedCents"],5)
+
+    def test_older_excerpts_and_clear(self):
+        case=self.create()
+        who=self.state["cases"][0]["agent"]
+        for i in range(6):
+            self.post("ask",id=case,to="agent",question="Example "+str(i))
+        self.assertIn(case,self.state["agents"][1]["digests"])
+        self.post("clearContext",id=who,case=case)
+        self.assertNotIn(case,self.state["agents"][1]["digests"])
+
+    def test_dependency_and_reminder(self):
+        case=self.create()
+        self.post("task",id=case,title="Check approval",due="2000-01-01",owner="Sam")
+        first=self.state["cases"][0]["followups"][0]["id"]
+        self.post("task",id=case,title="Sign off",due="2000-01-02",owner="Sam",requires=first)
+        last=self.state["cases"][0]["followups"][1]["id"]
+        self.post("toggleTask",id=case,task=last,expect=400)
+        self.assertEqual(app.intelligence.mark_due(self.state),2)
+        self.assertEqual(app.intelligence.mark_due(self.state),0)
+        self.post("toggleTask",id=case,task=first)
+        self.post("toggleTask",id=case,task=last)
+        self.post("toggleTask",id=case,task=first,expect=400)
+
+    def test_matching_and_scope(self):
+        case=self.create()
+        self.post("remember",id=self.state["cases"][0]["agent"],scope="All workflows",
+                  text="Manager authorization is mandatory")
+        a=self.state["agents"][1]
+        self.assertEqual(len(app.memory.recall(a,self.state["cases"][0],"Consent")),1)
+        self.assertEqual(app.memory.recall(a,self.state["cases"][0],"Quarterly inventory"),[])
+        old=dict(self.state["cases"][0],title="Missing approval forms")
+        newer=dict(old,id="another",title="Missing approval forms again")
+        self.assertEqual(app.intelligence.related({"cases":[old]},newer),[case])
+        self.assertFalse(app.intelligence.related({"cases":[old]},dict(newer,source="Other")))
+
     def test_unlock_restore_and_origin(self):
         case=self.create()
         self.post("lock")

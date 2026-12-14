@@ -60,6 +60,34 @@ class Watch(unittest.TestCase):
         path.write_text(json.dumps(dict(alerts.SAMPLES["app"],id=event_id,priority=priority)))
         return path
 
+    def test_schedule_once_and_cancel(self):
+        case=self.post("create",group="Access review",title="Review access",priority="Normal",
+                       owner="Sam",notes="Missing owner reply",source="Record 2026",auto=False)["case"]
+        at=int(time.time())+1800
+        self.post("scheduleReview",id=case,at=at)
+        s=self.load()
+        self.assertFalse(asyncio.run(watch.dispatch(s,self.key,at-1)))
+        self.post("scheduleReview",id=case,cancel=True)
+        self.assertNotIn("watchJob",self.load()["cases"][0])
+        self.post("scheduleReview",id=case,at=at)
+        s=self.load()
+        self.assertTrue(asyncio.run(watch.dispatch(s,self.key,at+1)))
+        c=self.load()["cases"][0]
+        self.assertEqual((len(c["work"]),len(c["opinions"]),len(c["messages"])),(1,1,1))
+        self.assertEqual(len(c["followups"]),2)
+        self.assertFalse(asyncio.run(watch.dispatch(self.load(),self.key,at+300)))
+
+    def test_scheduled_review_invalidated(self):
+        case=self.post("create",group="Access review",title="Review access",priority="Normal",
+                       owner="Sam",notes="Missing owner reply",source="Record 2026",auto=False)["case"]
+        at=int(time.time())+1800
+        self.post("scheduleReview",id=case,at=at)
+        s=self.load()
+        watch.config(s)["generation"]="new"
+        self.assertFalse(watch.retryable(s,s["cases"][0]))
+        self.post("draft",id=case)
+        self.assertNotIn("watchJob",self.load()["cases"][0])
+
     def test_persistent_queue_and_stop(self):
         low=self.event("low","Low")
         self.event("urgent","Urgent")
