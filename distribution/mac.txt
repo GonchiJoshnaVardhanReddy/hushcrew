@@ -7,8 +7,8 @@ MAC  •  macOS 13 or later, Apple silicon or Intel
    Drag this installed application to your Dock if you like.
 
 To uninstall, quit hushcrew. Open Uninstall hushcrew.command from the
-Applications folder in your home folder or from the extracted ZIP. Type Y
-and press Return. Moving the app to Trash by itself leaves its runtime.
+Applications folder in your home folder or from the extracted ZIP. Choose D,
+then type DELETE for full removal. Moving the app to Trash by itself leaves its runtime.
 
 This application is not signed or notarized by Apple. Some Macs will
 block it, including at the first step.

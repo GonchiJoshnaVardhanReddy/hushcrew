@@ -3,7 +3,7 @@ from pathlib import Path
 import hashlib, json, os, plistlib, re, subprocess, sys, tarfile, tempfile, time, zipfile
 
 output = Path(sys.argv[1]).resolve() if len(sys.argv)>1 else Path(__file__).resolve().parents[2]
-release = "hushcrew-0.11.0"
+release = "hushcrew-0.11.1"
 python = sys.executable
 def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
@@ -33,7 +33,7 @@ def static_checks():
         assert z.read(folder+"Resources/"+plist["CFBundleIconFile"]).startswith(b"icns")
     with zipfile.ZipFile(output/(release+"-Windows.zip")) as z:
         names=z.namelist()
-        for module in ("recovery.py","signin.py","notifications.py","watch.py","OPERATIONS.md","alerts.py","planning.py"):
+        for module in ("cleanup.py","recovery.py","signin.py","notifications.py","watch.py","OPERATIONS.md","alerts.py","planning.py"):
             assert any(name.endswith("/"+module) for name in names),module
         assert z.read("hushcrew Windows/hushcrew.ico").startswith(b"\x00\x00\x01\x00")
         for name in names:
@@ -138,7 +138,7 @@ def test(work):
     assert not macremove[0].is_symlink() and digest(db)==original
     print("Mac install, launch and remove shell paths OK in Linux simulation. No macOS UI tested.")
 
-    deb=output/"hushcrew_0.11.0_all.deb"
+    deb=output/"hushcrew_0.11.1_all.deb"
     if deb.exists():
         run("dpkg-deb","--info",deb)
         run("dpkg-deb","-x",deb,work/"deb")
@@ -153,8 +153,10 @@ def test(work):
         run("sh",app/"bootstrap.sh",app,runtime,"linux","--system-python",python)
         remove=[entry,"--remove-runtime"]
         launch(entry,False,remove,app)
-        run(*remove)
-        assert not runtime.exists() and digest(db)==original
+        cancelled=subprocess.run([entry,"--purge-data"],env=env,input="cancel\n",text=True,capture_output=True)
+        assert cancelled.returncode and digest(db)==original and runtime.exists()
+        subprocess.run([entry,"--purge-data"],env=env,input="DELETE\n",text=True,check=True)
+        assert not runtime.exists() and not workspace.exists()
         print("Debian package extract, desktop registration file, relocated launch and private runtime removal OK.")
 
 if __name__=="__main__":

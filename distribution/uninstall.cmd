@@ -21,8 +21,14 @@ if exist "%ROOT%\app\start.py" (
         )
     )
 )
-"%SystemRoot%\System32\choice.exe" /c YN /m "Remove hushcrew and its private runtime? Your encrypted workspace will stay."
+set "CLEANPY="
+for /d %%D in ("%ROOT%\runtime-*") do if exist "%%~fD\env\Scripts\python.exe" set "CLEANPY=%%~fD\env\Scripts\python.exe"
+"%SystemRoot%\System32\choice.exe" /c DKC /m "Uninstall hushcrew: D delete local data, K keep data, C cancel"
+if "%ERRORLEVEL%"=="2" goto :remove
 if not "%ERRORLEVEL%"=="1" exit /b 0
+if not defined CLEANPY goto :error
+"%CLEANPY%" -E -s -B "%~dp0app\cleanup.py" || goto :error
+:remove
 if exist "%ROOT%\app\signin.py" (
     for /d %%D in ("%ROOT%\runtime-*") do (
         if exist "%%~fD\env\Scripts\python.exe" if exist "%%~fD\env\Lib\site-packages\win32" (
@@ -44,7 +50,7 @@ cd /d "%LOCALAPPDATA%" || goto :error
         exit /b 1
     )
     "%SystemRoot%\System32\reg.exe" delete "%KEY%" /f >nul 2>&1
-    echo Uninstalled. Your workspace is unchanged.
+    echo Uninstalled hushcrew.
     pause
     exit /b 0
 )

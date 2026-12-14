@@ -807,7 +807,7 @@ class Pages:
         for p,on in [("api",s["hasKey"]),("plan",s["plan"])]:
             if on:button(conn,"Disconnect "+PROVIDERS[p],lambda k=p:self.confirm("Remove this connection from the workspace? Check linked accounts with your provider separately.","disconnect",dict(provider=k)),"danger")
         about=box(b,"card",18)
-        title(about,"hushcrew by rahasec   ·   0.11.0")
+        title(about,"hushcrew by rahasec   ·   0.11.1")
         from start import workspace_dir
         small(about,"Your workspace is stored at "+str(workspace_dir())+". Quit the app before backing up this folder.")
         small(about,"Monitoring saves up to seven daily encrypted copies in the recovery folder. Manual copies are kept until you remove them. Store a copy off this device.")

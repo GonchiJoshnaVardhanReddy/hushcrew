@@ -19,7 +19,7 @@ owner="X-Hushcrew-Owner=hushcrewDesktop"
 items={}
 for name, title, exe, description in (
     ("hushcrew-local","hushcrew","hushcrew","hushcrew by rahasec"),
-    ("hushcrew-local-remove","Uninstall hushcrew","uninstall.sh","Remove the desktop app and keep your workspace")):
+    ("hushcrew-local-remove","Uninstall hushcrew","uninstall.sh","Remove hushcrew and choose whether to delete local data")):
     f=menu/(name+".desktop")
     if f.is_symlink() or (f.exists() and owner not in f.read_text().splitlines()):
         raise SystemExit("An unrelated launcher already exists at "+str(f))

@@ -6,7 +6,7 @@ WINDOWS  •  Windows 10 or 11, x64 or ARM64
 3. Find hushcrew in the Start menu.
 
 Remove it from Settings > Apps > Installed apps (Apps & features on
-Windows 10). Or choose Uninstall hushcrew in Start. Confirm by typing Y.
+Windows 10). Or choose Uninstall hushcrew in Start. Choose D, then type DELETE for full removal.
 If setup failed before registration, use Uninstall hushcrew.cmd from
 the extracted ZIP. Required Windows components include curl.exe,
 Windows PowerShell 5.1 and Windows Script Host for shortcuts.

@@ -19,7 +19,7 @@ VIAddVersionKey "LegalCopyright" "rahasec"
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_INSTFILES
 !define MUI_FINISHPAGE_TITLE "hushcrew is installed"
-!define MUI_FINISHPAGE_TEXT "Open hushcrew from the Start menu. You can now delete this installer.$\r$\n$\r$\nTo uninstall later, go to Settings > Apps > Installed apps. Uninstalling preserves your workspace."
+!define MUI_FINISHPAGE_TEXT "Open hushcrew from the Start menu. You can now delete this installer.$\r$\n$\r$\nTo uninstall later, go to Settings > Apps > Installed apps. Choose D for full removal and type DELETE to confirm."
 !insertmacro MUI_PAGE_FINISH
 !insertmacro MUI_LANGUAGE "English"
 

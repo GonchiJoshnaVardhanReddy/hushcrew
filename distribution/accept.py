@@ -84,7 +84,9 @@ def main():
         run("sh",installer)
         py,=base.glob("runtime-*/env/bin/python")
         exercise(app,py)
-        run("sh",remove,"--yes")
+        subprocess.run(["sh",remove],input="D\nDELETE\n",text=True,check=True,timeout=60)
+        if (work/"workspace/workspace.sqlite").exists():
+            raise RuntimeError("Workspace removal incomplete")
         if base.exists() or app.exists():
             raise RuntimeError("Uninstall incomplete")
 

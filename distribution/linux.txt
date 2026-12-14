@@ -7,5 +7,5 @@ LINUX  •  x86-64 (glibc 2.34+) or ARM64 (glibc 2.39+)
    "$HOME/.local/share/hushcrew-desktop/hushcrew" in a terminal.
 
 To uninstall, select Uninstall hushcrew in your application menu, or
-run sh uninstall.sh in the extracted folder. Type y and press Return.
+run sh uninstall.sh in the extracted folder. Choose D, then type DELETE for full removal.
 Do not use sudo. Install either this edition or the Debian package.

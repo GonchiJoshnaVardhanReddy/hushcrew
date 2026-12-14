@@ -51,9 +51,19 @@ check_idle
 if [ "$(basename "$0")" = "$remove" ]; then
     if ! exists "$base" && ! exists "$target"; then echo "hushcrew is already removed."; exit 0; fi
     if [ "${1:-}" != --yes ]; then
-        printf 'Remove hushcrew and its private runtime? Your encrypted workspace will stay. [y/N] '
+        printf 'Uninstall hushcrew. D deletes local data, K keeps data, Enter cancels [D/K] '
         read -r answer || exit 1
-        case "$answer" in y|Y|yes|Yes) ;; *) echo "Cancelled."; exit 0 ;; esac
+        case "$answer" in
+            d|D)
+                helper="$target/$inner/cleanup.py"
+                if [ -f "$payload/$inner/cleanup.py" ]; then helper="$payload/$inner/cleanup.py"; fi
+                py="$runtime/env/bin/python"
+                if [ ! -x "$py" ]; then py=python3; fi
+                "$py" -E -s -B "$helper" || fail "Removal stopped."
+                ;;
+            k|K) ;;
+            *) echo "Cancelled."; exit 0 ;;
+        esac
     fi
     if [ "$platform" = linux ]; then
         if [ -f "$base/menu-path" ]; then
@@ -69,7 +79,7 @@ if [ "$(basename "$0")" = "$remove" ]; then
         if [ -L "$link" ] && [ "$(readlink "$link")" = "$base/$remove" ]; then rm "$link"; fi
     fi
     rm -rf "$base"
-    echo "hushcrew removed. Your workspace is unchanged."
+    echo "hushcrew removed."
     exit 0
 fi
 [ -f "$payload/$inner/start.py" ] && is_owned "$payload/$inner/hushcrew.release" || fail "Please extract the complete hushcrew archive first."

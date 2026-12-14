@@ -20,16 +20,16 @@ The web redesign is available in source and the offline demo. The desktop packag
 
 ## Install the desktop preview
 
-**Version 0.11.0** is an unsigned preview. Setup downloads a private runtime and needs internet access. Use fictional records to try it. See the [installation and removal guide](INSTALL.md) before upgrading.
+**Version 0.11.1** is an unsigned preview. Setup downloads a private runtime and needs internet access. Use fictional records to try it. See the [installation and removal guide](INSTALL.md) before upgrading.
 
 | Platform | Download | First step |
 | --- | --- | --- |
-| Windows 10 or 11 | [Single installer](https://github.com/GonchiJoshnaVardhanReddy/hushcrew/raw/refs/heads/main/downloads/0.11.0/hushcrew-0.11.0-Setup.exe) | Run setup. Open hushcrew from Start. You can then delete the installer. |
-| macOS | [Mac package](downloads/0.11.0/hushcrew-0.11.0-macOS.zip) | Extract the folder and run Install hushcrew.command |
-| Ubuntu and Debian | [Debian package](downloads/0.11.0/hushcrew_0.11.0_all.deb) | Open in the package manager |
-| Other Linux desktops | [Linux archive](downloads/0.11.0/hushcrew-0.11.0-Linux.tar.gz) | Extract the folder and run `sh install.sh` |
+| Windows 10 or 11 | [Single installer](https://github.com/GonchiJoshnaVardhanReddy/hushcrew/raw/refs/heads/main/downloads/0.11.1/hushcrew-0.11.1-Setup.exe) | Run setup. Open hushcrew from Start. You can then delete the installer. |
+| macOS | [Mac package](downloads/0.11.1/hushcrew-0.11.1-macOS.zip) | Extract the folder and run Install hushcrew.command |
+| Ubuntu and Debian | [Debian package](downloads/0.11.1/hushcrew_0.11.1_all.deb) | Open in the package manager |
+| Other Linux desktops | [Linux archive](downloads/0.11.1/hushcrew-0.11.1-Linux.tar.gz) | Extract the folder and run `sh install.sh` |
 
-[Windows ZIP](downloads/0.11.0/hushcrew-0.11.0-Windows.zip) · [Source archive](downloads/0.11.0/hushcrew-0.11.0-Source.zip) · [Checksums](downloads/0.11.0/hushcrew-0.11.0-SHA256.txt)
+[Windows ZIP](downloads/0.11.1/hushcrew-0.11.1-Windows.zip) · [Source archive](downloads/0.11.1/hushcrew-0.11.1-Source.zip) · [Checksums](downloads/0.11.1/hushcrew-0.11.1-SHA256.txt)
 
 Windows and macOS have not been run on their native systems in this build. Follow your device policy. Never disable operating system protections to run a preview.
 
@@ -82,7 +82,7 @@ To try the interface without a workspace, download [hushcrew-Preview.html](docs/
 
 ## Scope
 
-This version reviews records you supply. By default local folders are checked while the workspace is open, unlocked and idle. The optional worker automates intake and review. This single-owner pilot requires human sign-off and cannot remediate remote systems. Connected services can receive relevant context. Keep secrets out of records and personality notes. Back up your workspace when the app is closed. Uninstalling preserves local records.
+This version reviews records you supply. By default local folders are checked while the workspace is open, unlocked and idle. The optional worker automates intake and review. This single-owner pilot requires human sign-off and cannot remediate remote systems. Connected services can receive relevant context. Keep secrets out of records and personality notes. Back up your workspace when the app is closed. For full removal, [follow the uninstall instructions](INSTALL.md#full-removal).
 
 [Development and testing](START-HERE.md) · [Command reference](API.md) · [Design review](design-qa.md)
 

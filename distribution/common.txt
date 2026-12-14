@@ -1,4 +1,4 @@
-hushcrew by rahasec  /  Desktop 0.11.0
+hushcrew by rahasec  /  Desktop 0.11.1
 
 hushcrew opens in its own Qt window. Closing the window leaves an enabled background worker running.
 Stop monitoring before upgrading or removing the app. A separate browser is only needed if you choose the optional
@@ -14,7 +14,8 @@ See HELP.md for the crew, controls and ranks.
 If you used Wardline, quit it first and back up .wardline in your home
 folder. hushcrew opens the existing workspace directly when there is no
 newer .hushcrew workspace. It does not remove your old installation.
-Uninstalling hushcrew preserves the workspace in either folder.
+Full removal deletes both workspaces, including local recovery copies.
+Choose D and type DELETE to confirm. Choose K to keep data instead.
 
 These are unsigned preview builds. Do not disable device protections to
 run them. See INSTALL.md for platform details and HELP.md for a tour.

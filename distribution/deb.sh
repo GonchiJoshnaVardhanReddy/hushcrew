@@ -5,13 +5,19 @@ case "${HOME:-}" in /?*) ;; *) echo "Use a desktop user account." >&2; exit 1 ;;
 app=/usr/share/hushcrew
 runtime="$HOME/.local/share/hushcrew-deb/runtime-__RUNTIME__"
 py="$runtime/env/bin/python"
+purged=no
+if [ "${1:-}" = --purge-data ]; then
+    /usr/bin/python3 -E -s -B "$app/cleanup.py"
+    purged=yes
+    set -- --remove-runtime
+fi
 if [ "${1:-}" = --remove-runtime ]; then
     if [ ! -d "$runtime" ]; then echo "No hushcrew runtime found."; exit 0; fi
     if [ -L "$runtime" ] || [ "$(cat "$runtime/.hushcrew-runtime" 2>/dev/null || :)" != "hushcrew private runtime v1" ]; then
         echo "Unknown directory. No changes made." >&2
         exit 1
     fi
-    if [ -x "$py" ]; then "$py" -E -s -B "$app/start.py" --check-idle; fi
+    if [ "${purged:-}" != yes ] && [ -x "$py" ]; then "$py" -E -s -B "$app/start.py" --check-idle; fi
     found=$(find "$runtime" -name workspace.sqlite -print)
     if [ -n "$found" ]; then echo "Move the workspace out of the runtime first." >&2; exit 1; fi
     rm -rf "$runtime"

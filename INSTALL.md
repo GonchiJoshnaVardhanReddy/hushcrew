@@ -2,40 +2,48 @@
 
 Before upgrading, backing up or uninstalling, choose **Integrations → Stop monitoring** and wait for the worker to exit. Stop any separately configured service too. Closing a window or locking the workspace leaves an enabled worker running. See [operations](OPERATIONS.md).
 
-**Native desktop preview 0.11.0** for a single local owner. Use one edition for your computer. The normal installation downloads a private Python runtime and the required packages. No separate Python installation is needed. Once installed, Guided mode works offline.
+**Native desktop preview 0.11.1** for a single local owner. Use one edition for your computer. The normal installation downloads a private Python runtime and the required packages. No separate Python installation is needed. Once installed, Guided mode works offline.
+
+## Full removal
+
+Upgrade older installations to 0.11.1 first. Stop monitoring and exit the desktop and web clients. Use the uninstaller for your platform below. On Windows, macOS or the Linux archive choose **D** for full removal, then type **DELETE** after reviewing the paths. Choose **K** to remove only the application and runtime. The legacy unattended Unix option `--yes` keeps data. On Debian or Ubuntu run `hushcrew --purge-data` as the desktop user before removing the package. Use `--remove-runtime` instead to keep records.
+
+**Deletion is permanent.** It includes the current user's Hushcrew and Wardline vaults, agent history, saved connections, local recovery copies and desktop theme. A recognized custom workspace selected by the current environment is included when listed. Other custom paths are not discovered. A fresh install cannot restore deleted records. Move any backups you want to keep outside those folders beforehand.
+
+User-supplied alert files, independent exports, other accounts, third-party services, browser storage and downloaded archives stay separate. Remove any manually installed services separately. This is ordinary file deletion. It does not erase filesystem snapshots or revoke remote API keys. For a source checkout, run `python cleanup.py` with the same account after stopping all processes.
 
 ## If you used Wardline
 
 Close the previous version and back up the entire `.wardline` folder under your home directory. Open hushcrew with the same account and passphrase. When `.hushcrew/workspace.sqlite` does not exist and the older database does, hushcrew reads and writes the older workspace in place. Existing records are not copied or deleted on launch. If both exist, the new location takes priority. Check the path in Settings before working. Keep one version running at a time.
 
-New workspaces are in `~/.hushcrew` on macOS and Linux, or `%USERPROFILE%\.hushcrew` on Windows. Uninstall preserves these folders. A custom `HUSHCREW_DIR` takes priority over the legacy `WARDLINE_DIR` and both defaults. Keep user files outside the program directory.
+New workspaces are in `~/.hushcrew` on macOS and Linux, or `%USERPROFILE%\.hushcrew` on Windows. Full removal includes both locations. A custom `HUSHCREW_DIR` takes priority over the legacy `WARDLINE_DIR` and both defaults. Keep user files outside the program directory.
 
 ## Windows
 
-Download **hushcrew-0.11.0-Setup.exe** and run it as your normal Windows user. Keep the setup and download windows open until setup finishes. Choose **hushcrew** in Start. Once the installed app opens, you can delete the setup file.
+Download **hushcrew-0.11.1-Setup.exe** and run it as your normal Windows user. Keep the setup and download windows open until setup finishes. Choose **hushcrew** in Start. Once the installed app opens, you can delete the setup file.
 
-The ZIP is an alternative package. Extract **hushcrew-0.11.0-Windows.zip** and double-click **Install hushcrew.cmd**. The shortcut launches the windowed Python runtime directly. The installer uses curl, Windows PowerShell and the Windows Script Host shortcut component. The target platforms are 64-bit Windows 10 and 11, including ARM64 where supported by the dependencies.
+The ZIP is an alternative package. Extract **hushcrew-0.11.1-Windows.zip** and double-click **Install hushcrew.cmd**. The shortcut launches the windowed Python runtime directly. The installer uses curl, Windows PowerShell and the Windows Script Host shortcut component. The target platforms are 64-bit Windows 10 and 11, including ARM64 where supported by the dependencies.
 
 Use **Settings → Apps → Installed apps → hushcrew → Uninstall** or choose **Uninstall hushcrew** in Start. The Windows ZIP also contains an uninstaller for interrupted installations. This per-user installation lives in `%LOCALAPPDATA%\Programs\hushcrew`.
 
 ## macOS
 
-Extract **hushcrew-0.11.0-macOS.zip**. Run **Install hushcrew.command** from the complete extracted folder. It installs **hushcrew.app** in **Finder → Go → Home → Applications**. Launch that installed app and drag it to the Dock if desired. This edition targets macOS 13 or later on Intel and Apple silicon.
+Extract **hushcrew-0.11.1-macOS.zip**. Run **Install hushcrew.command** from the complete extracted folder. It installs **hushcrew.app** in **Finder → Go → Home → Applications**. Launch that installed app and drag it to the Dock if desired. This edition targets macOS 13 or later on Intel and Apple silicon.
 
 Quit the window. Run **Uninstall hushcrew.command** in your home Applications folder or the extracted ZIP. Moving only the app to Trash leaves the private runtime in `~/Library/Application Support/hushcrew Desktop`.
 
 ## Debian and Ubuntu
 
-On minimal Ubuntu installations, install the desktop libraries libegl1, libgl1, libxkbcommon0 and libxcb-cursor0 before setup. Use a desktop system with a supported 64-bit processor and Python 3.10 or newer. Your package manager must offer `python3-pyside6.qtwidgets` or `python3-pyside2.qtwidgets` and Zenity. Open **hushcrew_0.11.0_all.deb** in the package manager or run the following from the download folder.
+On minimal Ubuntu installations, install the desktop libraries libegl1, libgl1, libxkbcommon0 and libxcb-cursor0 before setup. Use a desktop system with a supported 64-bit processor and Python 3.10 or newer. Your package manager must offer `python3-pyside6.qtwidgets` or `python3-pyside2.qtwidgets` and Zenity. Open **hushcrew_0.11.1_all.deb** in the package manager or run the following from the download folder.
 
 ```sh
-sudo apt install ./hushcrew_0.11.0_all.deb
+sudo apt install ./hushcrew_0.11.1_all.deb
 ```
 
-Open **hushcrew** in the applications menu and wait for the first-run download. Run `hushcrew` from a terminal to see any setup error. To remove, close the window and run the following. The first command clears the current user’s private runtime. The second removes the system package.
+Open **hushcrew** in the applications menu and wait for the first-run download. Run `hushcrew` from a terminal to see any setup error. To remove, close the window and run the following. The first command deletes the current user’s workspace data after confirmation and clears the private runtime. The second removes the system package.
 
 ```sh
-hushcrew --remove-runtime
+hushcrew --purge-data
 sudo apt remove hushcrew
 ```
 
@@ -44,7 +52,7 @@ sudo apt remove hushcrew
 Use an x86-64 desktop with glibc 2.34 or newer, or ARM64 with glibc 2.39 or newer. You need a graphical desktop, the Qt platform libraries including XCB cursor support, curl, unzip, certificates, coreutils, find and cmp. On a Debian-like distribution, the XCB cursor package is commonly called `libxcb-cursor0`. Install as your normal user.
 
 ```sh
-tar -xzf hushcrew-0.11.0-Linux.tar.gz
+tar -xzf hushcrew-0.11.1-Linux.tar.gz
 cd hushcrew-Linux
 sh install.sh
 ```

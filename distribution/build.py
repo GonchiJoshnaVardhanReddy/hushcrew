@@ -5,7 +5,7 @@ import hashlib, json, os, plistlib, re, shutil, stat, subprocess, sys, tarfile, 
 
 HERE=Path(__file__).resolve().parent
 SRC=HERE.parent
-VER="0.11.0"
+VER="0.11.1"
 LABEL="hushcrew-"+VER
 OUT=Path(sys.argv[1]).resolve() if len(sys.argv)>1 else SRC.parent
 OUT.mkdir(exist_ok=True, parents=True)
@@ -19,8 +19,8 @@ for key,mask in (("LNX64","manylinux2014_x86"),("LNARM","manylinux2014_aar"),
     assert row["url"].startswith("https://files.pythonhosted.org/packages/") and re.fullmatch("[a-f0-9]{64}",row["sha"])
     REPLACE[key+"_URL"]=row["url"]
     REPLACE[key+"_SHA"]=row["sha"]
-MODULES="recovery.py signin.py notifications.py watch.py OPERATIONS.md alerts.py planning.py models.py voyage.py progression.py ocean.py engine.py widgets.py pages.py desktop-requirements.txt HELP.md app.py academy.py bridge.py connectors.py desktop.py domain.py handbook.py memory.py providers.py runtime.py start.py vault.py requirements.txt".split()
-ASSETS="shift.js shift.ts glass.css glass.js lora-welcome.png folds.jpg marks.png marks.json crew.png sky.png Inter_400Regular.ttf Inter_700Bold.ttf Lucide-LICENSE.txt OFL.txt app.js crew.js drawing.js harbor.css harbor.js icons.js index.html sky.js studio.css studio.js style.css team.js hushcrew.png".split()
+MODULES="cleanup.py recovery.py signin.py notifications.py watch.py OPERATIONS.md alerts.py planning.py models.py voyage.py progression.py ocean.py engine.py widgets.py pages.py desktop-requirements.txt HELP.md app.py academy.py bridge.py connectors.py desktop.py domain.py handbook.py memory.py providers.py runtime.py start.py vault.py requirements.txt".split()
+ASSETS="coast.js coast.css shift.js shift.ts glass.css glass.js lora-welcome.png folds.jpg marks.png marks.json crew.png sky.png Inter_400Regular.ttf Inter_700Bold.ttf Lucide-LICENSE.txt OFL.txt app.js crew.js drawing.js harbor.css harbor.js icons.js index.html sky.js studio.css studio.js style.css team.js hushcrew.png".split()
 def cp(src, dest, files):
     dest.mkdir(exist_ok=True,parents=True)
     for name in files:
@@ -158,7 +158,7 @@ def build(work):
     if shutil.which("dpkg-deb"):
         files.append(deb(work/"deb"))
     source=work/"hushcrew"
-    cp(SRC,source,MODULES+["package.json","evaluate_memory.py","Open-hushcrew.bat","Open-hushcrew.command","START-HERE.md","API.md","INSTALL.md"])
+    cp(SRC,source,MODULES+["package.json","package-lock.json","evaluate_memory.py","Open-hushcrew.bat","Open-hushcrew.command","START-HERE.md","API.md","INSTALL.md"])
     (source/"Open-hushcrew.command").chmod(0o755)
     cp(SRC/"static",source/"static",ASSETS)
     for folder,extensions in (("tests",[".py",".js",".json",".mjs"]),("examples",[".py",".js"]),("docs",[".html"]),
