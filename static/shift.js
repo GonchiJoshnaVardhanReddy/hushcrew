@@ -64,6 +64,7 @@ function shiftPanel()        {
 
 
 
+
 let inboxQuery="", inboxOrder="Priority";
 function inboxGroups(){
   const open=openCases();
@@ -80,19 +81,13 @@ function selectQueue(cases            ,query       ,order       )            {
   return rankShift(shown,state.operations?.attention||[]);
 }
 function queueControls(groups                               )       {
-  const icons=[
-    "M3 7l9-4 9 4-9 4z M3 12l9 4 9-4 M3 17l9 4 9-4",
-    "M5 4h14v16H5z M9 12l2 2 4-5",
-    "M12 3L2 20h20z M12 10v4 M12 17v.2"
-  ];
-  return `<div class="queue-tabs" role="group" aria-label="Filter inbox">
-    ${Object.entries(groups).map(([key,items],i)=>`<button data-act="inbox" aria-pressed="${key===inboxView}" data-id="${key}">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="${icons[i]}"/></svg>
+  return `<div class="queue-bar"><div class="queue-tabs" role="group" aria-label="Filter inbox">
+    ${Object.entries(groups).map(([key,items])=>`<button data-act="inbox" aria-pressed="${key===inboxView}" data-id="${key}">
       <span>${key}</span><b>${items.length}</b></button>`).join("")}
     </div><div class="queue-tools"><label>
     <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="M15 15l6 6"/></svg>
     <input type="search" id="queue-search" autocomplete="off" aria-label="Search this queue by case, owner or agent" placeholder="Search queue" value="${safe(inboxQuery)}"></label>
-    <select aria-label="Sort cases" id="queue-order">${["Priority","Newest","Oldest"].map(x=>`<option${x===inboxOrder?" selected":""}>${x}</option>`).join("")}</select></div>`;
+    <select aria-label="Sort cases" id="queue-order">${["Priority","Newest","Oldest"].map(x=>`<option${x===inboxOrder?" selected":""}>${x}</option>`).join("")}</select></div></div>`;
 }
 function queueBody(group            )       {
   const items=selectQueue(group,inboxQuery,inboxOrder);
@@ -146,7 +141,11 @@ document.addEventListener("change",event=>{
 
 function overview()       {
   const groups=inboxGroups(),open=groups.Open,review=groups["Needs review"];
-  const top=`<div class="heading"><div><h1>Inbox</h1><p>${review.length?review.length+(review.length===1?" case needs":" cases need")+" your review.":open.length?"Open cases in priority order.":"No pending reviews."}</p></div>${addCase()}</div>`;
+  const top=`<section class="watchline">${horizon()}<div>
+    <small>Security operations</small>
+    <h1>Inbox</h1>
+    <p>${review.length?review.length+(review.length===1?" case needs":" cases need")+" your review.":open.length?"No cases waiting for review.":"Your queue is clear."}</p>
+    <div class="actions">${addCase()}${btn("nav","Ask "+chief().name,"","secondary","chiefchat")}</div></div></section>`;
   let content;
   if(open.length){
     content=queueControls(groups)+'<div id="queue-body">'+queueBody(groups[inboxView])+'</div>';

@@ -6,7 +6,17 @@ A local security review workspace for a small team. Give your chief a record, an
 
 [Download the offline demo](https://github.com/GonchiJoshnaVardhanReddy/hushcrew/raw/refs/heads/main/docs/hushcrew-Preview.html) · [Light inbox](docs/screens/Inbox.jpg) · [Dark inbox](docs/screens/Inbox-dark.jpg) · [Native desktop](docs/screens/Desktop.png) · [User guide](HELP.md)
 
-![Hushcrew model selection with Lora holding an envelope at the right edge of the window](docs/screens/Connections.jpg)
+![Hushcrew web inbox with the case queue, evidence and team handoff](docs/screens/Inbox.jpg)
+
+## Start in the browser
+
+Open the offline demo and choose **Open sample inbox** for a tour with fictional records. Reloading clears your changes. To use the review engine with persistent data, [run the web app locally](#run-the-web-app-locally).
+
+Press **Ctrl K** or **⌘ K** to find a page, case or active agent. Use the arrow keys and Enter to open a result, or Escape to close search. The inbox search filters the current queue. On narrow screens, swipe across the case cards to change the preview.
+
+[Mobile inbox](docs/screens/Inbox-mobile.jpg) · [Team directory](docs/screens/Team.jpg) · [Integrations](docs/screens/Integrations.jpg)
+
+The web redesign is available in source and the offline demo. The desktop packages below retain their earlier interface.
 
 ## Install the desktop preview
 

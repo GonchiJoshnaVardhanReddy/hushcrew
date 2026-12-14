@@ -161,8 +161,8 @@ function inferredWorkflow(text){
 function chiefPage(){
   const a=chief(),turns=a.thread||[],delegate=composing==="delegate";
 
-  return `<div class="commandhead"><div><div class="eyebrow">Security chief</div>
-    <h1>${chiefName()}</h1></div><div class="plugbar">${btn("identity","Customize","Pencil","secondary",a.id)}
+  return `<div class="commandhead"><div class="chief-id">${bot(a.role)}<div><div class="eyebrow">Security chief</div>
+    <h1>${chiefName()}</h1></div></div><div class="plugbar">${btn("identity","Customize","Pencil","secondary",a.id)}
       ${turns.length?btn("eraseThread","Clear chat","Trash2","bare"):""}</div></div>
     <div class="chief-workspace"><div class="talk-grid ${turns.length?"":"chat-start"}">
     <section class="talk card">
@@ -172,6 +172,7 @@ function chiefPage(){
           <p>${safe(t.answer)}</p>${t.case&&workflowCase(t.case)?btn("case","View "+caseNumber(workflowCase(t.case)),"ArrowUpRight","secondary",t.case):""}</div></div>`).join("")}</div>
       <div class="compose">
         ${switches([["ask","Ask"],["delegate","Delegate"]],composing,"compose")}
+        <p class="compose-hint">${delegate?"Create a case for a specialist and a second reviewer. You make the final decision.":"Ask about existing cases, team workload or your remaining budget."}</p>
         <form data-form="chief4">
         ${area("message",delegate?"Record to review":"Message to "+a.name,delegate?"Paste sanitized evidence and what needs checking.":"Ask about an alert, deadline or team decision…",chatDraft,delegate?4000:1200,delegate?4:2)}
         ${delegate?`<div class="pair">${select("group","Workflow",["Auto-select",...Object.keys(state.groups)])}
@@ -228,10 +229,14 @@ async function harborClick(action,id,origin){
     case "inbox":inboxQuery="";inboxView=id;activeID="";render();break;
     case "peek":{
       activeID=id;
-      const offset=$(".inbox-list").scrollTop;
+      const {scrollTop,scrollLeft}=$(".inbox-list");
       render();
-      $(".inbox-list").scrollTop=offset;
-      $('.inbox-list [aria-pressed="true"]').focus({preventScroll:true});
+      const list=$(".inbox-list");
+      list.scrollTop=scrollTop;
+      list.scrollLeft=scrollLeft;
+      const chosen=list.querySelector('[aria-pressed="true"]');
+      if(list.scrollWidth>list.clientWidth)list.scrollLeft=chosen.offsetLeft-list.offsetLeft-(list.clientWidth-chosen.offsetWidth)/2;
+      chosen.focus({preventScroll:true});
       break;
     }
     case "cancelProvider":linking=false;selected=state.provider;render();break;

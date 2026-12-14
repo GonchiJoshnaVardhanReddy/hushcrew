@@ -3,7 +3,7 @@ const $=selector=>document.querySelector(selector);
 const root=$("#root"), panel=$("#panel"), toast=$("#toast");
 const safe=value=>String(value??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const icon=(name,size=18)=>`<svg height="${size}" width="${size}" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${symbols[name].map(([tag,attrs])=>`<${tag} ${Object.entries(attrs).map(([k,v])=>`${k}="${v}"`).join(' ')}/>`).join("")}</svg>`;
-const logo=()=>`<div class="brand"><img src="/assets/hushcrew.png" alt="" width="44" height="44"><div>hushcrew<small>by rahasec</small></div></div>`;
+const logo=()=>`<div class="brand"><img src="/assets/hushcrew.png" alt="" width="44" height="44"><div>hushcrew<small>by RahaSec</small></div></div>`;
 const bot=(role="chief",cls="")=>sprite(role,"avatar "+cls);
 const btn=(action,label,glyph="",cls="secondary",id="")=>`<button type="button" class="${cls}" data-act="${action}" data-id="${safe(id)}">${safe(label)}</button>`;
 const send=(text,glyph="ArrowRight")=>`<button class="primary" type="submit">${safe(text)}</button>`;
@@ -130,16 +130,17 @@ const addCase=()=>btn("new","New case","Plus","primary");
 const addAgent=()=>btn("hire","Hire specialist","UserPlus","secondary");
 function shell(content) {
   const p=state.profile, current=page==="case"?"cases":page;
-  return `<div class="shell"><aside class="side" id="navigation">
-    <div class="wordmark">hushcrew<small>by rahasec</small></div>
+  return `<div class="shell" data-view="${safe(page)}"><aside class="side" id="navigation">
+    <div class="wordmark">hushcrew<small>by RahaSec</small></div>
     <nav aria-label="Workspace">${nav.map(([id,label],i)=>`${i===0||i===4||i===7?`<small class="section-title">${["Workspace","Records","Manage"][i===0?0:i===4?1:2]}</small>`:""}<button class="nav ${current===id?"here":""}" ${current===id?'aria-current="page"':""} data-act="nav" data-id="${id}">${label}${id==="desk"&&countReview()?`<em>${countReview()}</em>`:""}</button>`).join("")}</nav>
     <div class="spacer"></div>
     <button class="model-tag" data-act="change"><b>${providerLabel[state.provider]}</b><small>${safe(state.model||"Local templates")}</small></button>
-    <div class="user"><div><b>${safe(p.name)}</b><small>${safe(p.job)}</small></div><button data-act="lock" aria-label="Lock workspace">Lock</button></div>
+    <div class="user"><span class="initial">${safe(p.name.trim().slice(0,1).toUpperCase())}</span><div><b>${safe(p.name)}</b><small>${safe(p.job)}</small></div><button data-act="lock" aria-label="Lock workspace">Lock</button></div>
     </aside><button class="scrim" aria-label="Close menu" data-act="menu"></button>
     <div class="body"><header><button class="hamburger" data-act="menu" aria-controls="navigation" aria-expanded="false">Menu</button>
       <div class="crumb">${safe(p.company)}</div>
-      <div class="spacer"></div>${state.provider==="plan"?`<small>ChatGPT · ${usageLink}</small>`:""}
+      <span class="trail">/ &nbsp; ${safe(nav.find(([id])=>id===current)?.[1])}</span>
+      <div class="spacer"></div><button data-act="jump" class="jump" aria-label="Quick search" aria-keyshortcuts="Control+k Meta+k">${icon("Search",16)}<span>Quick search</span><kbd>⌘ / Ctrl K</kbd></button>${state.provider==="plan"?`<small>ChatGPT · ${usageLink}</small>`:""}
       ${themeControl()}<button class="bare" data-act="walk" data-id="0">Guide</button>
       <button class="bare" data-act="limits">${state.usage.runs} / ${state.limit} runs</button></header>
       <div class="content">${guidePanel()}${content}</div></div></div>`;
@@ -182,7 +183,7 @@ function teamPage(){
     <div class="directory">
     ${active.map(a=>{
       const last=state.runs.find(r=>r.agent===a.id);
-      return `<button class="teammate" data-act="agent" data-id="${a.id}">
+      return `<button class="teammate pilot" data-act="agent" data-id="${a.id}">
         ${bot(a.role)}<span><strong>${safe(a.name)}</strong><small>${nameOf(a.role)}</small></span>
         <span class="last-job">${last?safe(last.kind)+" · "+safe(last.status):"Available"}<small>${a.role==="chief"?openCases().length:workCount(a)} open cases</small></span>
         <span class="score">Score ${a.score}<small>${a.strikes} of 3 strikes</small></span>
@@ -219,7 +220,7 @@ function caseView(){
   const c=currentCase(),a=agent(c.agent);
   const pending=c.work.length&&!c.work.at(-1).grade;
   const signoffs=(c.signoffs||[]).slice().reverse();
-  return `${btn("nav","Cases","ArrowLeft","bare","cases")}
+  return `<div class="case-path">${btn("nav","Inbox","","bare","desk")} / ${btn("nav","All cases","","bare","cases")} / ${caseNumber(c)}</div>
     ${heading(c.title,caseNumber(c)+" · "+c.group+" · "+c.priority+" priority",chip(c.state))}
     <div class="columns"><div class="stack">
     <section class="card"><div class="bar"><h2>Evidence</h2>${!closed(c)&&!pending?btn("amend","Add note","Plus","bare"):""}</div>
@@ -247,7 +248,7 @@ function servers(){
 function settings(){
   const p=state.profile;
   return `${heading("Settings","Manage your model, workspace memory and monthly limits.")}
-  <div class="stack">${settingsTools()}<section class="card"><div class="bar"><h2>Model connection</h2>${btn("change","Change","RefreshCw")}</div>
+  <div class="stack settings-grid">${settingsTools()}<section class="card"><div class="bar"><h2>Model connection</h2>${btn("change","Change","RefreshCw")}</div>
   <div class="pad"><b>${providerLabel[state.provider]} · ${safe(state.model||"Local templates")}</b>
   ${state.plan?`<p>ChatGPT · ${safe(state.account)} · ${usageLink}</p>${btn("disconnect","Disconnect ChatGPT","","bare","plan")}`:""}
   ${state.hasKey?btn("disconnect","Remove saved API key","","bare","api"):""}</div></section>
@@ -256,7 +257,7 @@ function settings(){
   <section class="card"><div class="bar"><h2>Recovery</h2>${btn("backup","Create recovery copy")}</div>
   <div class="pad">Monitoring keeps seven daily encrypted copies. Manual copies remain until removed. Store one off this device.</div></section>
   <section class="card"><div class="bar"><h2>Monthly budget</h2>${btn("limits","Edit limits","SlidersHorizontal")}</div>
-  <div class="pad"><b>${state.usage.runs} of ${state.limit} model requests · ${state.usage.tokens.toLocaleString()} tokens reported</b>
+  <div class="pad"><progress class="budget" aria-label="Monthly requests used" value="${state.usage.runs}" max="${Math.max(1,state.limit)}"></progress><b>${state.usage.runs} of ${state.limit} model requests · ${state.usage.tokens.toLocaleString()} tokens reported</b>
   <p>Limits count requests, including interrupted attempts. They reset on the first day of each month (UTC). Provider charges vary.</p></div></section></div>`;
 }
 function render(){
@@ -314,6 +315,7 @@ async function click(action,id,origin) {
   if(await studioClick(action,id))return;
   const c=state.cases?currentCase():null;
   switch(action) {
+    case "jump": openJump(); break;
     case "menu": {
       const open=document.body.classList.toggle("menu");
       $(".hamburger").setAttribute("aria-expanded",String(open));
@@ -520,10 +522,14 @@ async function submit(form) {
 }
 
 document.addEventListener("keydown",e=>{
+  if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="k"&&!panel.open&&!busy&&$(".shell")){
+    e.preventDefault();openJump();return;
+  }
   if(e.key==="Escape" && document.body.classList.contains("menu") && !panel.open)click("menu");
 });
 document.addEventListener("click",e=>{
   const button=e.target.closest("button[data-act]");
+  if(!busy&&button?.closest("#jump-results"))panel.close();
   if(button)run(()=>click(button.dataset.act,button.dataset.id,button));
 });
 document.addEventListener("submit",e=>{
