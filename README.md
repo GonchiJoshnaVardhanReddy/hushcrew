@@ -2,6 +2,8 @@
 
 A local security review workspace for a small team. Give your chief a record, an owner and a question. A specialist prepares a brief, a teammate checks it and the chief returns a handoff. You review the evidence and make the decision.
 
+[Technical guide and workflow diagrams](documents/README.md) · [Download the PDF](documents/Hushcrew-Technical-Guide.pdf)
+
 [Download the offline demo](https://github.com/GonchiJoshnaVardhanReddy/hushcrew/raw/refs/heads/main/docs/hushcrew-Preview.html) · [See the inbox](docs/screens/Inbox.png) · [Native desktop](docs/screens/Desktop.png) · [User guide](HELP.md)
 
 ![Hushcrew model selection with Lora holding an envelope at the right edge of the window](docs/screens/Connections.jpg)

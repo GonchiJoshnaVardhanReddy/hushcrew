@@ -1,0 +1,663 @@
+# Hushcrew by RahaSec
+
+**Technical architecture and operations · v0.11.0 · 14 December 2026**
+
+[Download PDF](Hushcrew-Technical-Guide.pdf) · [Source revision](https://github.com/GonchiJoshnaVardhanReddy/hushcrew/tree/521c32caa9900c8fd8301a0e1ea0bdf6fbbb8170) · [Hosted test run](https://github.com/GonchiJoshnaVardhanReddy/hushcrew/actions/runs/49169163254)
+
+## Contents
+
+1. [What Hushcrew does](#s1)
+2. [Two clients, one review engine](#s2)
+3. [Where the code lives](#s3)
+4. [From alert to owner decision](#s4)
+5. [A complete example](#s5)
+6. [Automation controls](#s6)
+7. [How the chief selects a team](#s7)
+8. [What happens inside a run](#s8)
+9. [Memory and feedback](#s9)
+10. [Grading and replacement](#s10)
+11. [Alerts and notifications](#s11)
+12. [Tools, MCP and the marketplace](#s12)
+13. [Monitoring and deadlines](#s13)
+14. [Data and concurrency](#s14)
+15. [Models, limits and privacy](#s15)
+16. [Command and state contract](#s16)
+17. [Backup and restore](#s17)
+18. [Installation and diagnosis](#s18)
+19. [Verification and release limits](#s19)
+
+<a id="s1"></a>
+
+## 1. What Hushcrew does
+
+Hushcrew helps a small team turn a reported security event into a reviewable case. It records the source, assigns a specialist, obtains a second opinion and puts the unresolved decision in front of a named owner.
+
+### A first shift
+
+Start in Guided mode with a fictional record. Name the chief, finish the workspace brief and use Delegate to request a team review. Open the case to compare the brief with the peer’s opinion. Check Agent runs for the inputs, selected tools and request count.
+
+| Responsibility | Hushcrew | Human owner |
+| --- | --- | --- |
+| Intake | Reads connected records and suppresses repeat IDs. | Selects trusted sources and checks for gaps. |
+| Review | Assigns eligible roles and prepares a handoff. | Verifies evidence and corrects mistakes. |
+| Follow-up | Adds checks, calculates due dates and reports overdue work. | Acknowledges alerts and performs real follow-up. |
+| Decisions | Records grades, sign-offs and evidence versions. | Approves lessons and accepts or rejects risk. |
+
+### Where the product fits
+
+Keep the existing alert source and on-call service active. Hushcrew sees only the data they supply. It cannot establish that an endpoint is healthy, make production changes, or confirm that an incident is resolved on its own.
+
+> **Deployment boundary**<br>
+> Version 0.11.0 is an unsigned, single-owner desktop pilot. The agent roles share one workspace. They do not represent separate authenticated staff accounts.
+
+**Source files**<br>
+[README.md](../README.md) · [HELP.md](../HELP.md) · [OPERATIONS.md](../OPERATIONS.md)
+
+<a id="s2"></a>
+
+## 2. Two clients, one review engine
+
+The native app and the local web interface use the same command handlers. Choose one client per workspace. A separate, authorized worker can process records while the client is closed.
+
+```mermaid
+flowchart TD
+    n0["Desktop · Qt"]
+    n1["Engine · JSON pipes"]
+    n2["Browser · local"]
+    n3["Uvicorn · loopback"]
+    n4["FastAPI commands"]
+    n5["Review functions"]
+    n6["Background worker"]
+    n7["Encrypted workspace"]
+    n8["Selected model"]
+    n9["Read-only tools"]
+    n0 --> n1
+    n2 --> n3
+    n1 --> n4
+    n3 --> n4
+    n4 --> n5
+    n6 --> n5
+    n5 --> n7
+    n5 --> n8
+    n5 --> n9
+```
+
+### Native desktop
+
+Qt starts engine.py as a child. Newline-delimited JSON carries commands, results and progress over private process pipes. HTTPX invokes FastAPI in memory through ASGI. Normal desktop operation needs no web server. Optional account consent temporarily opens a loopback callback.
+
+### Local web client
+
+Uvicorn serves the application on 127.0.0.1, using port 8741 by default. JavaScript renders the views. TypeScript supplies the chief’s shift panel. The local session and workspace revision govern commands.
+
+> **Separate lifetimes**<br>
+> Locking the interface ends interactive access. A separately authorized monitoring process can retain the workspace key and continue reviewing.
+
+**Source files**<br>
+[start.py](../start.py) · [desktop.py](../desktop.py) · [engine.py](../engine.py) · [app.py](../app.py) · [watch.py](../watch.py) · [vault.py](../vault.py)
+
+<a id="s3"></a>
+
+## 3. Where the code lives
+
+The table maps a change request to its first implementation file. The desktop and web interfaces share business logic but render their own views.
+
+| Change area | Main files | Responsibility |
+| --- | --- | --- |
+| Startup | start.py, desktop.py, engine.py | Resolve workspace, lock the client and exchange commands with the engine. |
+| Native UI | pages.py, widgets.py, ocean.py, models.py | Qt views, reusable controls and character rendering. Model providers live in providers.py. |
+| Web UI | static/app.js, harbor.js, glass.js, shift.ts | Screen navigation, chat, monitoring controls and the chief’s queue. |
+| Commands | app.py, domain.py, bridge.py | Validate requests, create cases, manage role appointments and handle chief chat. |
+| Review | planning.py, runtime.py, memory.py | Compute next steps, assemble prompts, select tools and recall notes. |
+| Intelligence | providers.py, academy.py | Reach the selected model, manage skills and curate approved procedures. |
+| Integrations | alerts.py, connectors.py, handbook.py | Read exported alerts, browse MCP resources and run the bundled checklist. |
+| Operations | watch.py, notifications.py, signin.py | Queue work, supervise retries, send optional Slack summaries and resume on Windows. |
+| Persistence | vault.py, recovery.py | Encrypt the workspace, check revisions and restore offline copies. |
+
+### Runtime choices
+
+The installer provisions a private Python runtime. The distributed requirements pin FastAPI, Uvicorn, HTTPX, cryptography, PyJWT and the MCP SDK. The native runtime adds Qt bindings and Windows integration where applicable. The packaged clients use compiled JavaScript without a Node service.
+
+**Source files**<br>
+[distribution/build.py](../distribution/build.py) · [package.json](../package.json) · [requirements.txt](../requirements.txt) · [desktop-requirements.txt](../desktop-requirements.txt)
+
+<a id="s4"></a>
+
+## 4. From alert to owner decision
+
+The worker processes connected feeds. Manual cases enter at assignment. Both paths preserve the outputs of individual reviewers so the owner can compare them with the original record.
+
+```mermaid
+flowchart TD
+    n0["JSON exports"]
+    n1["Normalize and deduplicate"]
+    n2["PagerDuty"]
+    n3["Encrypted queue"]
+    n4["Assign specialist"]
+    n5["Manual case"]
+    n6["Brief and peer review"]
+    n7["Chief handoff"]
+    n8["Owner decision"]
+    n9["Verified"]
+    n10["Risk accepted"]
+    n11["More work"]
+    n0 --> n1
+    n2 --> n1
+    n1 --> n3
+    n3 --> n4
+    n5 --> n4
+    n4 --> n6
+    n6 --> n7
+    n7 --> n8
+    n8 --> n9
+    n8 --> n10
+    n8 --> n11
+```
+
+### Three decisions with different effects
+
+Acknowledge records who took responsibility for a feed alert. Grade evaluates an individual contribution. Sign-off records the disposition and the evidence behind it. Acknowledgment alone leaves the case open.
+
+> **Evidence boundary**<br>
+> A source reporting “resolved” cannot close a Hushcrew case. The owner must record the final decision.
+
+**Source files**<br>
+[alerts.py](../alerts.py) · [watch.py](../watch.py) · [app.py](../app.py) · [domain.py](../domain.py)
+
+<a id="s5"></a>
+
+## 5. A complete example
+
+Imagine that a billing audit export is late. This is a fictional test record. The missing delivery receipt creates uncertainty about timing and does not establish a security incident.
+
+### 1   Supply the record
+
+Choose Guided mode. In Integrations, connect Custom app and copy the displayed folder path. Save the JSON below in that folder using a temporary filename, then rename it to billing-42.json. Choose Start monitoring.
+
+```json
+{
+  "id": "billing-42",
+  "title": "Audit export delayed",
+  "priority": "High",
+  "summary": "No receipt for the approved reporting window."
+}
+```
+
+### 2   Check the result
+
+| Expected observation | Why it matters |
+| --- | --- |
+| One case, even after a repeated file | The custom app ID identifies this event. Use a fresh ID for a distinct event. |
+| L2 reviewer and a different peer role | High priority sets the default specialist. A second role checks the draft. |
+| Two owner checks | Confirm the source and time window, then compare reviews and record a decision. |
+| One-hour acknowledgment target | The timer starts at queue receipt. The High priority follow-up date is the next UTC day. |
+
+### 3   Make the human decision
+
+Acknowledge the case. Ask the report owner for a dated receipt. Grade the draft and peer opinion against the source. If proof is missing, record Needs work. Once the evidence is available, update the case, request review as needed and record the final disposition.
+
+**Source files**<br>
+[alerts.py](../alerts.py) · [planning.py](../planning.py) · [watch.py](../watch.py) · [examples/send_alert.py](../examples/send_alert.py)
+
+<a id="s6"></a>
+
+## 6. Automation controls
+
+Three independent controls explain why one case stops at assignment and another continues after the app is closed.
+
+| Control | Applies to | Result |
+| --- | --- | --- |
+| Auto-review | New manual cases | Runs the brief, peer check and chief handoff unless the owner opts out. |
+| Continuous review | Newly enrolled manual cases and delegations | Enables auto-review, creates versioned owner checks and revisits qualifying updates. |
+| Background monitoring | Connected sources and eligible retry jobs | Continues after lock or close on an awake host, with permission to keep the key in memory. |
+
+### Enrollment rules
+
+Select Settings → Enable continuous review. The app creates an enrollment ID. New owner cases inherit it unless auto is false. Existing cases stay outside the enrollment. Delegation can request a team review even with ordinary auto-review off.
+
+After grading the latest brief, adding evidence increments the version. An enrolled case gets another pair of checks and a fresh review. The first material error on the current brief can trigger one correction per version. Another error on that version waits for the owner.
+
+### How to stop work
+
+Turning off continuous review revokes its enrollment and disables automatic review for new manual cases. Re-enabling creates a new enrollment. Model changes, restore and manual reassignment can also end eligibility. Feed authorizations have separate controls.
+
+> **Two stop controls**<br>
+> To stop unattended work, choose Integrations → Stop monitoring and stop any separately managed service. Disconnect local sources too if you want foreground checks to stop.
+
+**Source files**<br>
+[bridge.py](../bridge.py) · [app.py](../app.py) · [watch.py](../watch.py) · [planning.py](../planning.py)
+
+<a id="s7"></a>
+
+## 7. How the chief selects a team
+
+A role defines a job and the allowed tools. An appointment is one named agent filling that role. The first setup creates the chief. Assignment hires an eligible specialist if the role is vacant.
+
+| Workflow | Eligible roles in default order |
+| --- | --- |
+| Alert review | SOC analyst L1, SOC analyst L2, incident lead L3 |
+| Incident handoff | Incident lead L3, SOC analyst L2, SOC analyst L1 |
+| Access review | Access reviewer, governance analyst |
+| Report follow-up | Evidence reviewer, assurance lead |
+| Fix verification | Assurance lead, evidence reviewer, blue team lead |
+| AI security | AI security specialist, governance analyst |
+| Control review | Blue team lead, governance analyst, access reviewer |
+
+### The selection rule
+
+Local routing clamps each active score to the range −5 through +3, then subtracts the role’s zero-based position in the workflow. A vacant role starts at zero before that subtraction. The highest rank wins, with list order breaking ties.
+
+Example: an access reviewer with score −2 ranks below a governance analyst with score 0, whose rank is −1. For feed alerts, High selects L2 and Urgent selects L3. A model-assisted manual assignment must return an eligible role or the local fallback applies.
+
+### Who checks the specialist?
+
+The peer must use a different eligible role. The highest-scoring alternative normally wins, counting a vacancy as zero. Urgent alerts prefer L2 when eligible. Both roles can share a model and data, so their agreement still needs evidence.
+
+**Source files**<br>
+[domain.py](../domain.py) · [app.py](../app.py) · [memory.py](../memory.py) · [bridge.py](../bridge.py)
+
+<a id="s8"></a>
+
+## 8. What happens inside a run
+
+One case can produce multiple runs. Each captures a specific task, its author and the policy version used. An assignment, a draft and a peer opinion are separate records.
+
+```mermaid
+flowchart TD
+    n0["Role and persona"]
+    n1["Build run context"]
+    n2["Evidence and plan"]
+    n3["Scoped memory"]
+    n4["Allowed tools"]
+    n5["Guided template"]
+    n6["Connected model"]
+    n7["Record run and output"]
+    n0 --> n1
+    n2 --> n1
+    n3 --> n1
+    n1 --> n4
+    n4 --> n5
+    n4 --> n6
+    n5 --> n7
+    n6 --> n7
+```
+
+### What the model sees
+
+The runtime combines defensive rules, role duties, review focus, format, voice and the current task. It supplies the source, case notes, owner, plan, working context and approved guidance separately. A peer receives the draft. The chief receives the draft and second opinion.
+
+### What the application controls
+
+The server selects the eligible role, provider and tool arguments. Optional tool planning can request up to three enabled IDs. The runtime rejects an invalid selection. Guided mode uses local templates. A connected provider generates text subject to request limits.
+
+> **Inspect the record**<br>
+> Agent runs shows stage, author, provider, model, tool activity and status. A completed run means text was produced. It does not prove the text is correct.
+
+**Source files**<br>
+[runtime.py](../runtime.py) · [memory.py](../memory.py) · [app.py](../app.py) · [providers.py](../providers.py)
+
+<a id="s9"></a>
+
+## 9. Memory and feedback
+
+Knowledge stays in the encrypted workspace. The application selects a small portion for each run. Feedback changes future context and assignment scores. It does not train or update model weights.
+
+| Layer | Scope and limits | Use |
+| --- | --- | --- |
+| Working context | Per appointment and case. Last 8 entries, up to 800 characters each. | Keeps recent discussion, work and feedback in view. |
+| Owner notes | Up to 600 characters per note. At most 4 recalled. | Records reviewed guidance with scope, optional expiry, source and pin. |
+| Chief chat | Last 50 turns stored per chief. Connected chat uses up to 6 recent turns with length limits. | Answers questions with a queue summary and preferences. |
+| Persona | SOUL.md and USER.md fields, up to 1,400 characters each. | Stores tone and audience preferences as data. |
+| Procedures | Match appointment, workflow and task type. | Reuses owner-approved instructions and traces their effects. |
+
+### How recall works
+
+Expired or out-of-scope notes are excluded. A general note needs a keyword match or a pin. Ranking favors pins, then the number of matching terms, workflow specificity and newer insertion order. The search uses words of at least three characters.
+
+### How to change a memory
+
+Open the agent’s Memory view to add or remove an approved note or clear working context. A case-linked note requires that agent’s participation. Past outputs, logs and existing recovery copies can still contain earlier information.
+
+> **Data handling**<br>
+> Context sent to a connected model may include selected memory and case content. Use sanitized records and choose a provider approved for the data.
+
+**Source files**<br>
+[memory.py](../memory.py) · [bridge.py](../bridge.py) · [academy.py](../academy.py) · [domain.py](../domain.py)
+
+<a id="s10"></a>
+
+## 10. Grading and replacement
+
+Each grade belongs to one authored item. The owner can grade work, agent assignment decisions, peer opinions and messages. An owner override is excluded from agent scoring.
+
+```mermaid
+flowchart TD
+    n0["Owner grade"]
+    n1["Update score"]
+    n2["Eligible suggestion"]
+    n3["Future assignments"]
+    n4["Third material error"]
+    n5["Owner reviews rule"]
+    n6["New appointment"]
+    n7["Approve or reject"]
+    n0 --> n1
+    n0 --> n2
+    n1 --> n3
+    n1 --> n4
+    n2 --> n5
+    n4 --> n6
+    n5 --> n7
+```
+
+| Grade | Score | Consequence |
+| --- | --- | --- |
+| Correct | +2 | A correct specialist draft moves an open case to Ready. |
+| Good escalation | +1 | Rewards the escalation. A graded brief still needs follow-up. |
+| Blocked | 0 | Adds no strike and does not propose a procedure. |
+| Material error | −2 | Adds one strike to that appointment. Three lead to replacement. |
+
+### How the learning loop stays reviewable
+
+A qualifying grade can generate a pending procedure. The owner can edit, approve or reject it. Approval archives the previous active version for that scope. An error on a run using an active procedure pauses it. With curation enabled, an unpinned active procedure unused for 30 days can be archived on a later write.
+
+> **Two separate counters**<br>
+> Three owner-confirmed errors replace an appointment and transfer its open cases to a fresh successor. Three unsuccessful execution attempts hold a review. Provider failures do not give the agent strikes.
+
+**Source files**<br>
+[domain.py](../domain.py) · [academy.py](../academy.py) · [memory.py](../memory.py)
+
+<a id="s11"></a>
+
+## 11. Alerts and notifications
+
+Hushcrew reads exported files and optionally polls one PagerDuty service. Local feeds use separate folders under the workspace. Protect the original exports because those files remain plaintext.
+
+| Source | Contract | Identity and behavior |
+| --- | --- | --- |
+| Custom app | JSON object. ID up to 100 characters, title 130 and summary 3,000. | Feed plus ID. Priority defaults to Normal. |
+| Grafana and Alertmanager | Saved JSON envelope with 1–50 entries. A firing record needs a fingerprint, startsAt, alertname and summary or description. | Feed plus fingerprint and start time. Resolved entries are skipped. |
+| PagerDuty | Read-only key, US or EU region and one service ID. Polls triggered and acknowledged incidents. | Region, service and incident ID. Up to 5 pages of 100. High urgency maps to Urgent. |
+
+### Local intake
+
+Write one complete file and rename it to end in .json. The local file limit is 65,536 bytes. Grafana and Alertmanager map critical to Urgent, warning or high to High, info to Low and other severities to Normal. Duplicate IDs suppress repeats. They do not update an existing case.
+
+### Outbound Slack notices
+
+Connect an approved incoming webhook in Integrations. Monitoring sends case numbers and status labels for qualifying future feed cases. Urgent, overdue or held events qualify. Sample cases, titles, evidence and customer names are excluded from the generated message.
+
+> **Delivery semantics**<br>
+> A summary batches up to 20 status changes. After four failed attempts, review the connection and retry held updates. A timeout after receipt may duplicate a message. Maintain independent paging.
+
+**Source files**<br>
+[alerts.py](../alerts.py) · [watch.py](../watch.py) · [notifications.py](../notifications.py)
+
+<a id="s12"></a>
+
+## 12. Tools, MCP and the marketplace
+
+Model Context Protocol (MCP) connects the workspace to reference material. The bundled handbook and an external resource server have different execution paths.
+
+```mermaid
+flowchart TD
+    n0["Owner selects resource"]
+    n1["External MCP server"]
+    n2["Role grants checklist"]
+    n3["Bundled handbook"]
+    n4["Read listed text"]
+    n5["Workflow checklist"]
+    n6["Owner attaches context"]
+    n7["Review context"]
+    n0 --> n1
+    n2 --> n3
+    n1 --> n4
+    n3 --> n5
+    n4 --> n6
+    n5 --> n7
+    n6 --> n7
+```
+
+### Available review tools
+
+| Tool ID | What it returns |
+| --- | --- |
+| record / tasks | Record metadata and word count, or up to 10 open follow-ups by due date. |
+| dates / history | Up to 16 distinct date-shaped strings, or the last 4 sign-offs. |
+| capacity | Qualified roles, vacancies, scores and open assignment counts. |
+| checklist | A workflow checklist from the local handbook process. Only the workflow name is passed. |
+
+### Remote resources and extensions
+
+External servers use Streamable HTTP. The connector permits public HTTPS endpoints or explicit 127.0.0.1 ports above 1023. It browses up to 10 resource pages and returns up to 12,000 characters of listed text. Remote tool names can be shown. No arbitrary remote tool execution is exposed.
+
+Skills add review guidance. Shipped plugins provide views such as workload or the decision register. Installing a handbook does not grant every role the checklist. Enable it in the role policy.
+
+**Source files**<br>
+[runtime.py](../runtime.py) · [connectors.py](../connectors.py) · [handbook.py](../handbook.py) · [memory.py](../memory.py) · [academy.py](../academy.py)
+
+<a id="s13"></a>
+
+## 13. Monitoring and deadlines
+
+The worker scans authorized sources, admits new items to an encrypted queue and dispatches eligible jobs by acknowledgment deadline. A background cycle can start up to ten jobs and releases its writer lock between them.
+
+| Priority | Acknowledgment target | Owner follow-up date |
+| --- | --- | --- |
+| Urgent | 15 minutes | Today in UTC |
+| High | 1 hour | Next UTC day |
+| Normal | 4 hours | In 3 days |
+| Low | 24 hours | In 7 days |
+
+### Two clocks
+
+For background jobs, the acknowledgment clock starts at queue receipt. Foreground folder intake uses case creation. Task due dates are calendar dates calculated at planning time. A queued event can cross its target before assignment. The dashboard shows overdue queued items and the age of the oldest waiting item.
+
+### Scheduling and retry
+
+The normal gap between cycles is 30 seconds. A long model call can extend it. The queue admits up to 500 new records. Suspended items occupy capacity. At capacity, retain original files and reconcile against the source. Polling open incidents can miss short-lived events between checks.
+
+The worker records each attempt before review, uses a 90-second attempt timeout and normally waits about one and two minutes before the second and third attempts. A later cycle can start a retry only when the source or enrollment, evidence version, reviewer and other eligibility checks still match.
+
+> **Recovery example**<br>
+> If the brief and peer check succeeded but the handoff failed, resuming reuses those two records. After three unsuccessful attempts, the owner must inspect the held review.
+
+**Source files**<br>
+[watch.py](../watch.py) · [alerts.py](../alerts.py) · [notifications.py](../notifications.py)
+
+<a id="s14"></a>
+
+## 14. Data and concurrency
+
+The local database holds a single encrypted JSON workspace. The records below are logical collections within that document. They are not independent SQL tables.
+
+```mermaid
+flowchart TD
+    n0["Client command"]
+    n1["Writer lock"]
+    n2["Worker checkpoint"]
+    n3["Check current revision"]
+    n4["Stale request"]
+    n5["Seal next revision"]
+    n6["Refresh and retry"]
+    n7["SQLite commit"]
+    n0 --> n1
+    n2 --> n1
+    n1 --> n3
+    n3 --> n4
+    n3 --> n5
+    n4 --> n6
+    n5 --> n7
+```
+
+| Collection | Key relationship |
+| --- | --- |
+| Agents and policies | Agent ID identifies one appointment. Role policy holds the version, format and granted tools. |
+| Cases | Each case points to its agent. A peer opinion and chief handoff reference the draft ID they checked. |
+| Runs and learning | Runs refer to cases and appointments. Approved procedures link back to graded source items. |
+| Private settings | Provider connections, monitoring authorization, queued records and Slack settings stay out of the normal public state. |
+
+### Persistence boundary
+
+The vault derives a 32-byte key with scrypt using a 16-byte salt, N = 65,536, r = 8 and p = 1. Each save seals a new JSON snapshot with AES-GCM and a fresh 12-byte nonce. SQLite updates only the expected version. Full-document writes make storage and latency sensitive to case history size.
+
+> **Outside the vault**<br>
+> Health counters, source exports and process lock files live separately. Keep the workspace on a local disk under a trusted OS account.
+
+**Source files**<br>
+[vault.py](../vault.py) · [start.py](../start.py) · [app.py](../app.py) · [engine.py](../engine.py) · [watch.py](../watch.py)
+
+<a id="s15"></a>
+
+## 15. Models, limits and privacy
+
+Choose a model connection during setup or in Settings. A per-agent model override can replace the default for the selected provider. Changing the model can pause feeds and end continuous enrollment. Recheck both afterward.
+
+| Mode | Execution | What to check |
+| --- | --- | --- |
+| Guided | Local templates, no model requests. | Good for training and testing. Text follows fixed rules. |
+| Ollama | Local HTTP model catalog and chat on port 11434. | Install and start a local model. The app excludes remote-host and cloud entries. |
+| OpenAI API | Connected model selected using an API key. | Verify the model, billing and permission to send the case context. |
+| ChatGPT plan | Browser consent and eligible account access. | Availability depends on the account and provider. A subscription does not guarantee model access. |
+
+### Budget example
+
+The initial limits are 100 model requests per workspace and 40 per role per UTC month. Requests are reserved and saved before inference. Failed attempts can consume the limit. Reported tokens are tracked separately. These counters do not enforce a currency spending limit.
+
+A normal connected team review uses up to three requests for draft, peer check and handoff. With four requests available, a correction can consume the last one while drafting. The next step pauses. Check both caps before resuming. Optional model routing, task suggestions and tool planning can consume additional requests.
+
+> **What may leave the device**<br>
+> A selected cloud provider can receive the workspace profile, case notes, reviewer preferences, recalled notes, selected tool results and earlier drafts. Keep sensitive material out of unapproved connections.
+
+**Source files**<br>
+[providers.py](../providers.py) · [runtime.py](../runtime.py) · [app.py](../app.py) · [domain.py](../domain.py)
+
+<a id="s16"></a>
+
+## 16. Command and state contract
+
+The clients issue commands against one owner’s local session. The web interface uses JSON over loopback. The native engine forwards an action and data object to the same application through an in-process transport.
+
+| Operation | Contract |
+| --- | --- |
+| GET /api/state | Returns locked status or an owner view. The owner view includes the current revision and computed review plans. |
+| GET /api/live | Returns the current in-process stage when unlocked. Worker health and case status are separate. |
+| POST /api/unlock | Creates or opens the local workspace. The passphrase must contain 10 to 512 characters. A recovery import requires a new workspace. |
+| POST /api/create | Takes a title, workflow group, priority, owner, source, notes and review options. Returns the case ID and updated state. |
+| POST /api/continuous | Uses a boolean enabled value. Enrollment applies to future owner cases. |
+| POST /api/background | Starts or stops monitoring. Starting requires a connected source or continuous review. |
+| POST /api/lock | Clears the interactive session. The background worker has its own authorization. |
+
+### Writing changes
+
+For ordinary mutations, send the current rev from the latest state. Preserve the local origin, application header and JSON content type. The request boundary limits the declared body to 150,000 bytes. The full internal contract is in API.md.
+
+If another process has advanced the revision, reload and recheck the intended change. A model request may have committed a reservation or draft already. Inspect the case and runs before repeating an operation.
+
+> **Integration choice**<br>
+> Use a supported alert export or the PagerDuty connector for intake. The internal command interface is designed for the local clients.
+
+**Source files**<br>
+[API.md](../API.md) · [app.py](../app.py) · [engine.py](../engine.py) · [domain.py](../domain.py)
+
+<a id="s17"></a>
+
+## 17. Backup and restore
+
+Use Settings → Create recovery copy before upgrading. Copy the verified .hcrew file to protected storage on a different device. Keep the original passphrase separately. A local copy cannot protect against loss of the entire disk.
+
+```mermaid
+flowchart TD
+    n0["Manual copy"]
+    n1["Offline snapshot"]
+    n2["First daily worker cycle"]
+    n3["Encrypt and verify"]
+    n4["Protected copy"]
+    n5["Empty workspace"]
+    n6["Guided mode"]
+    n7["Verify and reconnect"]
+    n0 --> n1
+    n2 --> n1
+    n1 --> n3
+    n3 --> n4
+    n4 --> n5
+    n5 --> n6
+    n6 --> n7
+```
+
+### What comes back
+
+Cases, history, agents, memories, rules, usage and queued records survive. The export omits stored connection settings and credentials, MCP connections and active monitoring authorization. It leaves content written into notes intact. The restored workspace starts in Guided mode with automatic review off.
+
+### Restore drill
+
+Stop the original worker. Place a copy named restore.hcrew in an empty workspace folder. Start Hushcrew and enter the original passphrase twice. Compare case numbers, notes and queue counts. Reconnect the approved source and original model settings where required, reconcile missing events and resume on only one host.
+
+> **Retention**<br>
+> Monitoring attempts one daily copy per UTC day and keeps up to seven for that vault. Manual copies remain until removed. The recovery file limit is 256 MiB.
+
+**Source files**<br>
+[recovery.py](../recovery.py) · [vault.py](../vault.py) · [signin.py](../signin.py) · [OPERATIONS.md](../OPERATIONS.md)
+
+<a id="s18"></a>
+
+## 18. Installation and diagnosis
+
+Use the package for your operating system. The installer needs internet access for its private runtime. Stop monitoring before upgrades or removal. Uninstalling retains the workspace.
+
+| Platform | Installation and restart |
+| --- | --- |
+| Windows | Run the Setup.exe as the current user. Optional sign-in restart stores a Windows account-protected key copy and a Startup shortcut. It starts after login. |
+| macOS | Extract the complete package and run Install hushcrew.command. Restart monitoring manually after a reboot. |
+| Linux | Use the Debian package or install.sh from the extracted archive. The supplied systemd example is a separate administrator-managed option. |
+
+### Health checks
+
+Run the following in the matching source environment under the workspace account. The default workspace is .hushcrew in the home directory. HUSHCREW_DIR overrides it. The application can also reopen an older .wardline workspace.
+
+```sh
+python watch.py --health
+python watch.py --health --metrics /path/to/collector/hushcrew.prom
+```
+
+| Symptom | Check first |
+| --- | --- |
+| Stale or Offline | Verify power and worker status. Heartbeats older than 125 seconds are stale. Stop and restart monitoring if necessary. |
+| Held review | Inspect the last completed stage, model connection, both caps and current evidence. Resume only after the cause is resolved. |
+| Missing alert | Check the source binding, ID, JSON format, queue capacity and upstream record. A repeat ID does not create another case. |
+| Slack held | Check the approved destination and retry held updates. Use independent paging during outages. |
+| Backup failed | Inspect free disk space, file size and folder permissions. Verify a new copy and perform a restore drill. |
+
+**Source files**<br>
+[INSTALL.md](../INSTALL.md) · [START-HERE.md](../START-HERE.md) · [OPERATIONS.md](../OPERATIONS.md) · [distribution/hushcrew-watch.service](../distribution/hushcrew-watch.service)
+
+<a id="s19"></a>
+
+## 19. Verification and release limits
+
+Version 0.11.0 was checked on hosted Windows Server 2022, macOS 15 and Ubuntu 24.04 runners. These checks covered scripted installation, the backend suite, an offscreen native workflow and a synthetic review and recovery exercise.
+
+| Environment | Recorded result |
+| --- | --- |
+| Windows | 72 tests passed, including the temporary Windows key protection and shortcut test. |
+| macOS and Ubuntu | 71 passed on each. One Windows-only test skipped on each. |
+| Offline rehearsal | Each job processed 60 unique events plus 10 duplicates. The test compared restored case records with the originals. |
+
+### Repeat the checks
+
+From the repository root, with the desktop dependencies installed, run these commands. The rehearsal uses temporary workspaces and Guided mode. It bypasses normal poll delays and cannot predict a live provider’s response time.
+
+```sh
+python -m unittest discover -s tests
+python tests/check_native.py
+python tests/rehearse.py
+```
+
+### Release evidence
+
+The linked GitHub Actions run covers the source revision identified on the cover. A passing job does not establish continuous availability, accuracy of live model judgments or end-to-end delivery to a real on-call team.
+
+> **Before handling customer incidents**<br>
+> Validate connectors and models with authorized staging data. Rehearse missed-event reconciliation, recovery time and peak load. Arrange independent review and signed distribution. Single-owner access, whole-document writes and lack of high availability remain material design limits.
+
+**Source files**<br>
+[tests/test_watch.py](../tests/test_watch.py) · [tests/rehearse.py](../tests/rehearse.py) · [distribution/accept.py](../distribution/accept.py)
