@@ -1,5 +1,21 @@
 # Hushcrew agent engine
 
+**Current web source · [a9be70c](https://github.com/GonchiJoshnaVardhanReddy/hushcrew/tree/a9be70c43b637ccb8d0b67557ef636495f4a25f0) · 15 December 2026**
+
+[Current technical guide](README.md) · [Next implementation stages](Implementation-Plan.md) · [Proposed defenses](Prompt-Injection-Defense.md) · [Proposed tests](Verification-Plan.md)
+
+### Current behavior and planned changes
+
+| Area | Current web branch | Planned change |
+| --- | --- | --- |
+| Roles | Ten defined roles and seven workflows in one local workspace | Separate authorized scopes. Keep proposed job titles distinct from executable roles. |
+| Grading | A third material error confirmed by the owner replaces the appointment and transfers open work | Keep grades and historical records. Hold firing and automatic transfers. |
+| Verification | Peer sees the draft. Reference validation checks labels. | Check original sources independently before comparing conclusions. |
+| Tool use | Role-specific local reads and selected MCP text resources | Enforce a separate application decision for each authorized data flow. |
+| Feedback | Pending procedures can be approved by the owner | Compare proposed changes on held-out cases before approval. |
+
+The plans have not changed the deployed behavior. A failed review job is held after three attempts. This retry policy is separate from agent grades.
+
 ## What runs the team?
 
 Hushcrew uses its own Python 3.12 orchestration code. An agent is a saved role, instructions, model preference, permitted capabilities, memory and review history. Several agents can use the same model. Replacing an agent changes its workspace identity. It does not train a new model.

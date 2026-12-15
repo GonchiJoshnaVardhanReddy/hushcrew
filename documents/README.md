@@ -1,8 +1,21 @@
 # Hushcrew by RahaSec
 
-**Technical architecture and operations · v0.11.0 · 14 December 2026**
+**Web source guide · 15 December 2026 · [a9be70c](https://github.com/GonchiJoshnaVardhanReddy/hushcrew/tree/a9be70c43b637ccb8d0b67557ef636495f4a25f0)**
 
-[Download PDF](Hushcrew-Technical-Guide.pdf) · [Source revision](https://github.com/GonchiJoshnaVardhanReddy/hushcrew/tree/521c32caa9900c8fd8301a0e1ea0bdf6fbbb8170) · [Hosted test run](https://github.com/GonchiJoshnaVardhanReddy/hushcrew/actions/runs/49169163254)
+[Current technical guide PDF](Hushcrew-Technical-Guide.pdf) · [Agent engine](Agent-Engine.md) · [Implementation plan PDF](Hushcrew-Implementation-Plan.pdf)
+
+## Read this first
+
+| Question | Where to go |
+| --- | --- |
+| What can I run today? | [Current agent engine](Agent-Engine.md), followed by sections 1–19 below. |
+| What changes are planned? | [Implementation order and ownership](Implementation-Plan.md) |
+| How will prompt injection be handled? | [Proposed trust and data controls](Prompt-Injection-Defense.md) |
+| What must pass before a pilot? | [Verification, rollback and research](Verification-Plan.md) |
+
+**Current behavior matters.** Automatic firing is on hold in the roadmap. The current web source still replaces an agent at the third owner-confirmed material error. Section 10 describes that existing behavior. Stage A removes it once implementation begins. The proposed instruction and data controls are also pending.
+
+The web source adds numbered evidence, better recall, optional local embeddings, dependent follow-ups, scheduled reviews and an API allowance. Desktop 0.11.1 is an earlier packaged preview. This documentation update changes no runtime, data, permissions or installers.
 
 ## Contents
 
@@ -38,7 +51,7 @@ Start in Guided mode with a fictional record. Name the chief, finish the workspa
 
 | Responsibility | Hushcrew | Human owner |
 | --- | --- | --- |
-| Intake | Reads connected records and suppresses repeat IDs. | Selects trusted sources and checks for gaps. |
+| Intake | Reads connected records and suppresses repeat IDs. | Selects approved sources and checks for gaps. |
 | Review | Assigns eligible roles and prepares a handoff. | Verifies evidence and corrects mistakes. |
 | Follow-up | Adds checks, calculates due dates and reports overdue work. | Acknowledges alerts and performs real follow-up. |
 | Decisions | Records grades, sign-offs and evidence versions. | Approves lessons and accepts or rejects risk. |
@@ -48,7 +61,7 @@ Start in Guided mode with a fictional record. Name the chief, finish the workspa
 Keep the existing alert source and on-call service active. Hushcrew sees only the data they supply. It cannot establish that an endpoint is healthy, make production changes, or confirm that an incident is resolved on its own.
 
 > **Deployment boundary**<br>
-> Version 0.11.0 is an unsigned, single-owner desktop pilot. The agent roles share one workspace. They do not represent separate authenticated staff accounts.
+> The web branch runs locally for one owner. All ten role profiles share a workspace. The 45 proposed job titles are a catalogue idea. Separate branch permissions and individual staff authentication are future work.
 
 **Source files**<br>
 [README.md](../README.md) · [HELP.md](../HELP.md) · [OPERATIONS.md](../OPERATIONS.md)
@@ -57,7 +70,7 @@ Keep the existing alert source and on-call service active. Hushcrew sees only th
 
 ## 2. Two clients, one review engine
 
-The native app and the local web interface use the same command handlers. Choose one client per workspace. A separate, authorized worker can process records while the client is closed.
+The source tree includes web and desktop clients that use common command handlers. The web branch has newer features than the packaged desktop preview. Choose one client per workspace. A separate, authorized worker can process records while the client is closed.
 
 ```mermaid
 flowchart TD
@@ -88,7 +101,7 @@ Qt starts engine.py as a child. Newline-delimited JSON carries commands, results
 
 ### Local web client
 
-Uvicorn serves the application on 127.0.0.1, using port 8741 by default. JavaScript renders the views. TypeScript supplies the chief’s shift panel. The local session and workspace revision govern commands.
+Uvicorn serves the application on 127.0.0.1, using port 8741 by default. JavaScript renders the views. TypeScript supplies the chief’s shift panel. The local session and workspace revision govern commands. Run `python start.py --web` from a prepared Python 3.12 environment.
 
 > **Separate lifetimes**<br>
 > Locking the interface ends interactive access. A separately authorized monitoring process can retain the workspace key and continue reviewing.
@@ -106,17 +119,17 @@ The table maps a change request to its first implementation file. The desktop an
 | --- | --- | --- |
 | Startup | start.py, desktop.py, engine.py | Resolve workspace, lock the client and exchange commands with the engine. |
 | Native UI | pages.py, widgets.py, ocean.py, models.py | Qt views, reusable controls and character rendering. Model providers live in providers.py. |
-| Web UI | static/app.js, harbor.js, glass.js, shift.ts | Screen navigation, chat, monitoring controls and the chief’s queue. |
+| Web UI | static/app.js, team.js, harbor.js, glass.js, shift.ts | Screen navigation, chat, monitoring controls and the chief’s queue. |
 | Commands | app.py, domain.py, bridge.py | Validate requests, create cases, manage role appointments and handle chief chat. |
 | Review | planning.py, runtime.py, memory.py | Compute next steps, assemble prompts, select tools and recall notes. |
-| Intelligence | providers.py, academy.py | Reach the selected model, manage skills and curate approved procedures. |
+| Intelligence | intelligence.py, providers.py, academy.py | Compare cases, check references, connect models and manage reviewed guidance. |
 | Integrations | alerts.py, connectors.py, handbook.py | Read exported alerts, browse MCP resources and run the bundled checklist. |
 | Operations | watch.py, notifications.py, signin.py | Queue work, supervise retries, send optional Slack summaries and resume on Windows. |
 | Persistence | vault.py, recovery.py | Encrypt the workspace, check revisions and restore offline copies. |
 
 ### Runtime choices
 
-The installer provisions a private Python runtime. The distributed requirements pin FastAPI, Uvicorn, HTTPX, cryptography, PyJWT and the MCP SDK. The native runtime adds Qt bindings and Windows integration where applicable. The packaged clients use compiled JavaScript without a Node service.
+The packaged desktop installer provisions a private Python runtime. The distributed requirements pin FastAPI, Uvicorn, HTTPX, cryptography, PyJWT and the MCP SDK. The native runtime adds Qt bindings and Windows integration where applicable. The packaged clients use compiled JavaScript without a Node service.
 
 **Source files**<br>
 [distribution/build.py](../distribution/build.py) · [package.json](../package.json) · [requirements.txt](../requirements.txt) · [desktop-requirements.txt](../desktop-requirements.txt)
@@ -154,7 +167,9 @@ flowchart TD
     n8 --> n11
 ```
 
-### Three decisions with different effects
+### Related cases and owner decisions
+
+The current web source can suggest up to three cases with similar titles in the same workflow and matching feed or source. These links do not merge cases or carry over approvals.
 
 Acknowledge records who took responsibility for a feed alert. Grade evaluates an individual contribution. Sign-off records the disposition and the evidence behind it. Acknowledgment alone leaves the case open.
 
@@ -203,13 +218,14 @@ Acknowledge the case. Ask the report owner for a dated receipt. Grade the draft 
 
 ## 6. Automation controls
 
-Three independent controls explain why one case stops at assignment and another continues after the app is closed.
+Review settings determine which steps run after assignment. A background worker can continue while the client is closed.
 
 | Control | Applies to | Result |
 | --- | --- | --- |
 | Auto-review | New manual cases | Runs the brief, peer check and chief handoff unless the owner opts out. |
 | Continuous review | Newly enrolled manual cases and delegations | Enables auto-review, creates versioned owner checks and revisits qualifying updates. |
 | Background monitoring | Connected sources and eligible retry jobs | Continues after lock or close on an awake host, with permission to keep the key in memory. |
+| Schedule one review | Unstarted, manually assigned case | Requires active monitoring. Schedule within 90 days or cancel before execution. |
 
 ### Enrollment rules
 
@@ -247,7 +263,7 @@ A role defines a job and the allowed tools. An appointment is one named agent fi
 
 Local routing clamps each active score to the range −5 through +3, then subtracts the role’s zero-based position in the workflow. A vacant role starts at zero before that subtraction. The highest rank wins, with list order breaking ties.
 
-Example: an access reviewer with score −2 ranks below a governance analyst with score 0, whose rank is −1. For feed alerts, High selects L2 and Urgent selects L3. A model-assisted manual assignment must return an eligible role or the local fallback applies.
+An access reviewer with score −2 ranks below a governance analyst with score 0, whose rank is −1. For feed alerts, High selects L2 and Urgent selects L3. A model-assisted manual assignment must return an eligible role or the local fallback applies.
 
 ### Who checks the specialist?
 
@@ -284,7 +300,9 @@ flowchart TD
 
 ### What the model sees
 
-The runtime combines defensive rules, role duties, review focus, format, voice and the current task. It supplies the source, case notes, owner, plan, working context and approved guidance separately. A peer receives the draft. The chief receives the draft and second opinion.
+The runtime combines defensive rules, role duties, review focus, format, voice and the current task. It supplies the source, case notes, owner, plan, working context and approved guidance separately. A peer receives the draft. The chief receives both opinions. A separate first read is planned.
+
+For model briefs, peer checks, handoffs and case answers, each [E1]-style label references a 360-character passage. Agent runs store cited extracts and an evidence hash. A matching label can still support the wrong claim. Review the original text.
 
 ### What the application controls
 
@@ -305,6 +323,7 @@ Knowledge stays in the encrypted workspace. The application selects a small port
 | Layer | Scope and limits | Use |
 | --- | --- | --- |
 | Working context | Per appointment and case. Last 8 entries, up to 800 characters each. | Keeps recent discussion, work and feedback in view. |
+| Older excerpts | Up to five kinds per case, 180 characters each. | Keeps one short extract per kind as older entries leave the window. |
 | Owner notes | Up to 600 characters per note. At most 4 recalled. | Records reviewed guidance with scope, optional expiry, source and pin. |
 | Chief chat | Last 50 turns stored per chief. Connected chat uses up to 6 recent turns with length limits. | Answers questions with a queue summary and preferences. |
 | Persona | SOUL.md and USER.md fields, up to 1,400 characters each. | Stores tone and audience preferences as data. |
@@ -312,7 +331,7 @@ Knowledge stays in the encrypted workspace. The application selects a small port
 
 ### How recall works
 
-Expired or out-of-scope notes are excluded. A general note needs a keyword match or a pin. Ranking favors pins, then the number of matching terms, workflow specificity and newer insertion order. The search uses words of at least three characters.
+Recall filters expired or unrelated scopes. It ranks pins, similarity, workflow specificity and recency. Local Ollama embeddings are optional via `HUSHCREW_LOCAL_EMBEDDINGS`. If unavailable, matching uses related terms. Simple conflict rules withhold some contradictory guidance. Check the source when instructions disagree.
 
 ### How to change a memory
 
@@ -327,6 +346,8 @@ Open the agent’s Memory view to add or remove an approved note or clear workin
 <a id="s10"></a>
 
 ## 10. Grading and replacement
+
+**Current behavior only.** Stage A proposes retaining grades without automatic firing or reassignment. It has not shipped.
 
 Each grade belongs to one authored item. The owner can grade work, agent assignment decisions, peer opinions and messages. An owner override is excluded from agent scoring.
 
@@ -454,6 +475,8 @@ For background jobs, the acknowledgment clock starts at queue receipt. Foregroun
 
 ### Scheduling and retry
 
+One-time reviews bind to the monitoring session, evidence version, reviewer and connection. Monitoring records overdue tasks and expired risk acceptances in Activity. Follow-ups can depend on an earlier task. Complete the prerequisite first and reopen in reverse order.
+
 The normal gap between cycles is 30 seconds. A long model call can extend it. The queue admits up to 500 new records. Suspended items occupy capacity. At capacity, retain original files and reconcile against the source. Polling open incidents can miss short-lived events between checks.
 
 The worker records each attempt before review, uses a 90-second attempt timeout and normally waits about one and two minutes before the second and third attempts. A later cycle can start a retry only when the source or enrollment, evidence version, reviewer and other eligibility checks still match.
@@ -521,7 +544,7 @@ Choose a model connection during setup or in Settings. A per-agent model overrid
 
 ### Budget example
 
-The initial limits are 100 model requests per workspace and 40 per role per UTC month. Requests are reserved and saved before inference. Failed attempts can consume the limit. Reported tokens are tracked separately. These counters do not enforce a currency spending limit.
+The initial limits are 100 model requests per workspace and 40 per role per UTC month. Requests are reserved and saved before inference. Failed attempts can consume the limit. Reported tokens are tracked separately. The optional API allowance reserves fixed US cents per attempt. For example, 100 cents with a 5-cent reservation permits 20 attempts under this control. This is an internal estimate. Invoice amounts may differ.
 
 A normal connected team review uses up to three requests for draft, peer check and handoff. With four requests available, a correction can consume the last one while drafting. The next step pauses. Check both caps before resuming. Optional model routing, task suggestions and tool planning can consume additional requests.
 
@@ -545,11 +568,12 @@ The clients issue commands against one owner’s local session. The web interfac
 | POST /api/create | Takes a title, workflow group, priority, owner, source, notes and review options. Returns the case ID and updated state. |
 | POST /api/continuous | Uses a boolean enabled value. Enrollment applies to future owner cases. |
 | POST /api/background | Starts or stops monitoring. Starting requires a connected source or continuous review. |
+| POST /api/scheduleReview | Supply case id and at in Unix seconds or cancel set to true. Requires the current revision. |
 | POST /api/lock | Clears the interactive session. The background worker has its own authorization. |
 
 ### Writing changes
 
-For ordinary mutations, send the current rev from the latest state. Preserve the local origin, application header and JSON content type. The request boundary limits the declared body to 150,000 bytes. The full internal contract is in API.md.
+For ordinary mutations, send the current rev from the latest state. Preserve the local origin, application header and JSON content type. The request boundary limits the declared body to 150,000 bytes. See API.md for the earlier command set. A task can also specify a prerequisite ID in `requires`. The limits action accepts an optional `allocation` with enabled, cents and perCall.
 
 If another process has advanced the revision, reload and recheck the intended change. A model request may have committed a reservation or draft already. Inspect the case and runs before repeating an operation.
 
@@ -602,7 +626,7 @@ Stop the original worker. Place a copy named restore.hcrew in an empty workspace
 
 ## 18. Installation and diagnosis
 
-Use the package for your operating system. The installer needs internet access for its private runtime. Stop monitoring before upgrades or removal. Uninstalling retains the workspace.
+For the web branch install requirements.txt in a Python 3.12 virtual environment and run `python start.py --web`. Stop monitoring and exit all clients before removal. Desktop 0.11.1 offers full deletion or keeping data. Full removal is permanent. See INSTALL.md for platform details and backup exclusions.
 
 | Platform | Installation and restart |
 | --- | --- |
@@ -634,6 +658,10 @@ python watch.py --health --metrics /path/to/collector/hushcrew.prom
 
 ## 19. Verification and release limits
 
+The earlier web-branch run reported 83 Python passes and one Windows-only skip, plus browser and JavaScript checks. The 56 memory examples tested eight synthetic patterns across seven workflows. No live accuracy claim follows.
+
+### Historical desktop checks
+
 Version 0.11.0 was checked on hosted Windows Server 2022, macOS 15 and Ubuntu 24.04 runners. These checks covered scripted installation, the backend suite, an offscreen native workflow and a synthetic review and recovery exercise.
 
 | Environment | Recorded result |
@@ -654,7 +682,7 @@ python tests/rehearse.py
 
 ### Release evidence
 
-The linked GitHub Actions run covers the source revision identified on the cover. A passing job does not establish continuous availability, accuracy of live model judgments or end-to-end delivery to a real on-call team.
+The [historical desktop run](https://github.com/GonchiJoshnaVardhanReddy/hushcrew/actions/runs/49169163254) covers the [older desktop revision](https://github.com/GonchiJoshnaVardhanReddy/hushcrew/tree/521c32caa9900c8fd8301a0e1ea0bdf6fbbb8170) only. A passing job does not establish continuous availability, accuracy of live model judgments or end-to-end delivery to a real on-call team.
 
 > **Before handling customer incidents**<br>
 > Validate connectors and models with authorized staging data. Rehearse missed-event reconciliation, recovery time and peak load. Arrange independent review and signed distribution. Single-owner access, whole-document writes and lack of high availability remain material design limits.

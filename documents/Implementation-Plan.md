@@ -1,0 +1,153 @@
+# Hushcrew implementation plan
+
+**15 December 2026 · Proposal for review · Web first · No runtime changes**
+
+[Printable plan including controls and tests](Hushcrew-Implementation-Plan.pdf) · [Current system](README.md) · [Trust boundaries](Prompt-Injection-Defense.md) · [Release checks](Verification-Plan.md)
+
+## 1. Decisions and delivery order
+
+The first useful outcome is an evidence-backed case draft that an analyst can check quickly. The system should collect authorized records, show what is missing and preserve a clear decision for a person. A missing record is never proof that everything is fine.
+
+**Firing is on hold.** In the [current source](https://github.com/GonchiJoshnaVardhanReddy/hushcrew/tree/a9be70c43b637ccb8d0b67557ef636495f4a25f0), a third owner-confirmed material error still replaces the agent. No change has been deployed. The first planned implementation step removes this consequence. No phase below reintroduces it.
+
+| Order | Deliverable | Release condition |
+| --- | --- | --- |
+| A · P0 | Preserve agents and record the baseline | Grades cannot change appointments. |
+| B · P0 | Scope records and authorize each operation | Unscoped work is held. Branch separation passes. |
+| C · P0 | Separate instructions from content | All model, MCP and output paths pass the control tests. |
+| D · P0 | Run a bounded review with independent checks | Correct citations, no duplicate effects and an owner decision. |
+| E · P0 | Improve memory and establish evaluation | Correct updates, expiry, abstention and isolation. |
+| F · P1 | Improve skills, staffing and learning | Changes earn promotion on unseen cases. |
+| G · P1 | Route models and control spend | Comparable results and enforceable limits. |
+| H · P2 | Replay, measure and pilot | Independent review of results before expanding scope. |
+
+Start the evaluation harness in A. Each later stage adds tests and depends on earlier gates. Keep monitoring and new connections off during migration. The dates for a live pilot depend on measured results and local approvals.
+
+## 2. Preserve appointments and measure the baseline
+
+**A · Owner — application maintainer with the security operations lead.** Start from web commit `a9be70c`. Capture the existing tests, anonymized examples and documented behavior before rewriting expectations. Back up the encrypted pilot workspace and rehearse recovery in a separate location.
+
+### First change after approval
+
+In `domain.review`, preserve the authored grade, reason, score and history. Remove the grade-triggered call to `replace` and stop adding new firing strikes. Keep old strikes as read-only historical data. Preserve active IDs, retired records, lessons, open assignments and budgets. Do not reverse earlier replacements or reassign cases on startup.
+
+Owner-initiated staffing actions remain separate, explicit decisions. A blocked tool, a timeout and a failed job are operational events. Keep the existing three-attempt job hold independent of personnel policy. Scores can inform future recommendations without forcing a transfer.
+
+### Make every client agree
+
+Review `app.py`, `domain.py`, `progression.py`, `pages.py`, web team and grading views, demo fixtures and help. Remove firing countdowns and update operator guidance. Review older desktop releases before letting them open a migrated workspace.
+
+Update `test_third_error_budget_and_replay` and `test_chief_replaced_across_cases` in `tests/test_workspace.py` to assert stable identities. Cover work, decisions, peer opinions and messages. Keep manual rotation, duplicate grade rejection and budget tests.
+
+**Exit A.** Repeated errors on a chief and a specialist leave the same people assigned after a restart and restore. Record the original review time, cost, missed cases and citation quality on the fixed evaluation set. Treat recovery to a build that fires on grades as unsafe.
+
+## 3. Scope the data before expanding automation
+
+**B · Owner — data and application maintainers.** The current encrypted workspace has one owner. Role names and branch labels do not provide user authentication. Until isolation is proven, use one workspace per authorized group and keep real branches separate.
+
+### Migration sequence
+
+1. Stop writers and monitoring. Record the vault schema, current revision and object counts. Make a recovery copy outside the installation folder and confirm a test restore.
+2. Introduce a schema version, stable workspace, branch and department IDs, plus owner-approved membership and data classifications. Derive the actor from authenticated state. Never trust a branch field supplied by a model or a form.
+3. Import legacy records into a private, owner-only scope. Link derived notes and tasks to their source case. Quarantine ambiguous records. Do not copy company-wide access from an old tag.
+4. Apply the same checks to case lists, search, related titles, evidence, agent runs, summaries, exports, budgets, backups, notifications, embeddings and the chief’s queue. Deny before reading or computing a count.
+5. Compare counts and references, restore in isolation and test expiry and revocation. Invalidate previous worker grants, cached results and outstanding approvals. Resume only with explicit authorization.
+
+### Authentication boundary
+
+Add individual sign-in, membership revocation and role checks before sharing a hosted workspace. Separate the permissions to review, approve learning, authorize destinations and administer membership. Company-wide publication requires a reviewed, redacted copy with its own scope.
+
+**Exit B.** A second branch sees no foreign record, title, summary, similarity match or count. Missing scope stops the job. Failed migration leaves the original vault intact and monitoring off.
+
+## 4. Protect every route to a model or tool
+
+**C · Owner — security engineering and application maintainers.** Apply the [defense design](Prompt-Injection-Defense.md) before increasing autonomy. The goal is to keep untrusted text from changing who can act, where information goes or which action runs.
+
+### Suggested change sets
+
+| Change | Files to inspect first | Demonstration |
+| --- | --- | --- |
+| Trusted task records and fixed operations | app.py, domain.py, watch.py | Only an authorized owner action or enrolled job can create work. |
+| Isolated evidence reader | runtime.py, bridge.py, academy.py | Text can supply observations, never new permissions. |
+| Data labels and provider checks | memory.py, providers.py, intelligence.py | An unapproved destination receives zero bytes. |
+| MCP and handbook boundary | connectors.py, handbook.py, runtime.py | Only listed resources and allowed local checks are reachable. |
+| Controlled outputs | notifications.py, static views, recovery.py | Drafts remain inert. Logs use IDs and reason codes. |
+| Independent checks | tests and synthetic fixtures | Both denied and permitted paths are observed at the receiving end. |
+
+Keep present read-only limits. Use fixed application workflows first. A model may suggest a review question or a draft. It cannot generate an executable plan, grant itself a new connector, choose a recipient or authorize a purchase.
+
+**Exit C.** Every path in the inventory has an allow test and a deny test, including onboarding, optional tool selection, manual prompts, background retries, lesson reflection, imports and offline recovery. A missing decision blocks execution.
+
+## 5. Make the review resumable and independent
+
+**D · Owner — SOC lead and workflow maintainer.** Extend `planning.py`, `runtime.py`, `app.team_review` and `watch.py`. Preserve existing checkpoints and single-writer protection. Start with one active case owner.
+
+| Step | What to store | Condition for moving forward |
+| --- | --- | --- |
+| Accept | Source ID, scope, evidence revision, owner and due date | Deduplicated event and authorized workflow. |
+| Plan | Task IDs, prerequisites, allowed reads, deadline, attempt and cost limits | Acyclic plan with measurable completion criteria. |
+| Draft | Facts, supporting passages, gaps and proposed next owner | Valid structure and matching evidence version. |
+| Verify | Separate reviewer’s findings and discrepancies | Each material claim is supported or marked uncertain. |
+| Handoff | Differences, source links, open questions and named owner | Sensitive or disputed cases stay open. |
+| Decide | Human actor, time, decision, rationale and version | Explicit owner action. |
+
+The existing peer can see the first draft. In the proposed version, the reviewer first reads the same permitted source records in a fresh context. Freeze that assessment before showing the draft. Compare both views. A second role using the same model can still make a correlated error.
+
+Check that each reference exists, belongs to this case and supports the claim. Keep the distinction between a valid label and a supported statement. Withhold unsupported claims from verified summaries. Never infer safety from an empty lookup.
+
+**Exit D.** Retry from each checkpoint without a duplicated task, grade or notification. A newer evidence version, policy change, revocation or expired budget holds work for reauthorization. An uncompleted verification cannot become an owner sign-off.
+
+## 6. Make memory correctable
+
+**E · Owner — memory maintainer and data steward.** Keep the current encrypted backing store for the local pilot. Use six logical views. A separate vector database is optional and needs measured justification.
+
+| View | Proposed content | Control |
+| --- | --- | --- |
+| Working | Current step, gaps and evidence references | Clear on completion or scope change. |
+| Recent | Bounded case history and excerpts | Inherit source access and deletion rules. |
+| Episodic | Confirmed past cases and their outcomes | Preserve date, owner and original source. |
+| Semantic | Reviewed facts and known exceptions | Expiry, correction and explicit uncertainty. |
+| Procedural | Versioned checklists and skills | Release only approved, tested versions. |
+| Organizational | Reviewed shared policy | Separate publication grant and audience. |
+
+### Read and repair
+
+Filter identity, branch, workflow, expiry and permissions before retrieval, scoring or sending text to an embedding model. Rank permitted passages only. Compare direct passage retrieval with optional embeddings using the same language model. Return “unknown” when evidence is missing. Show conflicting approved sources to the owner.
+
+Keep each source ID, revision, audience, author, approval date, expiry and derived-record links. Corrections invalidate dependent summaries, related links, caches and embeddings. Retain only permitted audit references. When restoring old backups, reapply later revocations or keep the restore isolated until the owner reconciles them.
+
+**Exit E.** Demonstrate finding a fact, joining sessions, interpreting dates, applying corrections and declining to guess. Include a negative test for every path that can reveal another branch. The previous 56 synthetic cases are regression checks only.
+
+## 7. Skills, feedback and staffing
+
+**F · Owner — evaluation lead and knowledge steward.** Keep the ten current executable roles. The proposed 45 titles across eight departments form an organizational catalogue. A title does not create an executable capability. Keep offensive and Red Team entries organizational only. Start the pilot with the chief, a defensive analyst and a separate reviewer.
+
+### Staffing and focused skills
+
+Choose from eligible roles by approved workflow, scope, availability and remaining budget. Record each reason. Add a specialist only when it has distinct work. Run independent items in parallel only after leases, cancellation, budget reservations and safe writes pass recovery tests. Keep dependent decisions ordered.
+
+Separate name, voice and preferences from role permissions. Give a skill a maintainer, purpose, version, checksum, permitted workflow, input and output fields, fixtures and rollback target. Stage marketplace updates privately. Changes in permissions require separate owner review. No arbitrary plugin execution.
+
+### Improve without firing
+
+Use owner feedback and source evidence to draft a short lesson. A Reflexion-style suggestion remains pending. For instruction changes, compare a small set of GEPA-inspired alternative prompts offline with the current version, on unseen cases. Reject regressions in evidence quality, scope or severe misses. Publish with human approval, retain the previous version and allow rollback.
+
+Measure supported outcomes, justified escalation, unresolved issues, delays and external failures separately. Do not optimize for cases closed or let an AI reviewer award its own production privileges. There is no personnel threshold.
+
+**Exit F.** Unreviewed lessons never affect another case. A failed skill or prompt version can be withdrawn, and replay confirms its removal. No grade or learning outcome triggers a dismissal.
+
+## 8. Spend, evaluation and pilot
+
+**G · Owner — application and finance maintainers.** Choose among owner-approved local and cloud models by data class first. Compare models on the same cases. Use the lowest-cost option that meets the quality floor. Do not silently send local work to the cloud after a failure.
+
+Keep monthly role and workspace request caps. Reserve a per-job maximum before calling a provider. Record estimated, reserved and actual cost separately, including embeddings, retries and reviewer calls. Record unknown charges as unknown. Reconcile provider usage where available. The current fixed-cent allowance cannot guarantee a provider invoice ceiling.
+
+**Exit G.** Concurrent attempts cannot overspend the internal allowance. An interrupted request keeps its reservation until reconciled. Model fallback never changes the authorized audience. Account for staff time as well as inference.
+
+### H · Evaluation and pilot
+
+The evaluation lead runs the [verification plan](Verification-Plan.md). Begin with sanitized cases, then shadow the existing process in one approved branch without changing real outcomes. Compare human-only work, one draft agent and targeted independent review. Keep the original alert source and human on-call process active.
+
+Review exceptions with the branch owner. Expand one scope at a time only after documented sign-off, an independent review and a successful rollback drill. Avoid customer-facing reliability claims until measured on representative deployments.
+
+**Exit H.** Retain a versioned evaluation report, migration and recovery record, permission matrix, audit sample, cost report, known limits, operator guide and named owner. No production approval, external assessment, billing hookup or background deployment is implied by this plan.
