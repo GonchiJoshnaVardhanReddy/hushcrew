@@ -1,10 +1,15 @@
 """hushcrew by rahasec | Native Qt desktop. No WebView and no dashboard server."""
-import os, time
-from widgets import *
-from pages import Pages, CLOSED, short, PROVIDERS
+import json, sys, time
+from pathlib import Path
+from widgets import (
+    C, G, W, INK, MUTED, PURPLE, ROLES, ROOT, SUITS, EntryArt, Sprite,
+    appearance, area, art, box, brand, button, dark_mode, edit, getvalue,
+    label, put, row, scroll, select, show_text, small, theme, title,
+)
+from pages import Pages, short, PROVIDERS
 from start import workspace_dir
 from ocean import Surf
-from voyage import ShipPages, Sea
+from voyage import ShipPages
 
 BRAND="hushcrew by rahasec"
 NAV=[
@@ -23,7 +28,7 @@ GUIDE=[
  ("chat","Ask your chief","Ask about the team, monthly budget or queue. Delegate starts a team review."),
  ("team","Meet your crew","Inspect the ten roles. Set a name, suit, writing style, notes and tool access for each active appointment."),
  ("cases","Review the evidence","Open a case to check the brief, ask for a second opinion and grade results. You sign off on decisions."),
- ("learning","Coach the team","Review proposed checks before they become reusable. Three confirmed material errors trigger a replacement."),
+ ("learning","Coach the team","Review proposed checks before they become reusable. Grades affect scores. Only you can replace an agent."),
  ("market","Choose extensions","Install a local skill or plugin, or read selected resources from an MCP server."),
  ("runs","Follow the work","Inspect completed steps, tools and request usage here. Animations alone do not indicate activity."),
  ("settings","Keep control","Set request limits and connections here. Lock the workspace when you leave. Restart this guide from the sidebar.")]
@@ -37,7 +42,6 @@ class Desk(W.QMainWindow,Pages,ShipPages):
         self.deck_positions={}
         self.sea=None
         self.surf=Surf(self)
-        self.deck_first=False
         self.setMinimumSize(980,680)
         self.s={}
         self.page="overview"
@@ -47,7 +51,6 @@ class Desk(W.QMainWindow,Pages,ShipPages):
         self.buffer=bytearray()
         self.busy=self.closing=self.failed=False
         self.callback=None
-        self.discarded=None
         self.consent_pending=None
         self.last=time.monotonic()
         self.worker=C.QProcess(self)
@@ -79,7 +82,7 @@ class Desk(W.QMainWindow,Pages,ShipPages):
             menu=self.menuBar().addMenu("Workspace")
             for key,text,_ in NAV:
                 action=menu.addAction(text)
-                action.triggered.connect(lambda checked=False,k=key:self.shortcut(lambda:self.go(k)))
+                action.triggered.connect(lambda _checked=False,k=key:self.shortcut(lambda:self.go(k)))
             help_menu=self.menuBar().addMenu("Help")
             help_menu.addAction("hushcrew Help").triggered.connect(
                 lambda:show_text(self,"Desktop help",(ROOT/"HELP.md").read_text(encoding="utf-8")))
@@ -249,7 +252,6 @@ class Desk(W.QMainWindow,Pages,ShipPages):
                 child.deleteLater()
     def go(self,page,param=None):
         self.page=page
-        if page in ("ship","overview"):self.deck_first=page=="ship"
         self.param=param
         self.render()
     def guide(self,n):

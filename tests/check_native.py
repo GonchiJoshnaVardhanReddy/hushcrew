@@ -1,11 +1,11 @@
 """Run with a Qt Python. Pass the engine's Python path as argv[1] when different."""
-import json,os,sys,tempfile,time,traceback,subprocess
+import json,os,sys,tempfile,time,traceback
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT))
 os.environ.setdefault("QT_QPA_PLATFORM","offscreen")
 from desktop import Desk,BRAND,NAV
-from widgets import W,C,Form,theme,Sprite,Qt,G
+from widgets import W,C,Form,theme,Qt,G
 from models import character
 qt=W.QApplication([])
 theme(qt)

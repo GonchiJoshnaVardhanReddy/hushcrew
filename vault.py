@@ -1,8 +1,6 @@
 """Small, single-owner encrypted workspace with atomic, version-checked writes."""
 import hashlib
 import json
-import os
-from pathlib import Path
 import secrets
 import sqlite3
 

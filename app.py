@@ -175,7 +175,7 @@ async def infer(s,key,role,instruction,context):
         month(s)["tokens"] += tokens
         return text.strip()[:6000]
     except Exception:
-        log(s,"Model request incomplete",ROLES[role][0] + " · no strike")
+        log(s,"Model request incomplete",ROLES[role][0] + " · score unchanged")
         raise
     finally:
         # The reservation and any rotated provider authorization survive an interrupted job.

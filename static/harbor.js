@@ -127,7 +127,7 @@ const guideSteps=[
  ["desk","Start in your inbox","Select a case to preview the evidence. Needs review shows work waiting for your decision. Try the sample to see how a review works."],
  ["chiefchat","Talk or delegate","Ask about priorities, the team or budget. Choose Delegate to turn a sanitized record into a case and run a complete team review. Guided replies use local summaries."],
  ["team","Make the team yours","Open a crew member and choose Customize. Set their name, voice, color, SOUL.md and USER.md. Memory, model and tool access are separate controls."],
- ["cases","Review your first case","Try a sample or create a case. Check the evidence, grade each output and record the human decision. Three confirmed material errors retire an appointment."],
+ ["cases","Review your first case","Try a sample or create a case. Check the evidence, grade each output and record the human decision."],
  ["learning","Teach one check","Grades can suggest a check for later work. Read the source, edit it and approve or reject. History lets you restore an earlier version."],
  ["market","Add a capability","Install text skills and dashboard plugins. Add MCP sources for previewing selected text. Only the bundled checklist can execute as an MCP tool."],
  ["runs","Follow the work","Agent runs shows tools, model use and memory counts for each case step. Activity records wider team changes. Check these before retrying a partial review."],

@@ -1,5 +1,5 @@
 """Nightjar skies, water, rigging and sound. No external asset or audio requests."""
-import time, random, math, wave, array, sys, tempfile, os, shutil, subprocess
+import time, random, wave, array, sys, tempfile, os, shutil
 from models import C,G,Camera,ship_layer,TAU,width
 from math import sin,cos,pi
 Qt=C.Qt
@@ -180,7 +180,7 @@ class Hull:
             # Wind ripples the swallowtail flags independently of the hull.
             for x,y,z,col in [(-1.16,1.54,5.84,"#202139"),(2.18,1.19,4.32,"#ff9651")]:
                 k=1.12 if x<0 else .73
-                def edge(q,v):
+                def edge(q,v,x=x,y=y,z=z,k=k):
                     return self.screen(x-q*1.21*k,y,z+k*(.08*sin(6*q-self.t*4)*q-v*.365-.08*q))
                 for j in range(10):
                     t=j*.1;u=t+.1

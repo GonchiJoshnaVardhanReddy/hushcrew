@@ -2,7 +2,7 @@
 All objects are built from vertices. Qt draws orthographic views of the surfaces.
 Changing the camera, pose or appearance redraws the model, without a GPU requirement.
 """
-from math import sin, cos, pi, sqrt, hypot
+from math import sin, cos, pi, sqrt
 from functools import lru_cache
 try:
     from PySide6 import QtCore as C, QtGui as G
@@ -17,7 +17,6 @@ INK="#1b2133"
 CREAM="#ffedc3"
 GOLD="#ffb34d"
 TEAL="#54e4cf"
-DARK="#2d2433"
 
 @lru_cache(4000)
 def tint(col,k):
@@ -340,9 +339,6 @@ def character(index,suit,pose,frame,gear=0,yaw=0):
 def width(x):
     # Half-beam, tapers into the bowsprit.
     return max(.045,2.13-.048*x*x-.57*max(x-3.2,0)**1.46-.55*max(-x-3.7,0)**2)
-
-def plank(x1,x2,y,h,z,thick,col):
-    return [(x1,y,z),(x2,y,z),(x2,y+h,z+thick),(x1,y+h,z+thick)]
 
 def lantern(m,x,y,z):
     m.lathe(x,y,[(z,.079),(z+.214,.085),(z+.249,.144),(z+.418,.145),(z+.482,.095),(z+.546,.02)],

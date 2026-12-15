@@ -57,7 +57,7 @@ Send `continuous` with a boolean `enabled`. Enabling also selects automatic revi
 
 ## Appointments and memory
 
-Role IDs are `chief`, `triage`, `analyst`, `lead`, `access`, `evidence`, `quality`, `ai`, `blue` and `policy`. `state.groups` maps each workflow label to its eligible specialist roles. `state.agents` stores appointments with immutable IDs, role, generation, active flag, name, score, strikes, working windows, lessons and model overrides.
+Role IDs are `chief`, `triage`, `analyst`, `lead`, `access`, `evidence`, `quality`, `ai`, `blue` and `policy`. `state.groups` maps each workflow label to its eligible specialist roles. `state.agents` stores appointments with immutable IDs, role, generation, active flag, name, score, working windows, lessons and model overrides. The legacy `strikes` field remains for compatibility. It starts at zero on new appointments. Grading never changes it or triggers a replacement. Only an explicit owner action can retire an appointment.
 
 | Command | Input fields and effects |
 | --- | --- |

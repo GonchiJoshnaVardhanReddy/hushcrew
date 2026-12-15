@@ -87,6 +87,7 @@ def hire(s, role, why):
         while name.casefold() in taken:
             name=f"{base} {n}"
             n+=1
+    # Keep strikes for older workspace readers. Only owner actions change staffing.
     agent = dict(id=uid(), role=role, name=name, hired=now(), active=True, score=0,
                  lessons=[], working={},
                  strikes=0, memory=[], generation=generation)
@@ -224,10 +225,6 @@ def review(s, case, data):
     if kind == "work" and case["state"] not in CLOSED:
         case["state"] = "Ready" if verdict == "correct" else "Assigned"
     log(s, f"{agent['name']} · {OUTCOMES[verdict]:+d} points", case["title"] + " · " + note)
-    if verdict == "error":
-        agent["strikes"] += 1
-        if agent["active"] and agent["strikes"] >= 3:
-            replace(s, agent, "Three owner-confirmed material errors")
 
 
 def resolve(s, case, data):

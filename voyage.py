@@ -1,9 +1,12 @@
 """An interactive, painted 3D ship in a native Qt widget."""
 import time,math
 from math import sin,cos,hypot
-from widgets import *
-from ocean import Hull,backdrop,water,atmosphere,daylight,pt,rect,line,disc,rgba,glow,poly
-from models import character,COATS
+from widgets import (
+    C, G, W, Qt, ROLES, art, avatar, box, brand, button, label, put, row,
+    scroll, sep, small,
+)
+from ocean import Hull,backdrop,water,atmosphere,daylight,pt,rect,line,disc,rgba,poly
+from models import character
 from progression import LEVELS,GEAR,DYES,LIGHTS,WEATHER,progress,options
 
 BERTHS=[(-1.68,-.46),(1.56,.59),(.53,-1.03),(-2.76,.59),(2.77,-.5),(-.02,.71),
@@ -50,7 +53,6 @@ class Sea(W.QWidget):
         self.hull=None
         self.people={p["id"]:p for p in (people or [])}
         self.actors={}
-        self.partner=None
         self.hover=None
         self.drag=None
         self.hits=[]

@@ -6,7 +6,7 @@ A local security review workspace for a small team. Give your chief a record, an
 
 [Technical guide and workflow diagrams](documents/README.md) · [Download the PDF](documents/Hushcrew-Technical-Guide.pdf)
 
-[Download the offline demo](https://github.com/GonchiJoshnaVardhanReddy/hushcrew/raw/refs/heads/main/docs/hushcrew-Preview.html) · [Light inbox](docs/screens/Inbox.jpg) · [Dark inbox](docs/screens/Inbox-dark.jpg) · [Native desktop](docs/screens/Desktop.png) · [User guide](HELP.md)
+[Download the offline demo](docs/hushcrew-Preview.html) · [Light inbox](docs/screens/Inbox.jpg) · [Dark inbox](docs/screens/Inbox-dark.jpg) · [Native desktop](docs/screens/Desktop.png) · [User guide](HELP.md)
 
 ![Hushcrew web inbox with the case queue, evidence and team handoff](docs/screens/Inbox.jpg)
 
@@ -18,7 +18,7 @@ Press **Ctrl K** or **⌘ K** to find a page, case or active agent. Use the arro
 
 [Mobile inbox](docs/screens/Inbox-mobile.jpg) · [Team directory](docs/screens/Team.jpg) · [Integrations](docs/screens/Integrations.jpg)
 
-The web redesign is available in source and the offline demo. The desktop packages below retain their earlier interface.
+**Phase A is available in this branch’s source.** Grades change a score without triggering replacement. Historical strike counts are frozen. Older desktop 0.11.1 packages below still use the previous policy. Use this source for reviews and avoid opening the same workspace in older builds. See the [implementation plan](documents/Implementation-Plan.md).
 
 ## Install the desktop preview
 

@@ -1,6 +1,11 @@
 """Native workspace views. All changes go through the existing revisioned commands."""
 from datetime import date
-from widgets import *
+import json
+from widgets import (
+    W, Qt, Form, Sprite, ICE, INK, LIME, MUTED, ROLES, ROOT, SUITS,
+    avatar, box, button, edit, label, put, row, select, sep, show_text,
+    small, tag, title,
+)
 from progression import progress,LEVELS
 
 CLOSED={"Verified","Risk accepted"}
@@ -500,7 +505,7 @@ class Pages:
                 if item["grade"]:badge(h,item["grade"]["verdict"].capitalize())
                 elif item["method"]!="Owner override":
                     button(h,"Grade",lambda k=key,i=item["id"]:form("Grade this record",[
-                        ("verdict","Result",{"correct":"Correct   +2","escalate":"Good escalation   +1","blocked":"Blocked   0","error":"Material error   −2 and a strike"}),
+                        ("verdict","Result",{"correct":"Correct   +2","escalate":"Good escalation   +1","blocked":"Blocked   0","error":"Material error   −2"}),
                         ("reason","Reason","area"),("saveLesson","Save a private lesson","check"),("lesson","Lesson (if selected)","area")],"review","Record grade",dict(kind=k,item=i)),"primary")
                 small(itemcard,item["method"]+"   ·   "+item["at"][:16].replace("T"," ")+" UTC")
                 if item.get("question"):label(itemcard,item["question"],14,INK,True,True)
@@ -530,7 +535,6 @@ class Pages:
             f=row(card)
             if a:
                 badge(f,str(a["score"])+" pts")
-                label(f,f'{a["strikes"]}/3 strikes',12,MUTED)
                 f.addStretch()
                 button(f,"Profile",lambda k=a["id"]:self.go("agent",k))
             else:
@@ -561,7 +565,7 @@ class Pages:
         copy=box(hero,gap=7,stretch=1)
         label(copy,a["name"],23,INK,True,True)
         label(copy,self.role(role)+"   ·   "+p["voice"],14,LIME,True,True)
-        label(copy,f'{a["score"]} points    /    {a["strikes"]} of 3 strikes',14,ICE)
+        label(copy,f'{a["score"]} points',14,ICE)
         if a["active"]:
             f=row(copy)
             button(f,"Customize",lambda:self.ask_form("Customize "+a["name"],[
@@ -594,7 +598,7 @@ class Pages:
         if a["active"]:
             foot=box(b,"card",18)
             title(foot,"Appointment")
-            small(foot,"Only a human-confirmed material error adds a strike. The third retires this appointment. A new appointment inherits open cases and the role policy.")
+            small(foot,"Grades affect scores. If you choose to replace this agent, the successor takes over open cases and the role budget.")
             f=row(foot)
             button(f,"Replace",lambda:self.ask_form("Replace "+a["name"],[("reason","Reason","area")],"replace",
                 "Personal notes, scores and identity stay with this appointment.","Replace",key,lambda r:self.go("team")),"danger")
@@ -711,7 +715,7 @@ class Pages:
             if a["active"]:
                 count=sum(c["agent"]==a["id"] and c["state"] not in CLOSED for c in self.s["cases"])
                 used=self.s["usage"]["roles"].get(a["role"],0)
-                rows.append(f'{a["name"]}   ·   {self.role(a["role"])}\n{count} open   ·   {a["strikes"]} strikes   ·   {used} of {self.s["caps"][a["role"]]} role requests')
+                rows.append(f'{a["name"]}   ·   {self.role(a["role"])}\n{count} open   ·   {a["score"]} points   ·   {used} of {self.s["caps"][a["role"]]} role requests')
         show_text(self,"Team workload","\n\n".join(rows))
     def decisions(self):
         rows=[f'{ref(c)}   ·   {c["title"]}\n{d["outcome"]}   ·   {d["by"]}   ·   {d["at"][:10]}\n{d["evidence"]}\n{d["detail"]}'

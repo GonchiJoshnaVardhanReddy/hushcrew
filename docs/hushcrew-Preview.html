@@ -1944,7 +1944,7 @@ const guideSteps=[
  ["desk","Start in your inbox","Select a case to preview the evidence. Needs review shows work waiting for your decision. Try the sample to see how a review works."],
  ["chiefchat","Talk or delegate","Ask about priorities, the team or budget. Choose Delegate to turn a sanitized record into a case and run a complete team review. Guided replies use local summaries."],
  ["team","Make the team yours","Open a crew member and choose Customize. Set their name, voice, color, SOUL.md and USER.md. Memory, model and tool access are separate controls."],
- ["cases","Review your first case","Try a sample or create a case. Check the evidence, grade each output and record the human decision. Three confirmed material errors retire an appointment."],
+ ["cases","Review your first case","Try a sample or create a case. Check the evidence, grade each output and record the human decision."],
  ["learning","Teach one check","Grades can suggest a check for later work. Read the source, edit it and approve or reject. History lets you restore an earlier version."],
  ["market","Add a capability","Install text skills and dashboard plugins. Add MCP sources for previewing selected text. Only the bundled checklist can execute as an MCP tool."],
  ["runs","Follow the work","Agent runs shows tools, model use and memory counts for each case step. Activity records wider team changes. Check these before retrying a partial review."],
@@ -2283,7 +2283,7 @@ function teamPage(){
       return `<button class="teammate pilot" data-act="agent" data-id="${a.id}">
         ${bot(a.role)}<span><strong>${safe(a.name)}</strong><small>${nameOf(a.role)}</small></span>
         <span class="last-job">${last?safe(last.kind)+" · "+safe(last.status):"Available"}<small>${a.role==="chief"?openCases().length:workCount(a)} open cases</small></span>
-        <span class="score">Score ${a.score}<small>${a.strikes} of 3 strikes</small></span>
+        <span class="score">Score ${a.score}</span>
       </button>`;
     }).join("")}</div>
     ${vacancies.length?`<details class="directory-more"><summary>Available roles (${vacancies.length})</summary>${vacancies.map(r=>btn("staff",nameOf(r),"","bare",r)).join("")}</details>`:""}
@@ -2294,10 +2294,10 @@ function agentDialog(id) {
   dialog(a.name+" · "+nameOf(a.role),`<div class="hello">${bot(a.role,"big")}<div><b>${a.active?"On duty":"Retired"}</b><small>Appointment ${a.generation} · ${when(a.hired)}</small></div></div>
     ${a.active?`<div class="plugbar">${btn("identity","Customize","Pencil","primary",a.id)}${a.role==="chief"?btn("nav","Open chat","MessageSquareText","secondary","chiefchat"):""}</div><small>${safe(a.persona.voice)} · Identity v${a.persona.version} · ${swatches[a.persona.color]} suit</small>`:""}
     <h3>Role instructions</h3><p>${safe(state.roles[a.role][1])}</p>
-    <dl><dt>Specialty</dt><dd>${state.roles[a.role][2]}</dd><dt>Access</dt><dd>${a.role==="chief"?"Assign approved roles":"Read assigned notes and draft briefs"}</dd><dt>Score</dt><dd>${a.score} points · ${a.strikes} / 3 strikes</dd>
+    <dl><dt>Specialty</dt><dd>${state.roles[a.role][2]}</dd><dt>Access</dt><dd>${a.role==="chief"?"Assign approved roles":"Read assigned notes and draft briefs"}</dd><dt>Score</dt><dd>${a.score} points</dd>
     <dt>Role budget</dt><dd>${state.usage.roles[a.role]||0} / ${state.caps[a.role]} monthly runs</dd></dl>
     ${agentControls(a)}
-    <small>Three owner-confirmed errors trigger replacement. Positive scores never remove strikes. Role budgets carry over.</small>
+    <small>Grades affect scores. Only the workspace owner can replace an agent.</small>
     ${a.active?`<div class="actions">${btn("replace","Replace agent","RefreshCw","secondary",id)}${a.role!=="chief"&&!openCases().some(c=>c.agent===id)?btn("dismiss","Dismiss","","bare",id):""}</div>`:`<p>${safe(a.reason)}</p>`}`);
 }
 const reviewLabels={work:"Review brief", decisions:"Rate assignment", messages:"Rate reply", opinions:"Review second opinion"};
@@ -2513,11 +2513,11 @@ async function click(action,id,origin) {
     case "assign": dialog("Reassign specialist",`<form data-form="assign">${select("role","Qualified role",state.groups[c.group].map(r=>[r,nameOf(r)]),agent(c.agent).role)}${send("Assign specialist")}</form>`); break;
     case "amend": dialog("Add evidence",`<form data-form="amend">${input("owner","Human owner","",c.owner)}${area("note","Additional notes","New evidence and reference","",3000,6)}${send("Save evidence")}</form>`); break;
     case "grade": dialog(reviewLabels[id.split(".")[0]],`<form data-form="review" data-id="${id}">
-      ${select("verdict","Your assessment",[["correct","Correct · +2"],["escalate","Useful escalation · +1"],["blocked","Blocked or missing information · 0"],["error","Confirmed material error · −2 and one strike"]])}
+      ${select("verdict","Your assessment",[["correct","Correct · +2"],["escalate","Useful escalation · +1"],["blocked","Blocked or missing information · 0"],["error","Confirmed material error · −2"]])}
       ${area("reason","What supports your decision?","Include the relevant record or correction.","",400)}
       <label class="check"><input type="checkbox" name="saveLesson">Save a separate lesson for this agent and workflow</label>
       <div id="lesson-field"></div>
-      <small>Each grade is final. Three confirmed errors retire the agent and appoint a replacement.</small>${send("Record review","Check")}</form>`); break;
+      <small>Each grade is final. Grading keeps the current agent assigned.</small>${send("Record review","Check")}</form>`); break;
     case "resolve": dialog("Record a human decision",`<form data-form="resolve">
       ${select("outcome","Decision",["Needs work","Inconclusive","Verified","Risk accepted"])}
       ${input("signer","Human reviewer","Person who made this decision")}

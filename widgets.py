@@ -1,5 +1,5 @@
 """Shared Qt controls and animated 3D crew for hushcrew by rahasec."""
-import sys, json, math
+import json, math
 from pathlib import Path
 try:
     from PySide6 import QtCore as C, QtGui as G, QtWidgets as W
@@ -10,7 +10,6 @@ except ModuleNotFoundError as exc:
 Qt=C.Qt
 ROOT=Path(__file__).resolve().parent
 ASSET=ROOT/"static"
-DARK="#f6f7fd"
 MUTED="#59627a"
 INK="#101633"
 ICE="#414c67"
@@ -163,7 +162,7 @@ def box(parent=None,style="",pad=0,gap=10,h=False,stretch=0):
     layout.setContentsMargins(*((pad,)*4 if isinstance(pad,int) else pad))
     layout.setSpacing(gap)
     if parent is not None: put(parent,obj,stretch)
-    else: layout._frame=obj
+    else: layout._frame=obj  # Keep an unparented Qt frame alive with its layout.
     return layout
 
 def row(parent,**kw):
@@ -208,7 +207,7 @@ def button(parent,text,callback,style="",icon=None):
     b.setCursor(Qt.PointingHandCursor)
     b.setObjectName(style)
     b.setAutoDefault(False)
-    b.clicked.connect(lambda checked=False:callback())
+    b.clicked.connect(lambda _checked=False:callback())
     if icon:
         b.setIcon(mark(icon,style=="selected"))
         b.setIconSize(C.QSize(19,19))

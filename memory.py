@@ -253,5 +253,5 @@ async def embedding_scores(state,agent,case,question):
                 normalized.append([x/length for x in v])
             return {note["id"]:sum(x*y for x,y in zip(normalized[0],v))
                     for note,v in zip(candidates,normalized[1:])}
-    except (httpx.HTTPError,Problem,ValueError,TypeError,KeyError,AttributeError,OverflowError,TimeoutError):
+    except (httpx.HTTPError,ValueError,TypeError,KeyError,AttributeError,OverflowError,TimeoutError):
         return None

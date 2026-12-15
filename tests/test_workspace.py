@@ -13,6 +13,8 @@ import httpx
 import app
 import domain
 import providers
+import recovery
+import vault
 
 
 class Workspace(unittest.TestCase):
@@ -127,7 +129,7 @@ class Workspace(unittest.TestCase):
         self.post("reopen",id=case)
         self.assertEqual(len(self.state["cases"][0]["signoffs"]),1)
 
-    def test_third_error_budget_and_replay(self):
+    def test_repeated_errors_preserve_assignment_budget_and_reject_replay(self):
         case=self.create()
         original=self.state["cases"][0]["agent"]
         for verdict in ("error","blocked","correct","error","error"):
@@ -138,18 +140,61 @@ class Workspace(unittest.TestCase):
             self.post("review",**review)
             self.post("review",**review,rev=old,expect=400)
             self.post("review",**review,expect=400)
-        self.assertNotEqual(original,self.state["cases"][0]["agent"])
-        self.assertEqual(len(self.state["agents"]),3)
+        self.assertEqual(original,self.state["cases"][0]["agent"])
+        self.assertEqual(len(self.state["agents"]),2)
         self.assertEqual(self.state["agents"][1]["score"],-4)
-        self.assertEqual(self.state["agents"][1]["strikes"],3)
+        self.assertEqual(self.state["agents"][1]["strikes"],0)
+        self.assertTrue(self.state["agents"][1]["active"])
         self.assertEqual(self.state["usage"]["runs"],0)
 
-    def test_chief_replaced_across_cases(self):
-        for _ in range(3):
+    def test_chief_stays_in_office_across_cases(self):
+        chief_id=domain.active(self.state,"chief")["id"]
+        for _ in range(4):
             case=self.create()
             entry=self.state["cases"][0]["decisions"][0]
             self.post("review",kind="decisions",id=case,item=entry["id"],verdict="error",reason="Wrong role")
-        self.assertEqual(domain.active(self.state,"chief")["generation"],2)
+        chief=domain.active(self.state,"chief")
+        self.assertEqual((chief["id"],chief["generation"],chief["score"],chief["strikes"]),(chief_id,1,-8,0))
+
+    def test_grades_preserve_legacy_team_after_reopen_and_restore(self):
+        case_id=self.create()
+        assigned=self.state["cases"][0]["agent"]
+        self.post("remember",id=assigned,text="Keep signed approval",scope="Access review")
+        self.post("teamReview",id=case_id)
+        # Emulate a pre-upgrade workspace close to the old retirement threshold.
+        key=app.session["key"]
+        state=vault.load(key)
+        for a in state["agents"]:
+            a["strikes"]=2
+        vault.save(state,key)
+        self.state=self.client.get("/api/state").json()
+        roster=[a["id"] for a in state["agents"]]
+        for kind in ("work","opinions","messages","decisions"):
+            item=self.state["cases"][0][kind][0]
+            self.post("review",kind=kind,id=case_id,item=item["id"],verdict="error",
+                      reason="Missing dated approval")
+        def check():
+            self.assertEqual(roster,[a["id"] for a in self.state["agents"]])
+            self.assertTrue(all(a["active"] and a["strikes"]==2 for a in self.state["agents"]))
+            self.assertEqual(domain.active(self.state,"chief")["score"],-4)
+            case=self.state["cases"][0]
+            self.assertEqual((case["id"],case["agent"]),(case_id,assigned))
+            for kind in ("work","opinions","messages","decisions"):
+                self.assertEqual(case[kind][0]["grade"]["reason"],"Missing dated approval")
+            author=domain.pick(self.state["agents"],assigned)
+            self.assertEqual(author["lessons"][0]["text"],"Keep signed approval")
+            self.assertTrue(any(entry["kind"]=="Human feedback" for entry in author["working"][case_id]))
+        check()
+        self.post("lock")
+        self.post("unlock",password="test passphrase")
+        check()
+        backup=Path(self.post("backup")["path"]).read_bytes()
+        self.post("lock")
+        with tempfile.TemporaryDirectory() as root,patch.dict(os.environ,HUSHCREW_DIR=root):
+            recovery.incoming().write_bytes(backup)
+            self.post("unlock",password="test passphrase",create=True,restore=True)
+            check()
+            self.post("lock")
 
     def test_model_reservations_and_failure(self):
         with patch("providers.models",return_value=[{"id":"demo"}]):
@@ -342,7 +387,7 @@ class Workspace(unittest.TestCase):
         self.assertEqual(self.state["usage"]["tokens"],15)
         self.assertEqual(len({case_data[k][0]["author"] for k in ("work","opinions","messages")}),3)
 
-    def test_owner_assignment_cannot_strike_chief(self):
+    def test_owner_assignment_cannot_penalize_chief(self):
         case=self.create()
         self.post("assign",id=case,role="policy")
         item=self.state["cases"][0]["decisions"][-1]
@@ -472,7 +517,7 @@ class Workspace(unittest.TestCase):
         self.assertEqual(len(self.state["runs"][0]["skillPacks"]),2)
 
     def test_expiry_and_global_abstention(self):
-        cid=self.create()
+        self.create()
         a=self.state["cases"][0]["agent"]
         self.post("remember",id=a,text="Oranges",scope="All workflows",expires="2020-01-01",expect=400)
         self.post("remember",id=a,text="Oranges",scope="All workflows")

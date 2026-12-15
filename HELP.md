@@ -70,7 +70,7 @@ Open Security team to see ten roles. Hire someone, or allow the chief to fill a 
 
 Memory shows recent context by case and longer-lived private notes. You can prioritize a note, set an expiry, remove it or clear a case’s recent context. These changes leave original records in place. Learning lists reusable checks. Review and approve them before reuse. No model weights are trained.
 
-Your grades affect an appointment’s score. Correct earns two points, good escalation earns one, blocked leaves it unchanged, and a material error costs two points and adds one strike. The third confirmed material error creates a replacement. Open assignments move over. The prior agent’s private notes and personal identity stay with its records.
+Your grades affect an appointment’s score. Correct earns two points, good escalation earns one, blocked leaves it unchanged, and a material error costs two points. Grading never replaces an agent. Earlier strike counts are historical only. Choosing Replace yourself transfers open assignments to a successor. Personal notes, identity and scores stay with the prior appointment. The remaining role budget carries over.
 
 Settings and control
 

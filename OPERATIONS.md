@@ -32,7 +32,7 @@ The worker is a separate process. It receives the workspace key once over a priv
 
 Targets start at queue receipt for worker jobs or case creation for manual folder intake. The worker checks overdue open cases each cycle. It records one escalation in Activity and exposes a count for external monitoring. Waiting records have no visible case until assignment. Acknowledge is distinct from grading, completing tasks and signing the case. Slack delivery is optional. Maintain an independent on-call path for outages.
 
-Each background review can consume three model requests per attempt under existing monthly caps. Failed stages retry after approximately one and two minutes. Completed review stages are retained. After three attempts the case is held for an operator. A repeated provider failure does not count as an employee strike. Check budget, model and connection, then open the held case and resume. Delivery to a model provider can repeat if a process dies before saving its response.
+Each background review can consume three model requests per attempt under existing monthly caps. Failed stages retry after approximately one and two minutes. Completed review stages are retained. After three attempts the case is held for an operator. Retry failures leave team scores and assignments unchanged. Grades cannot trigger automatic replacement in the Phase A source. Stop older workers before switching versions. Check budget, model and connection, then open the held case and resume. Delivery to a model provider can repeat if a process dies before saving its response.
 
 ## Recovery on a desktop
 

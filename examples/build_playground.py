@@ -1,6 +1,6 @@
 """Generate a self-contained interactive sample with a local-only adapter."""
 from pathlib import Path
-import base64,json,re
+import base64,re
 app=Path(__file__).resolve().parents[1]
 static=app/"static"
 source=lambda path:(static/path).read_text(encoding="utf-8")

@@ -76,6 +76,19 @@ class Connections(unittest.IsolatedAsyncioTestCase):
             with patch("providers.models",return_value=[]):
                 self.assertIsNone(await memory.embedding_scores(dict(provider="ollama"),agent,case,""))
 
+    async def test_embedding_failure_falls_back_to_terms(self):
+        import memory, os
+        agent=dict(role="access",lessons=[
+            dict(id="n",text="Consent required",scope="All workflows",pinned=False)])
+        case=dict(title="Consent",group="Access review",notes="Pending")
+        for failure in (domain.Problem("Unavailable"),httpx.ConnectError("Offline"),TimeoutError()):
+            with self.subTest(failure=type(failure).__name__),patch.dict(
+                    os.environ,HUSHCREW_LOCAL_EMBEDDINGS="local-test"),patch(
+                    "providers.models",side_effect=failure):
+                scores=await memory.embedding_scores(dict(provider="ollama"),agent,case,"")
+                self.assertIsNone(scores)
+                self.assertEqual([n["id"] for n in memory.recall(agent,case,scores=scores)],["n"])
+
     async def test_http_connector(self):
         server=FastMCP("Policies",stateless_http=True,json_response=True,log_level="ERROR")
 

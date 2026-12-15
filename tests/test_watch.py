@@ -148,6 +148,7 @@ class Watch(unittest.TestCase):
             self.cycle()
             self.cycle()
             self.assertEqual(model.call_count,2)
+            roster=self.load()["agents"]
             for _ in range(2):
                 s=self.load()
                 s["cases"][0]["watchJob"]["next"]=0
@@ -158,6 +159,8 @@ class Watch(unittest.TestCase):
         s=self.load()
         c=s["cases"][0]
         self.assertEqual(watch.describe(s)["held"],[c["id"]])
+        self.assertEqual(c["watchJob"]["attempts"],3)
+        self.assertEqual(s["agents"],roster)
         self.assertEqual(len(c["work"]),1)
         with patch("providers.complete",side_effect=[("Peer",1),("Handoff",1)]) as model:
             result=self.post("teamReview",id=c["id"])
