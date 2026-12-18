@@ -1,6 +1,6 @@
 # Hushcrew implementation plan
 
-**15 December 2026 · Proposal for review · Web first · No runtime changes**
+**19 December 2026 · Web first · Stage A source complete · Stages B–H pending**
 
 [Printable plan including controls and tests](Hushcrew-Implementation-Plan.pdf) · [Current system](README.md) · [Trust boundaries](Prompt-Injection-Defense.md) · [Release checks](Verification-Plan.md)
 
@@ -8,11 +8,11 @@
 
 The first useful outcome is an evidence-backed case draft that an analyst can check quickly. The system should collect authorized records, show what is missing and preserve a clear decision for a person. A missing record is never proof that everything is fine.
 
-**Firing is on hold.** In the [current source](https://github.com/GonchiJoshnaVardhanReddy/hushcrew/tree/a9be70c43b637ccb8d0b67557ef636495f4a25f0), a third owner-confirmed material error still replaces the agent. No change has been deployed. The first planned implementation step removes this consequence. No phase below reintroduces it.
+**Automatic firing is disabled in the Phase A source.** New grades change scores without retiring anyone. Historical counters remain frozen. Older packaged clients still implement the three-error policy. Use a single updated build for the workspace.
 
 | Order | Deliverable | Release condition |
 | --- | --- | --- |
-| A · P0 | Preserve agents and record the baseline | Grades cannot change appointments. |
+| A · Complete | Preserve agents and record the synthetic baseline | A1 and A2 passed in local tests. |
 | B · P0 | Scope records and authorize each operation | Unscoped work is held. Branch separation passes. |
 | C · P0 | Separate instructions from content | All model, MCP and output paths pass the control tests. |
 | D · P0 | Run a bounded review with independent checks | Correct citations, no duplicate effects and an owner decision. |
@@ -25,21 +25,25 @@ Start the evaluation harness in A. Each later stage adds tests and depends on ea
 
 ## 2. Preserve appointments and measure the baseline
 
-**A · Owner — application maintainer with the security operations lead.** Start from web commit `a9be70c`. Capture the existing tests, anonymized examples and documented behavior before rewriting expectations. Back up the encrypted pilot workspace and rehearse recovery in a separate location.
+**A · Implemented in source.** The web branch, shared review engine and desktop source preserve appointments when a grade is recorded. The owner can still make an explicit staffing change. The static demo describes the new policy. Existing installers are unchanged.
 
-### First change after approval
+### Data and behavior
 
-In `domain.review`, preserve the authored grade, reason, score and history. Remove the grade-triggered call to `replace` and stop adding new firing strikes. Keep old strikes as read-only historical data. Preserve active IDs, retired records, lessons, open assignments and budgets. Do not reverse earlier replacements or reassign cases on startup.
+Grades still update scores and record the reason. The historical `strikes` field remains readable for compatibility. No new strikes accrue. Open cases, lessons, active identities and remaining role budgets stay in place. Former agents remain retired. A failed worker job still pauses after three attempts.
 
-Owner-initiated staffing actions remain separate, explicit decisions. A blocked tool, a timeout and a failed job are operational events. Keep the existing three-attempt job hold independent of personnel policy. Scores can inform future recommendations without forcing a transfer.
+### Verification record
 
-### Make every client agree
+| Check | Result on disposable local data |
+| --- | --- |
+| A1 · Identity and replay | Tested chief and specialist grades, all four output types, stale or repeated submissions and recovery. Reopening and restoring preserved IDs, assignments and memory. |
+| A1 · Earlier build | Created a workspace with two strikes in the prior source. Four additional errors on the new engine changed the score from −4 to −12. The count remained two across process restart and restore. |
+| A2 · Retry limit | Three unsuccessful worker attempts held the job. The roster stayed unchanged. Manual resume completed the handoff. |
+| Rehearsal | Both versions processed 60 synthetic events and suppressed 10 repeats. Both restored the cases. Guided mode used no model calls. |
+| Recall | The 56 expected sets matched before and after. Offline embedding failures now fall back to related terms. |
 
-Review `app.py`, `domain.py`, `progression.py`, `pages.py`, web team and grading views, demo fixtures and help. Remove firing countdowns and update operator guidance. Review older desktop releases before letting them open a migrated workspace.
+**Rust follow-up.** The engine now uses pydantic-core for checkpoint writes. The optional local scorer passed three Rust tests. Python checks passed with and without the extension. [Reproduction steps and measurements](Agent-Engine.md).
 
-Update `test_third_error_budget_and_replay` and `test_chief_replaced_across_cases` in `tests/test_workspace.py` to assert stable identities. Cover work, decisions, peer opinions and messages. Keep manual rotation, duplicate grade rejection and budget tests.
-
-**Exit A.** Repeated errors on a chief and a specialist leave the same people assigned after a restart and restore. Record the original review time, cost, missed cases and citation quality on the fixed evaluation set. Treat recovery to a build that fires on grades as unsafe.
+**Limits.** The old run had 83 passes, grading changes raised this to 85 and the Rust follow-up to 89. Each run skipped one Windows check. This exercise cannot establish live accuracy, claim support, staff minutes saved or actual provider cost. Collect those measures on an approved comparison set before any pilot. Never restore a live workspace to a client that still fires on grades.
 
 ## 3. Scope the data before expanding automation
 

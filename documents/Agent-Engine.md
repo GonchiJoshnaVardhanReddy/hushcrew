@@ -1,6 +1,6 @@
 # Hushcrew agent engine
 
-**Current web source · [a9be70c](https://github.com/GonchiJoshnaVardhanReddy/hushcrew/tree/a9be70c43b637ccb8d0b67557ef636495f4a25f0) · 15 December 2026**
+**Current web source · [d2a70a3](https://github.com/GonchiJoshnaVardhanReddy/hushcrew/tree/d2a70a37bc751ad68eb0ebbee840335097d72c2a) · 19 December 2026**
 
 [Current technical guide](README.md) · [Next implementation stages](Implementation-Plan.md) · [Proposed defenses](Prompt-Injection-Defense.md) · [Proposed tests](Verification-Plan.md)
 
@@ -9,12 +9,12 @@
 | Area | Current web branch | Planned change |
 | --- | --- | --- |
 | Roles | Ten defined roles and seven workflows in one local workspace | Separate authorized scopes. Keep proposed job titles distinct from executable roles. |
-| Grading | A third material error confirmed by the owner replaces the appointment and transfers open work | Keep grades and historical records. Hold firing and automatic transfers. |
+| Grading | Grades affect points. Automatic firing is disabled. Earlier counts stay frozen. | Evaluate performance separately from staffing decisions. |
 | Verification | Peer sees the draft. Reference validation checks labels. | Check original sources independently before comparing conclusions. |
 | Tool use | Role-specific local reads and selected MCP text resources | Enforce a separate application decision for each authorized data flow. |
 | Feedback | Pending procedures can be approved by the owner | Compare proposed changes on held-out cases before approval. |
 
-The plans have not changed the deployed behavior. A failed review job is held after three attempts. This retry policy is separate from agent grades.
+The new grading behavior is in the Phase A source only. Older desktop packages still apply the previous rule. A failed review job is held after three attempts. This retry policy is separate from agent grades.
 
 ## What runs the team?
 
@@ -29,6 +29,8 @@ Hushcrew uses its own Python 3.12 orchestration code. An agent is a saved role, 
 | memory.py and intelligence.py | Select guidance, compact older context, flag potential conflicts and check evidence labels |
 | Python MCP SDK 1.29.0 | Connect tools through Model Context Protocol and expose handbook capabilities |
 | watch.py | Process monitored work, scheduled reviews and reminders |
+| vault.py and recovery.py | Use the Rust encoder in pydantic-core for JSON before encryption. Retain the existing reader for old workspaces. |
+| native/recall | Optional Rust extension for validating local embedding responses and comparing vectors |
 
 The engine does not require LangGraph, CrewAI, AutoGen or the OpenAI Agents SDK. A skill supplies reusable instructions. MCP supplies an interface for tool calls. Installing a tool does not give it control over the workflow.
 
@@ -68,6 +70,34 @@ Each agent keeps eight recent entries per case. Older entries become short extra
 Recall excludes expired and out-of-scope lessons. It ranks eligible guidance using pins, workflow scope and related terms, selecting up to four. A rule checks selected notes for some contradictory wording and day counts. Suspected conflicts are withheld for review. The check can miss a conflict or flag compatible guidance.
 
 For optional semantic recall, choose Ollama and set `HUSHCREW_LOCAL_EMBEDDINGS` to the exact installed embedding model name before launching. In PowerShell use `$env:HUSHCREW_LOCAL_EMBEDDINGS = "your-installed-model:tag"`. In bash use `export HUSHCREW_LOCAL_EMBEDDINGS="your-installed-model:tag"`. Restart the web service. Local Ollama receives a query with up to 1,200 characters of case notes and up to 64 eligible recent lessons. Vectors are computed on demand. If unavailable, retrieval falls back to related terms. Check the recall method in the run. Unset the variable to disable this option.
+
+## Where Rust helps
+
+Profiling a disposable Guided-mode rehearsal showed 244 workspace seals across setup, 60 distinct alerts, 10 repeats and recovery. Re-encoding a growing workspace takes CPU time on every save. The app now writes compact UTF-8 JSON through pydantic-core, already required by the web stack. The encrypted envelope, version check and reader are unchanged. A regression test checks old and new JSON, Unicode, large integers and rejection of a modified ciphertext.
+
+The optional Rust module works on the local model response. It receives the response bytes and number of eligible notes. It has no connector, network or database code. Python owns role checks, expiry, selection, the 0.72 threshold, ranking and conflict checks. Changing languages does not improve a model’s judgment or remove its inference latency.
+
+### Enable or remove local scoring
+
+1. Install `requirements.txt` in the app’s Python environment. This includes the Rust-backed checkpoint encoder. The default scorer works without a local Rust compiler.
+2. For native scoring, install a stable Rust toolchain with Cargo and your platform’s build tools. From the repository root run `python -m pip install ./native/recall`. Restart the app and any active worker. Use the same environment for both.
+3. Verify the extension with `python -c "import hushcrew_recall as r; print(r.cosine_scores)"`. Enable Ollama embeddings as described above. The extension does not turn on embeddings or start a model.
+4. To return to Python scoring, run `python -m pip uninstall hushcrew-recall` in the same environment and restart. No workspace migration is required.
+
+The app requests uncompressed replies and stops reading beyond 16 MiB. The optional scorer accepts one query and up to 64 notes with 1–8,192 finite values per row. Missing rows, zero length, inconsistent dimensions, unsupported encoding, invalid data and timeouts cancel semantic ranking for that call. Hushcrew continues with local term matching. It never sends the query to a different model as a fallback. Scores are rounded to 12 decimal places before ranking. No vectors are saved by Hushcrew.
+
+### Reproduce the measurements
+
+Run `python tests/benchmark_agent.py` from the repository root. It uses temporary synthetic data. Per-call timing is the median of five batches of ten calls on one Linux x86-64 host with Python 3.12 and a release build of the module.
+
+| Operation | Comparison | Rust path | Local ratio |
+| --- | ---: | ---: | ---: |
+| Encode one 60-case checkpoint, about 1.1 MB | 7.328 ms with the previous standard JSON encoder | 2.087 ms with pydantic-core | 3.5× |
+| Parse and score 64 notes of 768 dimensions | 23.982 ms with the portable Python scorer | 3.138 ms with hushcrew-recall | 7.6× |
+
+These timings exclude encryption, disk access and model inference. They apply only to the measured operations. Re-run on target hardware before making a capacity estimate. The synthetic tests compare numerical results and ranking against a separate calculation.
+
+From `native/recall`, run `cargo fmt --check`, `cargo test --locked` and `cargo clippy --locked --all-targets -- -Dwarnings`. At the project root, run the Python suite with and without the extension. Each configuration passed 89 tests on Linux with one Windows-only skip. All three Rust tests passed. The earlier 0.11.1 packages do not include these changes.
 
 ## Validation and limits
 

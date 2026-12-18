@@ -1,6 +1,6 @@
 # Hushcrew by RahaSec
 
-**Web source guide · 15 December 2026 · [a9be70c](https://github.com/GonchiJoshnaVardhanReddy/hushcrew/tree/a9be70c43b637ccb8d0b67557ef636495f4a25f0)**
+**Web source guide · 19 December 2026 · [d2a70a3](https://github.com/GonchiJoshnaVardhanReddy/hushcrew/tree/d2a70a37bc751ad68eb0ebbee840335097d72c2a)**
 
 [Current technical guide PDF](Hushcrew-Technical-Guide.pdf) · [Agent engine](Agent-Engine.md) · [Implementation plan PDF](Hushcrew-Implementation-Plan.pdf)
 
@@ -13,9 +13,9 @@
 | How will prompt injection be handled? | [Proposed trust and data controls](Prompt-Injection-Defense.md) |
 | What must pass before a pilot? | [Verification, rollback and research](Verification-Plan.md) |
 
-**Current behavior matters.** Automatic firing is on hold in the roadmap. The current web source still replaces an agent at the third owner-confirmed material error. Section 10 describes that existing behavior. Stage A removes it once implementation begins. The proposed instruction and data controls are also pending.
+**Phase A is in the web source.** Grading now preserves agents and their assignments. Only an explicit staffing decision can retire an agent. The additional branch and prompt-injection controls are pending.
 
-The web source adds numbered evidence, better recall, optional local embeddings, dependent follow-ups, scheduled reviews and an API allowance. Desktop 0.11.1 is an earlier packaged preview. This documentation update changes no runtime, data, permissions or installers.
+The web source adds numbered evidence, better recall, optional local embeddings, dependent follow-ups, scheduled reviews and an API allowance. Desktop 0.11.1 is an earlier packaged preview with the old firing policy. Stop its workers and use only the updated source for this workspace.
 
 ## Contents
 
@@ -125,7 +125,8 @@ The table maps a change request to its first implementation file. The desktop an
 | Intelligence | intelligence.py, providers.py, academy.py | Compare cases, check references, connect models and manage reviewed guidance. |
 | Integrations | alerts.py, connectors.py, handbook.py | Read exported alerts, browse MCP resources and run the bundled checklist. |
 | Operations | watch.py, notifications.py, signin.py | Queue work, supervise retries, send optional Slack summaries and resume on Windows. |
-| Persistence | vault.py, recovery.py | Encrypt the workspace, check revisions and restore offline copies. |
+| Persistence | vault.py, recovery.py | Encode state with Rust via pydantic-core. Encrypt and restore offline copies. |
+| Optional Rust scoring | native/recall/src/lib.rs | Decode local embedding responses and score candidate notes. |
 
 ### Runtime choices
 
@@ -333,6 +334,8 @@ Knowledge stays in the encrypted workspace. The application selects a small port
 
 Recall filters expired or unrelated scopes. It ranks pins, similarity, workflow specificity and recency. Local Ollama embeddings are optional via `HUSHCREW_LOCAL_EMBEDDINGS`. If unavailable, matching uses related terms. Simple conflict rules withhold some contradictory guidance. Check the source when instructions disagree.
 
+For optional Rust scoring, run `python -m pip install ./native/recall` with Rust and Cargo installed. Restart the app. Python still filters eligible notes before the local request. See the [agent engine](Agent-Engine.md) for timings and limits.
+
 ### How to change a memory
 
 Open the agent’s Memory view to add or remove an approved note or clear working context. A case-linked note requires that agent’s participation. Past outputs, logs and existing recovery copies can still contain earlier information.
@@ -347,7 +350,7 @@ Open the agent’s Memory view to add or remove an approved note or clear workin
 
 ## 10. Grading and replacement
 
-**Current behavior only.** Stage A proposes retaining grades without automatic firing or reassignment. It has not shipped.
+**Phase A.** Grades never fire an agent or transfer a case. The legacy strike count is frozen. Previously retired appointments remain in history.
 
 Each grade belongs to one authored item. The owner can grade work, agent assignment decisions, peer opinions and messages. An owner override is excluded from agent scoring.
 
@@ -357,14 +360,13 @@ flowchart TD
     n1["Update score"]
     n2["Eligible suggestion"]
     n3["Future assignments"]
-    n4["Third material error"]
+    n4["Owner chooses replacement"]
     n5["Owner reviews rule"]
-    n6["New appointment"]
+    n6["New agent inherits open cases"]
     n7["Approve or reject"]
     n0 --> n1
     n0 --> n2
     n1 --> n3
-    n1 --> n4
     n2 --> n5
     n4 --> n6
     n5 --> n7
@@ -374,15 +376,15 @@ flowchart TD
 | --- | --- | --- |
 | Correct | +2 | A correct specialist draft moves an open case to Ready. |
 | Good escalation | +1 | Rewards the escalation. A graded brief still needs follow-up. |
-| Blocked | 0 | Adds no strike and does not propose a procedure. |
-| Material error | −2 | Adds one strike to that appointment. Three lead to replacement. |
+| Blocked | 0 | Leaves the score unchanged and proposes no procedure. |
+| Material error | −2 | Records the correction. The appointment stays active. |
 
 ### How the learning loop stays reviewable
 
 A qualifying grade can generate a pending procedure. The owner can edit, approve or reject it. Approval archives the previous active version for that scope. An error on a run using an active procedure pauses it. With curation enabled, an unpinned active procedure unused for 30 days can be archived on a later write.
 
-> **Two separate counters**<br>
-> Three owner-confirmed errors replace an appointment and transfer its open cases to a fresh successor. Three unsuccessful execution attempts hold a review. Provider failures do not give the agent strikes.
+> **Job retries and staffing**<br>
+> Three unsuccessful worker attempts hold the job. The owner can inspect it and resume. A manual replacement carries over the remaining role budget. Personal lessons stay with the original agent.
 
 **Source files**<br>
 [domain.py](../domain.py) · [academy.py](../academy.py) · [memory.py](../memory.py)
@@ -658,7 +660,7 @@ python watch.py --health --metrics /path/to/collector/hushcrew.prom
 
 ## 19. Verification and release limits
 
-The earlier web-branch run reported 83 Python passes and one Windows-only skip, plus browser and JavaScript checks. The 56 memory examples tested eight synthetic patterns across seven workflows. No live accuracy claim follows.
+Linux checks recorded 89 Python passes and one Windows-only skip with and without the Rust extension. Three Rust tests passed. Phase A browser, JavaScript, TypeScript and offscreen Qt checks passed. The memory fixture still matches 56 expected sets across eight repeated patterns. Live model accuracy remains unmeasured.
 
 ### Historical desktop checks
 

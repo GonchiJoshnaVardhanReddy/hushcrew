@@ -1,6 +1,6 @@
 # Hushcrew verification and release plan
 
-**Proposed acceptance criteria · 15 December 2026 · All gates pending**
+**19 December 2026 · A1 and A2 passed on the Phase A source · B–H pending**
 
 [Implementation order](Implementation-Plan.md) · [Prompt-injection design](Prompt-Injection-Defense.md) · [Current source guide](README.md)
 
