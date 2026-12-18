@@ -13,7 +13,7 @@ BUNDLE=ROOT/"hushcrew-signin.bin"
 
 
 def supported():
-    return installed() and not os.getenv("HUSHCREW_DIR") and not os.getenv("WARDLINE_DIR")
+    return installed() and not os.getenv("HUSHCREW_BRANCH") and not os.getenv("HUSHCREW_DIR") and not os.getenv("WARDLINE_DIR")
 
 
 def installed():

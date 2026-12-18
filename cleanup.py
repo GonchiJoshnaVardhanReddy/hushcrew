@@ -70,15 +70,7 @@ def prepare(root, custom, stack):
     elif custom:
         raise OSError("Custom workspace missing")
     if files:
-        previous = os.environ.get("HUSHCREW_DIR")
-        try:
-            os.environ["HUSHCREW_DIR"] = str(root)
-            stack.enter_context(workspace_lock())
-        finally:
-            if previous is None:
-                os.environ.pop("HUSHCREW_DIR", None)
-            else:
-                os.environ["HUSHCREW_DIR"] = previous
+        stack.enter_context(workspace_lock(root))
         if root / "desktop.lock" not in files:
             files.append(root / "desktop.lock")
         for name in ("supervisor", "worker", "writer"):
@@ -133,6 +125,19 @@ def purge(roots):
     files, folders = [], []
     with ExitStack() as locks:
         for index, root in enumerate(roots):
+            spaces = root / "spaces"
+            if check(spaces) and spaces.is_dir():
+                for branch in spaces.iterdir():
+                    if not re.fullmatch("b-[a-z][a-z0-9-]{0,31}", branch.name) or not check(branch):
+                        continue
+                    for dept in branch.iterdir():
+                        if not re.fullmatch("d-[a-z][a-z0-9-]{0,31}", dept.name) or not check(dept / "workspace.sqlite"):
+                            continue
+                        found, empty = prepare(dept, False, locks)
+                        files.extend(found)
+                        folders.extend(empty)
+                    folders.append(branch)
+                folders.append(spaces)
             found, empty = prepare(root, index >= 2, locks)
             files.extend(found)
             folders.extend(empty)

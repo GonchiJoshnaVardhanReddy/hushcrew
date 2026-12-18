@@ -125,7 +125,7 @@ def propose(s, case, kind, item):
         if any(w in focus for w in words):
             phrase=reminder+" "+phrase
             break
-    rule=dict(id=uid(),state="Pending",agent=author["id"],group=case["group"],kind=task,
+    rule=dict(id=uid(),spaceId=s["boundary"]["workspace"],state="Pending",agent=author["id"],group=case["group"],kind=task,
               name=case["group"]+" · "+task,version=len(matches)+1,trigger=verdict,
               proposal=phrase+" "+ROLES[author["role"]][1],sources=[source],at=now(),
               pinned=False,uses=0,lastUsed=None, origin="Local review",

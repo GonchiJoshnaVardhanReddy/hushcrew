@@ -1,5 +1,6 @@
 """hushcrew web service. Run one process on 127.0.0.1."""
 import asyncio
+from contextlib import closing
 import os
 from pathlib import Path
 import secrets
@@ -10,6 +11,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
+import boundaries
 import academy
 import alerts
 import bridge
@@ -28,6 +30,7 @@ from domain import (CLOSED, GROUPS, ROLES, Problem, active, assignment, check_mo
 
 PORT = int(os.environ.get("HUSHCREW_PORT","8741"))
 HOST = f"127.0.0.1:{PORT}"
+COOKIE = f"hushcrew_{PORT}"
 BASE = f"http://{HOST}"
 STATIC = Path(__file__).with_name("static")
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
@@ -65,11 +68,23 @@ async def home():
     return FileResponse(STATIC/"index.html")
 
 
+def locked_state():
+    exists = vault.exists()
+    status = dict(locked=True, exists=exists)
+    if not exists and recovery.available():
+        status["restore"] = True
+    if exists and vault.legacy():
+        status["upgrade"] = True
+    if boundaries.location()[0] != "private":
+        status["location"] = boundaries.location()
+    return status
+
+
 def current(req, refresh=True):
-    if session and session["until"] <= time.monotonic():
+    if session and (session["until"] <= time.monotonic() or session.get("root") != vault.workspace_dir().absolute()):
         session.clear()
         pending.clear()
-    if session and secrets.compare_digest(req.cookies.get("hushcrew","").encode(), session["id"].encode()):
+    if session and secrets.compare_digest(req.cookies.get(COOKIE,"").encode(), session["id"].encode()):
         if refresh:
             session["until"] = time.monotonic()+3600
         return session["key"]
@@ -80,11 +95,13 @@ async def state(request: Request):
     async with gate:
         key = current(request)
         if not key:
-            exists=vault.exists()
-            if not exists and recovery.available():
-                return {"locked":True,"exists":False,"restore":True}
-            return {"locked":True,"exists":exists}
-        state=vault.load(key)
+            return locked_state()
+        try:
+            state = vault.load(key)
+        except Problem:
+            session.clear()
+            pending.clear()
+            return locked_state()
         if not watch.running(state):recover_interrupted(state)
         return public(state)
 
@@ -116,12 +133,12 @@ def unlock(data):
         key=recovery.restore(data.get("password"))
     else:
         require(not (data.get("create") is True and recovery.available()),"Recovery file found. Reload to restore or move restore.hcrew out first.")
-        key = vault.unlock(data.get("password"), data.get("create") is True)
+        key = vault.unlock(data.get("password"), data.get("create") is True, allow_upgrade=data.get("upgrade") is True)
     attempts.clear()
-    session.update(id=secrets.token_urlsafe(32),key=key,until=now_s+3600)
+    session.update(root=vault.workspace_dir().absolute(), id=secrets.token_urlsafe(32),key=key,until=now_s+3600)
     pending.clear()
     response = JSONResponse({"state":public(vault.load(key))})
-    response.set_cookie("hushcrew",session["id"],httponly=True,samesite="lax",max_age=86400)
+    response.set_cookie(COOKIE,session["id"],httponly=True,samesite="lax",max_age=86400)
     return response
 
 
@@ -186,6 +203,7 @@ async def route_case(s, key, data, *, feed=None, token=None):
     for flag in ("auto","fromChief","smart"):
         require(flag not in data or type(data[flag]) is bool, "Choose a review option.")
     case = new_case(data)
+    case["spaceId"] = boundaries.workspace(s)
     case["number"] = len(s["cases"])+1
     if feed:
         case.update(feed=feed,alertKey=token)
@@ -448,6 +466,14 @@ async def commands(s,key,action,data):
         log(s,"MCP disconnected",conn["name"])
     else:
         require(s["profile"],"Finish your security brief first.")
+        if action == "issueReview":
+            return boundaries.issue(s, data, vault.header(s, key))
+        if action == "revokeReview":
+            boundaries.revoke(s, data)
+            return {}
+        if action == "authorizeQueue":
+            watch.authorize_queue(s)
+            return {}
         if action=="backup":
             try:
                 path=recovery.snapshot(key)
@@ -538,7 +564,14 @@ async def command(action: str, request: Request):
         except (UnicodeError, ValueError):
             return failure("Invalid request. Reload this page.")
         require(isinstance(data,dict),"Enter a record.")
+        require(not set(data).intersection({"boundary", "branch", "department", "spaceId", "workspace",
+                                            "actor", "membership", "classification", "ownerId"}),
+                "Workspace and access are chosen by the server.")
         async with gate:
+            if action == "inspectReview":
+                require(set(data) == {"code"}, boundaries.NO_REVIEW)
+                with closing(vault.database()) as db:
+                    return {"review": boundaries.inspect_review(db, data["code"], vault.TAG_LENGTH)}
             if action=="unlock":
                 return unlock(data)
             key=current(request,refresh=action not in ('pollAlerts','syncWatch'))
@@ -547,8 +580,8 @@ async def command(action: str, request: Request):
             if action=="lock":
                 session.clear()
                 pending.clear()
-                response=JSONResponse({"state":{"locked":True,"exists":True}})
-                response.delete_cookie("hushcrew")
+                response=JSONResponse({"state":locked_state()})
+                response.delete_cookie(COOKIE)
                 return response
             if action in ("pollAlerts","syncWatch"):
                 latest=vault.load(key)

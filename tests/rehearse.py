@@ -49,7 +49,10 @@ async def exercise(count=60):
         with TemporaryDirectory() as dest,patch.dict(os.environ,HUSHCREW_DIR=dest):
             recovery.incoming().write_bytes(copy.read_bytes())
             state=vault.load(recovery.restore(password))
-            assert state["cases"]==s["cases"] and not watch.running(state) and not watch.enabled(state)
+            # Case content survives. Job authorizations must never return with a backup.
+            expected = [{k: v for k, v in c.items() if k != "watchJob"} for c in s["cases"]]
+            assert state["cases"] == expected
+            assert not watch.running(state) and not watch.enabled(state)
             print(json.dumps(dict(unique=count,duplicates=10,cycles=n+2,review_seconds=round(elapsed,2),
                 restore_seconds=round(monotonic()-start,2),copy_bytes=copy.stat().st_size)))
 

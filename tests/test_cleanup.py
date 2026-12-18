@@ -66,6 +66,18 @@ class Removal(unittest.TestCase):
         for file in keep:
             self.assertEqual(file.read_text(),"user data")
 
+    def test_remove_known_branch_vaults_and_keep_unrelated_files(self):
+        branch = self.root / "spaces/b-east"
+        branch.mkdir(parents=True)
+        self.make_workspace(branch / "d-soc")
+        self.make_workspace(branch / "d-legal")
+        user_file = branch / "d-legal/keep.txt"
+        user_file.write_text("outside the vault")
+        self.assertEqual(self.launch().returncode, 0)
+        self.assertFalse((branch / "d-soc").exists())
+        self.assertFalse((branch / "d-legal/workspace.sqlite").exists())
+        self.assertEqual(user_file.read_text(), "outside the vault")
+
     def test_busy_legacy_blocks_both(self):
         old = self.home/".wardline"
         self.make_workspace(old)

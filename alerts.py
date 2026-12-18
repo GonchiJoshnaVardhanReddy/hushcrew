@@ -143,7 +143,7 @@ def tasks(case):
     days={"Urgent":0,"High":1,"Normal":3,"Low":7}[case["priority"]]
     for title in ("Confirm the alert and time window with the source owner",
                   "Compare the brief and second opinion, then record your decision"):
-        case["followups"].append(dict(id=uid(),owner=case["owner"],title=title,created=now(),
+        case["followups"].append(dict(id=uid(),sourceCase=case["id"],owner=case["owner"],title=title,created=now(),
             due=(today+timedelta(days=days)).isoformat(),done=None,origin="Alert plan"))
 
 
@@ -153,6 +153,9 @@ async def process(s,key,route_case,test=False):
         issues=[]
     else:
         queue,issues=scan(s)
+        # A foreground poll must not bypass the authorization of an existing job.
+        pending = {q["row"][1] for q in s["private"].get("watch", {}).get("queue", [])}
+        queue = [row for row in queue if row[1] not in pending]
     report={"errors":issues[:5],"invalid":len(issues),"waiting":max(0,len(queue)-1),"checked":now()}
     if not queue:
         return {"report":report,"unchanged":True}

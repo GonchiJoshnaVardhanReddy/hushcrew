@@ -2586,12 +2586,6 @@ async function submit(form) {
       await post(action,{id:form.dataset.id,text:data.text});board="Active";panel.close();render();tell("Approved for future matching runs.");break;
     case "addSkill":
       await post(action,data);shelf="Skill";panel.close();render();tell("Skill saved. Install it to start using it.");break;
-    case "unlock":
-      if(!state.exists&&data.password!==data.again)throw Error("Passphrases don’t match.");
-      await post("unlock",{password:data.password,create:!state.exists,restore:!!state.restore});
-      draftSetup=state.onboarding||{};
-      step=draftSetup.question?2:1;
-      go();break;
     case "provider":
       if(selected!=="guided"&&!data.model){await click("models");break;}
       await post("provider",{...data,provider:selected});linking=false;panel.close();render();break;

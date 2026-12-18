@@ -20,6 +20,11 @@ appjs=source('app.js').split('\nrun(async()=>{')[0]
 appjs=appjs[:appjs.index('async function post(')]+appjs[appjs.index('function reset()'):]
 appjs=appjs.replace('  const c=state.cases?currentCase():null;', '''  if(["continuousPrompt","backup","change","models","addServer","oauth","attach","browse","limits"].includes(action))localOnly();
   const c=state.cases?currentCase():null;''')
+# Case-review codes require the real local server. Exclude that workflow entirely.
+appjs=appjs[:appjs.index("function accessCard()")]+appjs[appjs.index("function settings()"):]
+appjs=appjs.replace("${accessCard()}", "")
+appjs=appjs[:appjs.index('    case "enterReview":')]+appjs[appjs.index('    case "jump":'):]
+appjs=appjs[:appjs.index('    case "inspectReview":')]+appjs[appjs.index('    case "provider":'):]
 # The offline preview never requests a password, key or subscription.
 appjs=appjs[:appjs.index("function login()")]+appjs[appjs.index("function connections()"):]
 appjs=appjs[:appjs.index("function providerFields()")]+appjs[appjs.index("function briefFields("):]

@@ -17,6 +17,7 @@ import time
 
 import httpx
 import alerts
+import boundaries
 import memory
 import notifications
 import recovery
@@ -100,7 +101,7 @@ def queue_deadline(entry):
 def queue_metrics(s,clock):
     queue=config(s).get("queue",[])
     return dict(queued=len(queue),
-                suspended=sum(x["scope"]!=scope(s,x["row"][0]) for x in queue),
+                suspended=sum(not approved(s,x) for x in queue),
                 queueOverdue=sum(queue_deadline(x)<=clock for x in queue),
                 oldestWait=max([0]+[int(clock-datetime.fromisoformat(x["received"]).timestamp()) for x in queue]))
 
@@ -126,7 +127,8 @@ def describe(s):
           ("status","checked","invalid","capacity","overdue","held","suspended","pagerError","queued","sourcesReady","deliveryError","deliveryPending","backupError","queueOverdue","oldestWait")}
     if info.get("status") not in ("Running","Reviewing","Attention","Error","Starting","Stale","Stopped","Offline"):
         info={"status":"Offline"}
-    return dict(enabled=running(s),health=info,signIn=signin.status(),slack=notifications.status(s),queued=len(cfg.get("queue",[])),
+    return dict(enabled=running(s),health=info,
+                awaitingConsent=sum(bool(e.get("pendingConsent")) for e in cfg.get("queue", [])),signIn=signin.status(),slack=notifications.status(s),queued=len(cfg.get("queue",[])),
                 pager=bool(pager),connected=pager_ready(s),service=pager.get("service",""),
                 region=pager.get("region","US"),attention=attention(s,time.time()),
                 held=[c["id"] for c in s["cases"] if c.get("watchJob",{}).get("held")
@@ -210,6 +212,22 @@ def scope(s,kind):
     return None
 
 
+def approved(s, row):
+    return (row.get("spaceId") == boundaries.workspace(s) and not row.get("pendingConsent")
+            and bool(row.get("scope")) and row["scope"] == scope(s, row["row"][0]))
+
+
+def authorize_queue(s):
+    count = 0
+    for entry in config(s).get("queue", ()):
+        boundaries.check(s, entry)
+        if entry.get("pendingConsent") and entry.get("scope") and entry["scope"] == scope(s, entry["row"][0]):
+            entry.pop("pendingConsent")
+            count += 1
+    require(count, "Reconnect the original source and model before approving queued work.")
+    log(s, "Queued work approved", f"{count} records")
+
+
 def add_queue(s,rows):
     cfg=config(s)
     queue=cfg.setdefault("queue",[])
@@ -224,7 +242,7 @@ def add_queue(s,rows):
         if len(queue)>=MAX_QUEUE:
             overflow=True
             break
-        queue.append(dict(row=list(row),scope=consent,received=now()))
+        queue.append(dict(spaceId=boundaries.workspace(s),row=list(row),scope=consent,received=now()))
         known.add(row[1])
     queue.sort(key=queue_deadline)
     return overflow
@@ -239,7 +257,7 @@ async def continuous_review(s,key,c):
     import planning
     version=c.get("evidenceVersion",0)
     planning.owner_checks(s,c)
-    c.update(automation="Assigned",watchJob=dict(attempts=0,next=0,scope=alerts.binding(s),
+    c.update(automation="Assigned",watchJob=dict(spaceId=boundaries.workspace(s),sourceCase=c["id"],attempts=0,next=0,scope=alerts.binding(s),
              agent=c["agent"],version=version,held=False,continuous=c["continuous"],
              prior=c["work"][-1]["id"] if c["work"] else None))
     await run_job(s,key,c,time.time())
@@ -260,7 +278,7 @@ def schedule(s,c,data):
     at=data.get("at")
     require(type(at) is int and time.time()<at<=time.time()+90*86400,
             "Choose a future time within 90 days.")
-    c.update(automation="Assigned",watchJob=dict(scheduled=at,next=at,attempts=0,
+    c.update(automation="Assigned",watchJob=dict(spaceId=boundaries.workspace(s),sourceCase=c["id"],scheduled=at,next=at,attempts=0,
         generation=config(s)["generation"],agent=c["agent"],scope=alerts.binding(s),
         version=c.get("evidenceVersion",0),held=False))
     log(s,"Review scheduled",c["title"])
@@ -268,7 +286,9 @@ def schedule(s,c,data):
 
 def retryable(s,c):
     job=c.get("watchJob")
-    if not job or c["state"] in CLOSED or c.get("automation") not in ("Assigned","Paused"):
+    if not job or job.get("spaceId") != boundaries.workspace(s) or job.get("sourceCase") != c["id"]:
+        return False
+    if c["state"] in CLOSED or c.get("automation") not in ("Assigned","Paused"):
         return False
     if c.get("evidenceVersion",0)!=job["version"] or c["agent"]!=job["agent"] or len(c["decisions"])!=1:
         return False
@@ -287,6 +307,8 @@ def retryable(s,c):
 async def run_job(s,key,c,clock):
     import app
     job=c["watchJob"]
+    boundaries.check(s,c,job)
+    require(job.get("sourceCase") == c["id"], boundaries.DENIED)
     if job["attempts"]>=3:
         job["held"]=True
         c["automation"]="Paused"
@@ -319,13 +341,14 @@ async def run_job(s,key,c,clock):
 async def dispatch(s,key,clock):
     """Commit assignment and queue removal together before reviews consume budget."""
     import app
+    boundaries.validate(s)
     queue=config(s).get("queue",[])
     existing={c.get("alertKey") for c in s["cases"]}
     queue[:]=[e for e in queue if e["row"][1] not in existing]
     work=[(due_at(c.get("received",c["created"]),c["priority"]),0,c) for c in s["cases"] if retryable(s,c)
           and not c["watchJob"].get("held") and c["watchJob"]["next"]<=clock]
     for entry in queue:
-        if entry["scope"]==scope(s,entry["row"][0]):
+        if approved(s,entry):
             work.append((queue_deadline(entry),1,entry))
             break
     if not work:
@@ -338,7 +361,7 @@ async def dispatch(s,key,clock):
         await app.route_case(s,key,data,feed=kind,token=token)
         c=s["cases"][0]
         queue.remove(item)
-        c.update(received=item["received"],automation="Assigned",watchJob=dict(attempts=0,next=0,scope=item["scope"],
+        c.update(received=item["received"],automation="Assigned",watchJob=dict(spaceId=boundaries.workspace(s),sourceCase=c["id"],attempts=0,next=0,scope=item["scope"],
                  agent=c["agent"],version=0,held=False))
     else:
         c=item
@@ -359,7 +382,7 @@ def mark_overdue(s,overdue):
 async def cycle(key,generation,*,drain=False):
     import app
     s=vault.load(key)
-    if config(s).get("generation")!=generation:
+    if not generation or config(s).get("generation")!=generation:
         return False
     rows,issues=await asyncio.to_thread(alerts.scan,s)
     limited=failed=False
@@ -489,7 +512,7 @@ def spawn(key,generation):
 
 
 def authorized(key,generation):
-    return config(vault.load(key)).get("generation")==generation
+    return bool(generation) and config(vault.load(key)).get("generation")==generation
 
 
 def supervise(key,generation):

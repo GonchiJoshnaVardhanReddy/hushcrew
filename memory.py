@@ -191,7 +191,8 @@ def memory_change(state, action, data):
                 require(False, "Choose a valid expiry date.")
             require(expiry_date>datetime.now(timezone.utc).date(),"Choose a future date.")
             expiry=expiry_date.isoformat()
-        note = dict(id=uid(), text=text, scope=scope, source=source, at=now(), expires=expiry,
+        note = dict(id=uid(), spaceId=state["boundary"]["workspace"], sourceCase=data.get("source") or None,
+                    text=text, scope=scope, source=source, at=now(), expires=expiry,
                     owner=state["profile"]["name"], pinned=data.get("pinned") is True)
         agent["lessons"].append(note)
         log(state, "Long-term note approved", f"{agent['name']} · {scope}")

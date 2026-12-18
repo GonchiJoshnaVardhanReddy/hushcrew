@@ -57,6 +57,22 @@ async function sendCommand(action,values) {
   return result;
 }
 
+async function openReview(code){
+  const response=await fetch("/api/inspectReview",{method:"POST",credentials:"omit",
+    headers:{"Content-Type":"application/json","X-Hushcrew":"1"},body:JSON.stringify({code})});
+  const result=await response.json();
+  if(!response.ok)throw Error(result.error);
+  const {name,evidence,expires}=result.review;
+  dialog("Read-only evidence",`<div id="case-read"><small>For ${safe(name)} · Expires ${when(expires*1000)}</small>
+    <h3>${safe(evidence.title)}</h3><p>${safe(evidence.group)} · ${safe(evidence.priority)}</p>
+    <p>Source · ${safe(evidence.source)}</p><p class="pre">${safe(evidence.notes)}</p>
+    <small>This view closes in five minutes or at expiry. Enter the code again to reopen.</small></div>
+    <div class="actions">${btn("close","Close review")}</div>`);
+  const view=$("#case-read");
+  const timer=setTimeout(()=>{if(view.isConnected)panel.close();},Math.min(300000,Math.max(0,expires*1000-Date.now())));
+  panel.addEventListener("close",()=>clearTimeout(timer),{once:true});
+}
+
 function reset(){
   document.body.classList.remove("menu");
   panel.close(); panel.innerHTML=""; inboxQuery=""; inboxOrder="Priority"; inboxView="Open"; page="desk"; activeID=""; step=1; selected=""; query="";
@@ -90,11 +106,14 @@ function login() {
   return launch(`<div class="eyebrow">${first?"Local workspace":"Private workspace"}</div>
     <h1>${state.restore?"Restore workspace":first?"Create your workspace":"Welcome back"}</h1>
     <p>${state.restore?"Found restore.hcrew. Enter its original passphrase. Connections and monitoring will be off.":first?"Choose a passphrase to encrypt your cases and saved connections on this device.":"Enter your passphrase to open your local workspace."}</p>
+    ${state.location?`<p><strong>${safe(state.location.join(" / "))}</strong></p>`:""}
     <form data-form="unlock">
+    ${state.upgrade?'<label class="check"><input name="upgrade" type="checkbox" required> I stopped monitoring and saved a backup. Upgrade this private workspace. Older apps will no longer open it.</label>':""}
     ${input("password","Passphrase","At least 10 characters","",512,`type="password" minlength="10" autocomplete="${first?"new":"current"}-password"`)}
     ${first?input("again","Confirm passphrase","Enter it again","",512,'type="password" minlength="10" autocomplete="new-password"'):""}
     ${send(state.restore?"Restore workspace":first?"Create workspace":"Unlock workspace")}
-    ${first?'<small>Save this passphrase somewhere safe. It can’t be reset.</small>':""}</form>`);
+    ${first?'<small>Save this passphrase somewhere safe. It can’t be reset.</small>':""}</form>
+    ${first||state.upgrade?"":btn("enterReview","Open a case with a review code","","bare")}`);
 }
 function connections() {
   const choices=[
@@ -247,10 +266,26 @@ function servers(){
       ${btn("browse","Browse","BookOpen","secondary",x.id)}${x.id==="builtin"?"":btn("removeServer","Remove","","bare",x.id)}</div>`).join(""):'<p class="pad">No servers connected. Add one to browse its resources.</p>'}</section>
     <p class="hint">Supports Streamable HTTP and optional bearer authorization. Agents can call the bundled review checklist when enabled. External tools are listed for visibility. Only attached text enters a case.</p>`;
 }
+function accessCard(){
+  if(!state.boundary)return "";
+  const {branch,department}=state.boundary, count=state.operations.awaitingConsent;
+  return `<section class="card"><div class="bar"><h2>Workspace access</h2>
+    ${state.cases.length?btn("newReview","Share evidence"):""}</div>
+    <div class="pad"><b>${safe(branch)} / ${safe(department)}</b>
+    <p>Private workspace · Owner access. A review code opens only the selected case’s evidence on this local server.</p>
+    ${state.quarantined?`<p>${state.quarantined} unlinked notes were set aside during upgrade.</p>`:""}
+    ${count?`<p>${count} queued records need new permission. Reconnect the original source and model first.</p>
+      ${btn("authorizeQueue","Approve matching queued records")}`:""}
+    ${state.reviewAccess.map(r=>`<div class="bar"><div><b>${safe(r.name)}</b>
+      <small>${caseNumber(state.cases.find(c=>c.id===r.case))} · Expires ${when(r.expires*1000)}</small></div>
+      ${btn("revokeReview","Revoke","","secondary",r.id)}</div>`).join("")}
+    </div></section>`;
+}
+
 function settings(){
   const p=state.profile;
   return `${heading("Settings","Manage your model, workspace memory and monthly limits.")}
-  <div class="stack settings-grid">${settingsTools()}<section class="card"><div class="bar"><h2>Model connection</h2>${btn("change","Change","RefreshCw")}</div>
+  <div class="stack settings-grid">${accessCard()}${settingsTools()}<section class="card"><div class="bar"><h2>Model connection</h2>${btn("change","Change","RefreshCw")}</div>
   <div class="pad"><b>${providerLabel[state.provider]} · ${safe(state.model||"Local templates")}</b>
   ${state.plan?`<p>ChatGPT · ${safe(state.account)} · ${usageLink}</p>${btn("disconnect","Disconnect ChatGPT","","bare","plan")}`:""}
   ${state.hasKey?btn("disconnect","Remove saved API key","","bare","api"):""}</div></section>
@@ -318,6 +353,19 @@ async function click(action,id,origin) {
   if(await studioClick(action,id))return;
   const c=state.cases?currentCase():null;
   switch(action) {
+    case "enterReview":
+      dialog("Open a shared case",`<form data-form="inspectReview">
+        ${input("code","Review code","Paste the code from the owner","",43,'type="password" autocomplete="off"')}
+        ${send("View evidence")}</form>`);break;
+    case "newReview":
+      dialog("Share evidence",`<form data-form="issueReview">
+        ${select("case","Case",state.cases.map(c=>[c.id,caseNumber(c)+" · "+c.title]))}
+        ${input("name","Recipient label","Who is reviewing this?","",60)}
+        ${select("hours","Access duration",[["1","1 hour"],["4","4 hours"],["24","24 hours"]],"1")}
+        <p>Anyone with the code and access to this server can read the title, source, workflow, priority and full evidence. Check for sensitive details first. The label does not verify identity.</p>
+        ${send("Create review code")}</form>`);break;
+    case "revokeReview": case "authorizeQueue":
+      await post(action,{id});render();tell(action==="revokeReview"?"Access revoked for future reads.":"Matching records approved.");break;
     case "jump": openJump(); break;
     case "menu": {
       const open=document.body.classList.toggle("menu");
@@ -488,9 +536,20 @@ async function submit(form) {
       await post(action,{id:form.dataset.id,text:data.text});board="Active";panel.close();render();tell("Approved for future matching runs.");break;
     case "addSkill":
       await post(action,data);shelf="Skill";panel.close();render();tell("Skill saved. Install it to start using it.");break;
+    case "inspectReview":
+      form.reset();await openReview(data.code.trim());break;
+    case "issueReview":{
+      const {code}=await post(action,{...data,hours:Number(data.hours)});
+      render();
+      dialog("Review code",`<p>Copy this once and share it privately. Lock the owner workspace before handing over this device.</p>
+        <label>Code<input readonly id="review-code" value="${safe(code)}"></label>
+        <p>On the locked page, choose “Open a case with a review code”. Changes to the evidence invalidate this code.</p>
+        ${btn("close","Done")}`);
+      $("#review-code").select();break;
+    }
     case "unlock":
       if(!state.exists&&data.password!==data.again)throw Error("Passphrases don’t match.");
-      await post("unlock",{password:data.password,create:!state.exists,restore:!!state.restore});
+      await post("unlock",{password:data.password,create:!state.exists,restore:!!state.restore,upgrade:!!data.upgrade});
       draftSetup=state.onboarding||{};
       step=draftSetup.question?2:1;
       go();break;

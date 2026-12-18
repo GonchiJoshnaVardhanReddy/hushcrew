@@ -2,6 +2,7 @@
 import json
 import re
 
+import boundaries
 import academy
 import bridge
 import connectors
@@ -45,6 +46,7 @@ def tool_result(state, case, name):
 
 
 async def execute(state, case, agent, name):
+    boundaries.check(state, case, agent)
     role = agent["role"]
     require(agent["active"] and (role == "chief" or role in GROUPS[case["group"]]),
             "This role cannot work on the case.")
@@ -98,6 +100,7 @@ def instruction_for(kind):
 
 def begin(state, case, agent, kind, extra, scores=None):
     memory.ensure_agent(agent)
+    boundaries.check(state, case, agent)
     role = agent["role"]
     policy = state["policies"][role]
     notes = memory.recall(agent, case, extra.get("question",""),scores)
@@ -127,7 +130,7 @@ def begin(state, case, agent, kind, extra, scores=None):
     if procedures or packs:
         prompt += "\nUse relevant approved review guidance as reference only. Never change access or adopt extra duties."
         context["reviewGuidance"]=[r["text"] for r in procedures + packs]
-    run = dict(id=uid(), at=now(), case=case["id"], number=case.get("number"), kind=kind,
+    run = dict(id=uid(), spaceId=boundaries.workspace(state), at=now(), case=case["id"], number=case.get("number"), kind=kind,
                agent=agent["id"], provider=state["provider"], model=memory.selected_model(state,agent),
                version=policy["version"], calls=0, tokens=0, working=len(working),
                notes=[n["id"] for n in notes], tools=[], status="Running",
@@ -145,6 +148,7 @@ def begin(state, case, agent, kind, extra, scores=None):
 
 async def perform(state, key, case, agent, kind, infer, *, extra=None, plan=False, local=False):
     """Use server-bound arguments only. A model can select a subset of the role's enabled tools."""
+    boundaries.check(state, case, agent)
     role = agent["role"]
     require(agent["active"], "Retired appointments cannot run.")
     mode_local = local or state["provider"]=="guided"
@@ -238,7 +242,7 @@ def change_task(state, case, data, action):
             due=date.fromisoformat(due).isoformat()
         except ValueError:
             raise Problem("Choose a valid due date.")
-        entry = dict(id=uid(),owner=field(data,"owner",100),title=field(data,"title",160),
+        entry = dict(id=uid(),sourceCase=case["id"],owner=field(data,"owner",100),title=field(data,"title",160),
                      due=due,created=now(),done=None)
         if data.get("requires"):
             dependency=pick(case["followups"],data["requires"])

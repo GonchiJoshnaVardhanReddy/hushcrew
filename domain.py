@@ -88,7 +88,7 @@ def hire(s, role, why):
             name=f"{base} {n}"
             n+=1
     # Keep strikes for older workspace readers. Only owner actions change staffing.
-    agent = dict(id=uid(), role=role, name=name, hired=now(), active=True, score=0,
+    agent = dict(id=uid(), spaceId=s["boundary"]["workspace"], role=role, name=name, hired=now(), active=True, score=0,
                  lessons=[], working={},
                  strikes=0, memory=[], generation=generation)
     import bridge
@@ -133,7 +133,8 @@ def profile(data):
 
 
 def initial():
-    s = dict(rev=0, profile={}, provider="", model="", usage={}, limit=100, cases=[],
+    import boundaries
+    s = dict(boundary=boundaries.identity(), rev=0, profile={}, provider="", model="", usage={}, limit=100, cases=[],
              agents=[], log=[], connectors=[], caps={k: 40 for k in ROLES}, private={},
              onboarding={}, welcomed=False)
     hire(s, "chief", "Workspace created")
@@ -142,10 +143,12 @@ def initial():
 
 def public(s):
     import memory
-    import alerts, planning, watch
+    import alerts, planning, watch, boundaries
+    boundaries.validate(s)
     detail = memory.describe(s)
     data = {k: v for k,v in s.items() if k not in ("private", "connectors", "usage", "feeds")}
-    data.update(operations=watch.describe(s) if s["profile"] else {},alertSources=alerts.describe(s) if s["profile"] else [],
+    data.update(reviewAccess=boundaries.summaries(s), quarantined=len(s["private"].get("quarantined", [])),
+                operations=watch.describe(s) if s["profile"] else {},alertSources=alerts.describe(s) if s["profile"] else [],
                 plans={c["id"]:planning.plan(s,c) for c in s["cases"]})
     from intelligence import measurements
     data["measurements"]=measurements(s)

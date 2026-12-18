@@ -1,4 +1,5 @@
 """Portable encrypted case history. Import never overwrites a live vault."""
+from copy import deepcopy
 from pathlib import Path
 from datetime import datetime, timezone
 import json
@@ -14,6 +15,7 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from domain import Problem, log, now, require
 from start import workspace_dir
 import vault
+import boundaries
 
 MAGIC=b"Hushcrew-recovery-v1\0"
 LIMIT=256*1024*1024
@@ -32,10 +34,15 @@ def available():
 
 def offline(s):
     # Work only on a detached copy. Preserve queue consent scopes for reconciliation.
+    if "boundary" not in s:
+        boundaries.migrate(s)
+    boundaries.validate(s)
+    boundaries.suspend(s)
     queue=s["private"].get("watch",{}).get("queue",[])
-    s.update(private={"watch":{"queue":queue}},connectors=[],feeds={},provider="guided",model="",rev=0)
-    s["studio"]["auto"]=False
-    s["studio"].pop("continuous",None)
+    private = {"watch": {"queue": queue}}
+    if s["private"].get("quarantined"):
+        private["quarantined"] = s["private"]["quarantined"]
+    s.update(private=private,connectors=[],feeds={},provider="guided",model="",rev=0)
     for agent in s["agents"]:
         agent["models"]={}
     for run in s.get("runs",[]):
@@ -53,7 +60,7 @@ def decode(data,key):
         raise Problem("Check the original passphrase and recovery file.") from None
 
 
-def snapshot(key,*,daily=False):
+def snapshot(key,*,daily=False,upgrade=None):
     global _cache
     root=workspace_dir()/"recovery"
     root.mkdir(mode=0o700,exist_ok=True)
@@ -77,7 +84,7 @@ def snapshot(key,*,daily=False):
             decode(data,key)
             _cache=marker
         return path
-    state=offline(vault.read(blob,key))
+    state=offline(vault.read(blob,key) if upgrade is None else deepcopy(upgrade))
     head=MAGIC+salt
     nonce=secrets.token_bytes(12)
     body = to_json(state)

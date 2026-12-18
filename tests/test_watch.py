@@ -251,6 +251,14 @@ class Watch(unittest.TestCase):
             watch.config(restored)["generation"]=self.generation
             vault.save(restored,self.key)
             self.cycle()
+            self.assertEqual(len(self.load()["cases"]), 1)
+            self.assertEqual(watch.describe(self.load())["awaitingConsent"], 1)
+            pending = watch.config(self.load())["queue"][0]
+            with patch("alerts.scan", return_value=([pending["row"]], [])), patch("app.route_case") as route:
+                self.assertTrue(asyncio.run(alerts.process(self.load(), self.key, route))["unchanged"])
+                route.assert_not_called()
+            self.post("authorizeQueue")
+            self.cycle()
             self.assertEqual(len(self.load()["cases"]),2)
 
     def test_restore_wrong_password_damage_and_no_overwrite(self):
