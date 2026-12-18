@@ -4,6 +4,7 @@ import json
 import secrets
 import sqlite3
 
+from pydantic_core import to_json
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
@@ -33,7 +34,7 @@ def exists():
 
 def seal(state, key):
     nonce = secrets.token_bytes(12)
-    body = json.dumps(state,ensure_ascii=False).encode()
+    body = to_json(state)
     return nonce + AESGCM(key).encrypt(nonce,body,CONTEXT)
 
 

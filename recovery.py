@@ -7,6 +7,7 @@ import re
 import secrets
 import tempfile
 
+from pydantic_core import to_json
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
@@ -79,7 +80,7 @@ def snapshot(key,*,daily=False):
     state=offline(vault.read(blob,key))
     head=MAGIC+salt
     nonce=secrets.token_bytes(12)
-    body=json.dumps(state,ensure_ascii=False).encode()
+    body = to_json(state)
     data=head+nonce+AESGCM(key).encrypt(nonce,body,head)
     require(len(data)<=LIMIT,"Recovery copy exceeds 256 MiB.")
     with tempfile.NamedTemporaryFile(dir=root,delete=False) as f:

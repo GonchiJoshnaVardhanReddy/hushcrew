@@ -1,0 +1,11 @@
+[build-system]
+requires = ["maturin>=1.9,<2"]
+build-backend = "maturin"
+
+[project]
+name = "hushcrew-recall"
+dynamic = ["version"]
+requires-python = ">=3.11"
+
+[tool.maturin]
+locked = true

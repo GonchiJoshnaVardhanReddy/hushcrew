@@ -1,4 +1,6 @@
 """Agent-scoped working context, owner-approved recall and versioned role policies."""
+import json
+import math
 import re
 from datetime import date, datetime, timezone
 
@@ -8,6 +10,13 @@ import bridge
 from domain import GROUPS, ROLES, RULES, field, log, now, pick, require, uid
 
 import intelligence
+
+try:
+    from hushcrew_recall import cosine_scores as _native_scores
+except ImportError:
+    _native_scores = None
+
+EMBEDDING_LIMIT = 16 * 1024 * 1024
 
 WINDOW = 8
 RECALL = 4
@@ -213,10 +222,43 @@ def recall(agent, case, question="", scores=None):
     return [entry[-1] for entry in sorted(ranked, reverse=True)[:RECALL]]
 
 
+def _embedding_object(pairs):
+    obj = {}
+    for name, value in pairs:
+        if name == "embeddings" and name in obj:
+            raise ValueError("Duplicate embeddings")
+        obj[name] = value
+    return obj
+
+
+def _python_scores(body, count):
+    """Portable equivalent of native/recall. Reject the whole batch on error."""
+    data = json.loads(body.decode("utf-8"), object_pairs_hook=_embedding_object)
+    rows = data.get("embeddings") if isinstance(data, dict) else None
+    if not 1 <= count <= 64 or not isinstance(rows, list) or len(rows) != count + 1:
+        raise ValueError("Invalid embedding count")
+    width = len(rows[0]) if isinstance(rows[0], list) else 0
+    if not 1 <= width <= 8192:
+        raise ValueError("Invalid embedding width")
+    for i, row in enumerate(rows):
+        if (not isinstance(row, list) or len(row) != width or
+                not all(type(x) in (int, float) and math.isfinite(x) for x in row)):
+            raise ValueError("Invalid embedding")
+        scale = max(map(abs, row))
+        if not scale:
+            raise ValueError("Empty direction")
+        scaled = [x / scale for x in row]
+        length = math.hypot(*scaled)
+        if not math.isfinite(length * scale):
+            raise ValueError("Invalid embedding length")
+        rows[i] = [x / length for x in scaled]
+    return [min(1.0, max(-1.0, sum(x * y for x, y in zip(rows[0], row))))
+            for row in rows[1:]]
+
+
 async def embedding_scores(state,agent,case,question):
     """Optional local ranking. Return None on fallback, never persist vectors."""
     import asyncio
-    import math
     import os
     import httpx
     import providers
@@ -235,23 +277,22 @@ async def embedding_scores(state,agent,case,question):
             if model not in {row["id"] for row in await providers.models(state,"ollama")}:
                 return None
             async with providers.client() as http:
-                reply=await http.post(providers.OLLAMA+"/embed",json={"model":model,"input":texts})
-                reply.raise_for_status()
-                vectors=reply.json()["embeddings"]
-            if not isinstance(vectors,list) or len(vectors)!=len(texts):
-                return None
-            width=len(vectors[0])
-            if not 1<=width<=8192:
-                return None
-            normalized=[]
-            for v in vectors:
-                if not isinstance(v,list) or len(v)!=width or not all(type(x) in (int,float) and math.isfinite(x) for x in v):
-                    return None
-                length=math.hypot(*v)
-                if not length or not math.isfinite(length):
-                    return None
-                normalized.append([x/length for x in v])
-            return {note["id"]:sum(x*y for x,y in zip(normalized[0],v))
-                    for note,v in zip(candidates,normalized[1:])}
-    except (httpx.HTTPError,ValueError,TypeError,KeyError,AttributeError,OverflowError,TimeoutError):
+                async with http.stream("POST", providers.OLLAMA + "/embed",
+                                       headers={"Accept-Encoding": "identity"},
+                                       json={"model": model, "input": texts}) as reply:
+                    reply.raise_for_status()
+                    if reply.headers.get("Content-Encoding", "identity").lower() != "identity":
+                        return None
+                    body = bytearray()
+                    async for chunk in reply.aiter_bytes():
+                        if len(body) + len(chunk) > EMBEDDING_LIMIT:
+                            return None
+                        body.extend(chunk)
+            score = _native_scores or _python_scores
+            values = await asyncio.to_thread(score, bytes(body), len(candidates))
+            # Stabilize ordering and the similarity threshold across backends.
+            return {note["id"]: round(value, 12)
+                    for note, value in zip(candidates, values, strict=True)}
+    except (httpx.HTTPError, ValueError, TypeError, KeyError, AttributeError,
+            OverflowError, TimeoutError, RecursionError):
         return None
