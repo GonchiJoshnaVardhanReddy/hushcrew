@@ -2,6 +2,18 @@
 
 The Qt desktop uses a persistent engine over process pipes. Messages contain an action and a data object. The engine calls the local application in memory and returns result, stage, fatal or consent messages. The HTTP-shaped contract below describes that interface and the optional source-only development server. Dashboard traffic never requires a listening port in desktop mode.
 
+## Phase B local web changes
+
+Branch and department are selected by the process. A command cannot choose a different scope. Owner sessions are local to the server. Review codes are separate bearer credentials. See [Workspace access](documents/Workspace-Access.md).
+
+| Action | Authorization and data |
+| --- | --- |
+| `unlock` | When locked state includes `upgrade: true`, stop old workers and keep a separate backup. The owner sends `upgrade: true` with the existing passphrase to confirm the one-way change. |
+| `issueReview` | Owner, current revision, `case` ID, `name` recipient label, integer `hours` from 1 through 24. Returns a code once. |
+| `revokeReview` | Owner, current revision and `id` from `reviewAccess`. Invalidates future reads. |
+| `inspectReview` | Send only `code` by POST. No cookie or revision required. Returns `review.name`, `review.expires` in Unix seconds and `review.evidence` with title, source, notes, group and priority. No session is issued. |
+| `authorizeQueue` | Owner and current revision. Releases pending restored entries that match current source and model permissions. Start monitoring separately. |
+
 ## Continuous review in 0.11
 
 Send `continuous` with a boolean `enabled`. Enabling also selects automatic review. A future owner-created case joins that enrollment unless `auto` is explicitly false. A graded amendment or a first material error on the current version can start another review. Disabling revokes enrollment. A returned `paused` flag indicates incomplete work. The worker retries only matching versions, assignments, model settings and enrollment.
@@ -17,7 +29,7 @@ Send `continuous` with a boolean `enabled`. Enabling also selects automatic revi
 - `GET /` serves the shell. `GET /assets/...` serves local assets. `GET /auth/callback` is reserved for the browser consent flow.
 - `GET /api/state` returns the owner view or `{"locked":true,"exists":true}` when a workspace exists but is locked. The same field is false on first use. The owner view contains the complete case and memory collection. Provider secrets and connector bearers are omitted.
 - `GET /api/live` with an active session returns `{"stage":{}}` when idle, or a stage with `agent`, `role`, `phase` and optional `number`. It does not wait behind the serialized command lock. Live status is ephemeral and describes the current case run, reflection or chief response.
-- Commands use `POST /api/{action}`, the matching local origin, `Content-Type: application/json`, `X-Hushcrew: 1` and a JSON object of up to 150,000 bytes. Use the latest numeric `rev` from the owner view for each command except lock and unlock. A valid session is issued by unlock and used by the local browser.
+- Commands use `POST /api/{action}`, the matching local origin, `Content-Type: application/json`, `X-Hushcrew: 1` and a JSON object of up to 150,000 bytes. Use the latest numeric `rev` from the owner view for each command except lock, unlock and inspectReview. A valid session is issued by unlock and used by the local browser.
 - Success returns `state` plus the command result when applicable. Use the returned revision. It can increase more than once when a step reserves a request, checkpoints a result or refreshes a provider connection. Failed operations can have durable partial results. Read state before retrying.
 - Errors return an `error` message. Common statuses include 400 for a rejected operation, 401 for a locked workspace, 403 for a local request check, 413 for the request size limit and 502 for an unexpected service failure. Unknown action names are rejected. Text fields are trimmed and length checked. Dates use YYYY-MM-DD. Recorded timestamps use UTC.
 
@@ -119,7 +131,7 @@ The procedure key is appointment ID, workflow and run kind. Version numbers appl
 
 ## Data lifecycle
 
-`vault.py` persists a single JSON document in SQLite using a new AES-GCM nonce on each save and a passphrase-derived key. `rev` protects against conflicting saves. `memory.prepare` and `academy.prepare` add defaults when reading older workspaces. Strong multi-user isolation, independent audit storage, online migrations, granular evidence erasure and third-party executable plugins are not implemented. Copy a stopped workspace before upgrading. See INSTALL.md and HELP.md for workspace management and evaluation limits.
+`vault.py` persists a JSON workspace and separately encrypted evidence copies in SQLite using a new AES-GCM nonce on each save and a passphrase-derived key. `rev` protects against conflicting saves. `memory.prepare` and `academy.prepare` add defaults when reading older workspaces. Strong multi-user isolation, independent audit storage, online migrations, granular evidence erasure and third-party executable plugins are not implemented. Copy a stopped workspace before upgrading. See INSTALL.md and HELP.md for workspace management and evaluation limits.
 
 ## Alert intake and plans in 0.7
 

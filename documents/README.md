@@ -1,6 +1,6 @@
 # Hushcrew by RahaSec
 
-**Web source guide · 19 December 2026 · [d2a70a3](https://github.com/GonchiJoshnaVardhanReddy/hushcrew/tree/d2a70a37bc751ad68eb0ebbee840335097d72c2a)**
+**Web source guide · 19 December 2026 · [7b8a7f1](https://github.com/GonchiJoshnaVardhanReddy/hushcrew/tree/7b8a7f14787648acd012071c42056d87cdb6ab43)**
 
 [Current technical guide PDF](Hushcrew-Technical-Guide.pdf) · [Agent engine](Agent-Engine.md) · [Implementation plan PDF](Hushcrew-Implementation-Plan.pdf)
 
@@ -13,7 +13,7 @@
 | How will prompt injection be handled? | [Proposed trust and data controls](Prompt-Injection-Defense.md) |
 | What must pass before a pilot? | [Verification, rollback and research](Verification-Plan.md) |
 
-**Phase A is in the web source.** Grading now preserves agents and their assignments. Only an explicit staffing decision can retire an agent. The additional branch and prompt-injection controls are pending.
+**Phase B is in progress.** Local vaults now separate branches and departments. [Read the workspace and upgrade guide](Workspace-Access.md) before opening older data. Employee accounts and the Phase C defenses remain pending.
 
 The web source adds numbered evidence, better recall, optional local embeddings, dependent follow-ups, scheduled reviews and an API allowance. Desktop 0.11.1 is an earlier packaged preview with the old firing policy. Stop its workers and use only the updated source for this workspace.
 
@@ -61,7 +61,7 @@ Start in Guided mode with a fictional record. Name the chief, finish the workspa
 Keep the existing alert source and on-call service active. Hushcrew sees only the data they supply. It cannot establish that an endpoint is healthy, make production changes, or confirm that an incident is resolved on its own.
 
 > **Deployment boundary**<br>
-> The web branch runs locally for one owner. All ten role profiles share a workspace. The 45 proposed job titles are a catalogue idea. Separate branch permissions and individual staff authentication are future work.
+> Each local vault has one owner and ten role profiles. Branches run separately. Individual employee accounts and centralized roles are future work. The 45 proposed job titles are a catalogue idea.
 
 **Source files**<br>
 [README.md](../README.md) · [HELP.md](../HELP.md) · [OPERATIONS.md](../OPERATIONS.md)
@@ -493,7 +493,7 @@ The worker records each attempt before review, uses a 90-second attempt timeout 
 
 ## 14. Data and concurrency
 
-The local database holds a single encrypted JSON workspace. The records below are logical collections within that document. They are not independent SQL tables.
+Each branch and department gets its own encrypted vault. Launch with `python start.py --web --branch east --department soc --port 8742`. Use distinct ports and passphrases. [Setup and access controls](Workspace-Access.md).
 
 ```mermaid
 flowchart TD
@@ -523,13 +523,13 @@ flowchart TD
 
 ### Persistence boundary
 
-The vault derives a 32-byte key with scrypt using a 16-byte salt, N = 65,536, r = 8 and p = 1. Each save seals a new JSON snapshot with AES-GCM and a fresh 12-byte nonce. SQLite updates only the expected version. Full-document writes make storage and latency sensitive to case history size.
+The vault derives a 32-byte key with scrypt using a 16-byte salt, N = 65,536, r = 8 and p = 1. Each save seals a new JSON snapshot with AES-GCM and a fresh 12-byte nonce. SQLite checks the vault identity and revision. Read-only review copies use a separate encrypted table. Full-document writes make storage and latency sensitive to case history size.
 
 > **Outside the vault**<br>
 > Health counters, source exports and process lock files live separately. Keep the workspace on a local disk under a trusted OS account.
 
 **Source files**<br>
-[vault.py](../vault.py) · [start.py](../start.py) · [app.py](../app.py) · [engine.py](../engine.py) · [watch.py](../watch.py)
+[boundaries.py](../boundaries.py) · [vault.py](../vault.py) · [start.py](../start.py) · [app.py](../app.py) · [engine.py](../engine.py) · [watch.py](../watch.py)
 
 <a id="s15"></a>
 
@@ -571,6 +571,7 @@ The clients issue commands against one owner’s local session. The web interfac
 | POST /api/continuous | Uses a boolean enabled value. Enrollment applies to future owner cases. |
 | POST /api/background | Starts or stops monitoring. Starting requires a connected source or continuous review. |
 | POST /api/scheduleReview | Supply case id and at in Unix seconds or cancel set to true. Requires the current revision. |
+| POST /api/inspectReview | A valid code returns five evidence fields plus recipient label and expiry. It grants no session. |
 | POST /api/lock | Clears the interactive session. The background worker has its own authorization. |
 
 ### Writing changes
@@ -612,11 +613,11 @@ flowchart TD
 
 ### What comes back
 
-Cases, history, agents, memories, rules, usage and queued records survive. The export omits stored connection settings and credentials, MCP connections and active monitoring authorization. It leaves content written into notes intact. The restored workspace starts in Guided mode with automatic review off.
+Cases, agents, notes, rules, usage and queues survive. Recovery strips service credentials, review grants, schedules and monitoring permissions. The restored vault starts in Guided mode. Use the same branch and department. Older unscoped exports restore only into the private location.
 
 ### Restore drill
 
-Stop the original worker. Place a copy named restore.hcrew in an empty workspace folder. Start Hushcrew and enter the original passphrase twice. Compare case numbers, notes and queue counts. Reconnect the approved source and original model settings where required, reconcile missing events and resume on only one host.
+Stop the original worker. Place a copy named restore.hcrew in an empty workspace folder. Start Hushcrew and enter the original passphrase twice. Compare case numbers, notes and queue counts. Reconnect the original source and model. Reconcile missing events. In Settings choose Approve matching queued records. Resume on one host only.
 
 > **Retention**<br>
 > Monitoring attempts one daily copy per UTC day and keeps up to seven for that vault. Manual copies remain until removed. The recovery file limit is 256 MiB.
@@ -628,7 +629,7 @@ Stop the original worker. Place a copy named restore.hcrew in an empty workspace
 
 ## 18. Installation and diagnosis
 
-For the web branch install requirements.txt in a Python 3.12 virtual environment and run `python start.py --web`. Stop monitoring and exit all clients before removal. Desktop 0.11.1 offers full deletion or keeping data. Full removal is permanent. See INSTALL.md for platform details and backup exclusions.
+Install requirements.txt in a Python 3.12 virtual environment. Stop old workers, exit clients and back up before upgrading. Run `python start.py --web`. Confirm the one-way upgrade at login. Older packages cannot open this vault. See [the upgrade guide](Workspace-Access.md).
 
 | Platform | Installation and restart |
 | --- | --- |
@@ -660,7 +661,7 @@ python watch.py --health --metrics /path/to/collector/hushcrew.prom
 
 ## 19. Verification and release limits
 
-Linux checks recorded 89 Python passes and one Windows-only skip with and without the Rust extension. Three Rust tests passed. Phase A browser, JavaScript, TypeScript and offscreen Qt checks passed. The memory fixture still matches 56 expected sets across eight repeated patterns. Live model accuracy remains unmeasured.
+Linux checks recorded 97 Python passes and one Windows-only skip with and without the Rust extension. Browser, JavaScript, TypeScript, two-server isolation and Phase A upgrade checks passed. The memory fixture still matches 56 expected sets across eight repeated patterns. Live model accuracy remains unmeasured.
 
 ### Historical desktop checks
 

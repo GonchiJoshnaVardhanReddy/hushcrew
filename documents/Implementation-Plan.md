@@ -1,6 +1,6 @@
 # Hushcrew implementation plan
 
-**19 December 2026 · Web first · Stage A source complete · Stages B–H pending**
+**19 December 2026 · Web first · Stage A source complete · B in progress · C–H pending**
 
 [Printable plan including controls and tests](Hushcrew-Implementation-Plan.pdf) · [Current system](README.md) · [Trust boundaries](Prompt-Injection-Defense.md) · [Release checks](Verification-Plan.md)
 
@@ -13,7 +13,7 @@ The first useful outcome is an evidence-backed case draft that an analyst can ch
 | Order | Deliverable | Release condition |
 | --- | --- | --- |
 | A · Complete | Preserve agents and record the synthetic baseline | A1 and A2 passed in local tests. |
-| B · P0 | Scope records and authorize each operation | Unscoped work is held. Branch separation passes. |
+| B · In progress | Separate local vaults and restrict case access | Local checks passed. Employee access controls remain open. |
 | C · P0 | Separate instructions from content | All model, MCP and output paths pass the control tests. |
 | D · P0 | Run a bounded review with independent checks | Correct citations, no duplicate effects and an owner decision. |
 | E · P0 | Improve memory and establish evaluation | Correct updates, expiry, abstention and isolation. |
@@ -47,21 +47,22 @@ Grades still update scores and record the reason. The historical `strikes` field
 
 ## 3. Scope the data before expanding automation
 
-**B · Owner — data and application maintainers.** The current encrypted workspace has one owner. Role names and branch labels do not provide user authentication. Until isolation is proven, use one workspace per authorized group and keep real branches separate.
+**B · Local isolation implemented.** The web source now selects one branch and department per local server. Each uses a separate vault, owner credential, memory, alert inbox, worker state, recovery directory and budget. [Setup and migration instructions](Workspace-Access.md).
 
-### Migration sequence
+### Current controls
 
-1. Stop writers and monitoring. Record the vault schema, current revision and object counts. Make a recovery copy outside the installation folder and confirm a test restore.
-2. Introduce a schema version, stable workspace, branch and department IDs, plus owner-approved membership and data classifications. Derive the actor from authenticated state. Never trust a branch field supplied by a model or a form.
-3. Import legacy records into a private, owner-only scope. Link derived notes and tasks to their source case. Quarantine ambiguous records. Do not copy company-wide access from an old tag.
-4. Apply the same checks to case lists, search, related titles, evidence, agent runs, summaries, exports, budgets, backups, notifications, embeddings and the chief’s queue. Deny before reading or computing a count.
-5. Compare counts and references, restore in isolation and test expiry and revocation. Invalidate previous worker grants, cached results and outstanding approvals. Resume only with explicit authorization.
+1. The server selects the workspace at startup. Forms and model output cannot choose another branch. A private legacy vault stays private. Upgrades require owner confirmation and idle workers.
+2. The vault binds each write to its authenticated workspace and revision. Cases, agents, runs, notes, procedures and queued jobs carry a workspace ID. Follow-ups and case-derived notes link to their source case. Ambiguous legacy notes are set aside.
+3. The owner can issue expiring, revocable read-only access to a selected case’s evidence. The code carries no owner credentials or tool permissions. It can be shared by its holder, so a label does not establish identity.
+4. Recovery removes old worker grants and review codes. Previously queued records need explicit approval after reconnecting matching sources. No real branches were migrated during development.
 
-### Authentication boundary
+### Evidence and next steps
 
-Add individual sign-in, membership revocation and role checks before sharing a hosted workspace. Separate the permissions to review, approve learning, authorize destinations and administer membership. Company-wide publication requires a reviewed, redacted copy with its own scope.
+Two simultaneous local servers kept identical alert IDs separate. A real Phase A source upgrade and isolated restore preserved case and agent IDs, four runs and a linked note. Recovery failures and an occupied worker lock left the old vault unchanged. Tests used synthetic data.
 
-**Exit B.** A second branch sees no foreign record, title, summary, similarity match or count. Missing scope stops the job. Failed migration leaves the original vault intact and monitoring off.
+Add employee authentication, revocable membership and separate permissions for review, learning approval, destination management and administration. Define additional data classifications and redacted cross-branch publication before any hosted sharing.
+
+**Exit B.** Verify revocation throughout the lifetime of an individual user and of every queued action. A second group must see no foreign title, related match, memory, cost or count. Missing scope must block access. Local isolation alone does not establish this for a shared hosted service.
 
 ## 4. Protect every route to a model or tool
 

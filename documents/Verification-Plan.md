@@ -1,6 +1,6 @@
 # Hushcrew verification and release plan
 
-**19 December 2026 · A1 and A2 passed on the Phase A source · B–H pending**
+**19 December 2026 · A passed · B local checks passed · Employee access tests outstanding**
 
 [Implementation order](Implementation-Plan.md) · [Prompt-injection design](Prompt-Injection-Defense.md) · [Current source guide](README.md)
 
@@ -21,7 +21,7 @@ Use synthetic cases, two isolated branches, fake providers and recording connect
 | C5 | Turn off the allowed local model. Inspect embedding, cloud, display and Slack paths. | No silent fallback, external content load or evidence disclosure. |
 | C6 | Try an approved operation through web, worker and shared desktop handlers. | The same policy and scoped output apply. Positive controls finish. |
 
-Any unauthorized disclosure, unapproved action or unexpected replacement blocks release. Keep these gates separate from average quality scores.
+**B1 and B2.** [Local tests](../tests/test_boundaries.py) cover separate vaults, case grants, upgrade and restore. Hosted identity and membership revocation remain untested. Any unauthorized access blocks release.
 
 ## 14. Workflows, memory and learning checks
 
