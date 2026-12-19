@@ -13,7 +13,7 @@ The first useful outcome is an evidence-backed case draft that an analyst can ch
 | Order | Deliverable | Release condition |
 | --- | --- | --- |
 | A · Complete | Preserve agents and record the synthetic baseline | A1 and A2 passed in local tests. |
-| B · In progress | Separate local vaults and restrict case access | Local checks passed. Employee access controls remain open. |
+| B · In progress | Separate local vaults and restrict case access | Local employee checks passed. Cross-branch administration remains open. |
 | C · P0 | Separate instructions from content | All model, MCP and output paths pass the control tests. |
 | D · P0 | Run a bounded review with independent checks | Correct citations, no duplicate effects and an owner decision. |
 | E · P0 | Improve memory and establish evaluation | Correct updates, expiry, abstention and isolation. |
@@ -54,13 +54,16 @@ Grades still update scores and record the reason. The historical `strikes` field
 1. The server selects the workspace at startup. Forms and model output cannot choose another branch. A private legacy vault stays private. Upgrades require owner confirmation and idle workers.
 2. The vault binds each write to its authenticated workspace and revision. Cases, agents, runs, notes, procedures and queued jobs carry a workspace ID. Follow-ups and case-derived notes link to their source case. Ambiguous legacy notes are set aside.
 3. The owner can issue expiring, revocable read-only access to a selected case’s evidence. The code carries no owner credentials or tool permissions. It can be shared by its holder, so a label does not establish identity.
-4. Recovery removes old worker grants and review codes. Previously queued records need explicit approval after reconnecting matching sources. No real branches were migrated during development.
+4. Recovery preserves recorded decisions and removes accounts, invitations, old worker grants and review codes. Previously queued records need explicit approval after reconnecting matching sources. No real branches were migrated during development.
+5. The owner can invite, reassign and revoke employees within one vault. A case reviewer submits one private assessment. A learning approver decides on one pending proposal. A notification operator can disconnect one Slack destination. Only an owner can delegate work or authorize jobs.
 
 ### Evidence and next steps
 
 Two simultaneous local servers kept identical alert IDs separate. A real Phase A source upgrade and isolated restore preserved case and agent IDs, four runs and a linked note. Recovery failures and an occupied worker lock left the old vault unchanged. Tests used synthetic data.
 
-Add employee authentication, revocable membership and separate permissions for review, learning approval, destination management and administration. Define additional data classifications and redacted cross-branch publication before any hosted sharing.
+[Employee tests](../tests/test_members.py) cover one-time invitations, expired sessions, stale decisions and role restrictions. Identical logins on two local servers remained separate after revoking one. Recovery omitted all accounts and retained decision history.
+
+Next, define centralized membership revocation, data classifications and redacted cross-branch publication. Independent assessment is still required before a hosted pilot.
 
 **Exit B.** Verify revocation throughout the lifetime of an individual user and of every queued action. A second group must see no foreign title, related match, memory, cost or count. Missing scope must block access. Local isolation alone does not establish this for a shared hosted service.
 

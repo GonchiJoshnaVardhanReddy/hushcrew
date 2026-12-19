@@ -2,6 +2,10 @@
 
 **Single-owner pilot.** Use fictional incidents first. Keep your existing monitoring and paging system active. Hushcrew reviews supplied alerts. It cannot observe an endpoint directly, isolate a device, change access, acknowledge a PagerDuty incident or sign off for you.
 
+## Employee access in the web source
+
+Use **Settings → Employee access** to give a named person one assignment. Check the selected item before sharing. Use **Switch to team sign-in** for a supervised session lasting up to an hour. Use **Lock** to end all employee sessions. Revoke accounts in each workspace and revoke independent review codes separately. Background monitoring keeps its own authorization. [Setup, limits and recovery](documents/Workspace-Access.md#invite-an-employee).
+
 ## Start on the desktop
 
 1. Select Guided mode for the first run. Check the workspace and role request limits before connecting a model. Guided mode uses deterministic templates.
@@ -94,7 +98,7 @@ Agents prepare records. The owner acknowledges alerts, verifies facts, grades wo
 
 **Save first.** In Settings choose **Create recovery copy**. Hushcrew writes and decrypts a copy to verify it, then shows the file location. Copy that .hcrew file to a separate, access-controlled device. Keep the original passphrase separately. There is no passphrase reset. Keep your original folder and exported alert files until a recovery drill succeeds.
 
-**What survives.** Cases, notes, assignments, reviewer history, usage, role settings, memories and queued records are included. The copy omits saved connection credentials, live monitoring authorization, MCP connections and external files. Anything pasted into notes or evidence stays there. Treat the file as confidential. The copy uses AES-GCM with the existing workspace key and a fresh nonce. A restored vault uses a fresh salt. Use the same app version for recovery.
+**What survives.** Cases, notes, assignments, reviewer history, usage, role settings, memories and queued records are included. The copy omits employee accounts, invitations, saved connection credentials, live monitoring authorization, MCP connections and external files. Anything pasted into notes or evidence stays there. Treat the file as confidential. The copy uses AES-GCM with the existing workspace key and a fresh nonce. A restored vault uses a fresh salt. Use the same app version for recovery.
 
 1. Stop monitoring and any service on the original host. Quit the app. Choose a clean OS account or an empty workspace on a trusted device. Keep the original workspace intact.
 2. Create the folder `%USERPROFILE%\.hushcrew` on Windows or `~/.hushcrew` on macOS or Linux. If using `HUSHCREW_DIR`, use that empty directory instead. A legacy .wardline workspace may take precedence. Check the path in Settings first.

@@ -1,6 +1,6 @@
 # Hushcrew by RahaSec
 
-**Web source guide · 19 December 2026 · [7b8a7f1](https://github.com/GonchiJoshnaVardhanReddy/hushcrew/tree/7b8a7f14787648acd012071c42056d87cdb6ab43)**
+**Web source guide · 19 December 2026 · [48febaf](https://github.com/GonchiJoshnaVardhanReddy/hushcrew/tree/48febafb8f507475aa173c71c4e932f5bafd4b55)**
 
 [Current technical guide PDF](Hushcrew-Technical-Guide.pdf) · [Agent engine](Agent-Engine.md) · [Implementation plan PDF](Hushcrew-Implementation-Plan.pdf)
 
@@ -13,7 +13,7 @@
 | How will prompt injection be handled? | [Proposed trust and data controls](Prompt-Injection-Defense.md) |
 | What must pass before a pilot? | [Verification, rollback and research](Verification-Plan.md) |
 
-**Phase B is in progress.** Local vaults now separate branches and departments. [Read the workspace and upgrade guide](Workspace-Access.md) before opening older data. Employee accounts and the Phase C defenses remain pending.
+**Phase B is in progress.** Local vaults now separate branches and departments. [Read the workspace and upgrade guide](Workspace-Access.md) before opening older data. Employees can now sign in locally for one assigned decision. Company-wide identity and Phase C defenses remain pending.
 
 The web source adds numbered evidence, better recall, optional local embeddings, dependent follow-ups, scheduled reviews and an API allowance. Desktop 0.11.1 is an earlier packaged preview with the old firing policy. Stop its workers and use only the updated source for this workspace.
 
@@ -61,7 +61,7 @@ Start in Guided mode with a fictional record. Name the chief, finish the workspa
 Keep the existing alert source and on-call service active. Hushcrew sees only the data they supply. It cannot establish that an endpoint is healthy, make production changes, or confirm that an incident is resolved on its own.
 
 > **Deployment boundary**<br>
-> Each local vault has one owner and ten role profiles. Branches run separately. Individual employee accounts and centralized roles are future work. The 45 proposed job titles are a catalogue idea.
+> Each local vault has one owner and ten role profiles. Branches run separately. The owner can grant employees limited access to one item. Company-wide identity remains future work. The 45 proposed job titles are a catalogue idea.
 
 **Source files**<br>
 [README.md](../README.md) · [HELP.md](../HELP.md) · [OPERATIONS.md](../OPERATIONS.md)
@@ -101,10 +101,10 @@ Qt starts engine.py as a child. Newline-delimited JSON carries commands, results
 
 ### Local web client
 
-Uvicorn serves the application on 127.0.0.1, using port 8741 by default. JavaScript renders the views. TypeScript supplies the chief’s shift panel. The local session and workspace revision govern commands. Run `python start.py --web` from a prepared Python 3.12 environment.
+Uvicorn serves the application on 127.0.0.1, using port 8741 by default. JavaScript renders the views. TypeScript supplies the chief’s shift panel. The owner uses a session and workspace revision. Each local employee session is bound to one assignment. Run `python start.py --web` from a prepared Python 3.12 environment.
 
 > **Separate lifetimes**<br>
-> Locking the interface ends interactive access. A separately authorized monitoring process can retain the workspace key and continue reviewing.
+> Locking the owner interface ends employee sessions. Read-only codes remain valid until revoked or expired. A separately authorized monitoring process can retain the workspace key and continue reviewing.
 
 **Source files**<br>
 [start.py](../start.py) · [desktop.py](../desktop.py) · [engine.py](../engine.py) · [app.py](../app.py) · [watch.py](../watch.py) · [vault.py](../vault.py)
@@ -328,7 +328,7 @@ Knowledge stays in the encrypted workspace. The application selects a small port
 | Owner notes | Up to 600 characters per note. At most 4 recalled. | Records reviewed guidance with scope, optional expiry, source and pin. |
 | Chief chat | Last 50 turns stored per chief. Connected chat uses up to 6 recent turns with length limits. | Answers questions with a queue summary and preferences. |
 | Persona | SOUL.md and USER.md fields, up to 1,400 characters each. | Stores tone and audience preferences as data. |
-| Procedures | Match appointment, workflow and task type. | Reuses owner-approved instructions and traces their effects. |
+| Procedures | Match appointment, workflow and task type. | Reuses human-approved instructions and traces their effects. |
 
 ### How recall works
 
@@ -361,7 +361,7 @@ flowchart TD
     n2["Eligible suggestion"]
     n3["Future assignments"]
     n4["Owner chooses replacement"]
-    n5["Owner reviews rule"]
+    n5["Human reviews rule"]
     n6["New agent inherits open cases"]
     n7["Approve or reject"]
     n0 --> n1
@@ -381,7 +381,7 @@ flowchart TD
 
 ### How the learning loop stays reviewable
 
-A qualifying grade can generate a pending procedure. The owner can edit, approve or reject it. Approval archives the previous active version for that scope. An error on a run using an active procedure pauses it. With curation enabled, an unpinned active procedure unused for 30 days can be archived on a later write.
+A qualifying grade can generate a pending procedure. The owner can edit, approve or reject it. A delegated learning approver can approve the exact proposal or reject it. Approval archives the previous active version for that scope. An error on a run using an active procedure pauses it. With curation enabled, an unpinned active procedure unused for 30 days can be archived on a later write.
 
 > **Job retries and staffing**<br>
 > Three unsuccessful worker attempts hold the job. The owner can inspect it and resume. A manual replacement carries over the remaining role budget. Personal lessons stay with the original agent.
@@ -529,7 +529,7 @@ The vault derives a 32-byte key with scrypt using a 16-byte salt, N = 65,536, r 
 > Health counters, source exports and process lock files live separately. Keep the workspace on a local disk under a trusted OS account.
 
 **Source files**<br>
-[boundaries.py](../boundaries.py) · [vault.py](../vault.py) · [start.py](../start.py) · [app.py](../app.py) · [engine.py](../engine.py) · [watch.py](../watch.py)
+[members.py](../members.py) · [boundaries.py](../boundaries.py) · [vault.py](../vault.py) · [start.py](../start.py) · [app.py](../app.py) · [engine.py](../engine.py) · [watch.py](../watch.py)
 
 <a id="s15"></a>
 
@@ -560,23 +560,24 @@ A normal connected team review uses up to three requests for draft, peer check a
 
 ## 16. Command and state contract
 
-The clients issue commands against one owner’s local session. The web interface uses JSON over loopback. The native engine forwards an action and data object to the same application through an in-process transport.
+The web app separates owner sessions from employee assignments. The web interface uses JSON over loopback. The native engine forwards an action and data object to the same application through an in-process transport.
 
 | Operation | Contract |
 | --- | --- |
-| GET /api/state | Returns locked status or an owner view. The owner view includes the current revision and computed review plans. |
-| GET /api/live | Returns the current in-process stage when unlocked. Worker health and case status are separate. |
+| GET /api/state | Returns locked status, a filtered employee task or the owner dashboard with revision and plans. |
+| GET /api/live | Owner only. Returns the current in-process stage. Worker health and case status are separate. |
 | POST /api/unlock | Creates or opens the local workspace. The passphrase must contain 10 to 512 characters. A recovery import requires a new workspace. |
 | POST /api/create | Takes a title, workflow group, priority, owner, source, notes and review options. Returns the case ID and updated state. |
 | POST /api/continuous | Uses a boolean enabled value. Enrollment applies to future owner cases. |
 | POST /api/background | Starts or stops monitoring. Starting requires a connected source or continuous review. |
 | POST /api/scheduleReview | Supply case id and at in Unix seconds or cancel set to true. Requires the current revision. |
+| POST /api/memberEnroll | Redeem one invitation. The employee session gives access to a single assignment. |
 | POST /api/inspectReview | A valid code returns five evidence fields plus recipient label and expiry. It grants no session. |
-| POST /api/lock | Clears the interactive session. The background worker has its own authorization. |
+| POST /api/lock | Clears the owner and employee sessions. The background worker has its own authorization. |
 
 ### Writing changes
 
-For ordinary mutations, send the current rev from the latest state. Preserve the local origin, application header and JSON content type. The request boundary limits the declared body to 150,000 bytes. See API.md for the earlier command set. A task can also specify a prerequisite ID in `requires`. The limits action accepts an optional `allocation` with enabled, cents and perCall.
+For ordinary owner changes, send the current rev. Employee decisions require a valid grant for an unchanged task. Preserve the local origin, application header and JSON content type. The request boundary limits the declared body to 150,000 bytes. See [API.md](../API.md) for each command. A task can also specify a prerequisite ID in `requires`. The limits action accepts an optional `allocation` with enabled, cents and perCall.
 
 If another process has advanced the revision, reload and recheck the intended change. A model request may have committed a reservation or draft already. Inspect the case and runs before repeating an operation.
 
@@ -613,7 +614,7 @@ flowchart TD
 
 ### What comes back
 
-Cases, agents, notes, rules, usage and queues survive. Recovery strips service credentials, review grants, schedules and monitoring permissions. The restored vault starts in Guided mode. Use the same branch and department. Older unscoped exports restore only into the private location.
+Cases, agents, notes, rules, usage and queues survive. Recovery preserves decision history and removes employee accounts, invitations, service credentials, review grants, schedules and monitoring permissions. The restored vault starts in Guided mode. Use the same branch and department. Older unscoped exports restore only into the private location.
 
 ### Restore drill
 
@@ -661,7 +662,7 @@ python watch.py --health --metrics /path/to/collector/hushcrew.prom
 
 ## 19. Verification and release limits
 
-Linux checks recorded 97 Python passes and one Windows-only skip with and without the Rust extension. Browser, JavaScript, TypeScript, two-server isolation and Phase A upgrade checks passed. The memory fixture still matches 56 expected sets across eight repeated patterns. Live model accuracy remains unmeasured.
+Linux checks recorded 108 Python passes and one Windows-only skip with and without the Rust extension. Browser, JavaScript, TypeScript, two-server isolation and Phase A upgrade checks passed. The memory fixture still matches 56 expected sets across eight repeated patterns. Live model accuracy remains unmeasured.
 
 ### Historical desktop checks
 
@@ -688,7 +689,7 @@ python tests/rehearse.py
 The [historical desktop run](https://github.com/GonchiJoshnaVardhanReddy/hushcrew/actions/runs/49169163254) covers the [older desktop revision](https://github.com/GonchiJoshnaVardhanReddy/hushcrew/tree/521c32caa9900c8fd8301a0e1ea0bdf6fbbb8170) only. A passing job does not establish continuous availability, accuracy of live model judgments or end-to-end delivery to a real on-call team.
 
 > **Before handling customer incidents**<br>
-> Validate connectors and models with authorized staging data. Rehearse missed-event reconciliation, recovery time and peak load. Arrange independent review and signed distribution. Single-owner access, whole-document writes and lack of high availability remain material design limits.
+> Validate connectors and models with authorized staging data. Rehearse missed-event reconciliation, recovery time and peak load. Arrange independent review and signed distribution. Local-only accounts, whole-document writes and lack of high availability remain material design limits.
 
 **Source files**<br>
-[tests/test_watch.py](../tests/test_watch.py) · [tests/rehearse.py](../tests/rehearse.py) · [distribution/accept.py](../distribution/accept.py)
+[tests/test_members.py](../tests/test_members.py) · [tests/test_watch.py](../tests/test_watch.py) · [tests/rehearse.py](../tests/rehearse.py) · [distribution/accept.py](../distribution/accept.py)

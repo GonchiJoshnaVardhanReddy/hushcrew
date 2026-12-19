@@ -14,6 +14,26 @@ Branch and department are selected by the process. A command cannot choose a dif
 | `inspectReview` | Send only `code` by POST. No cookie or revision required. Returns `review.name`, `review.expires` in Unix seconds and `review.evidence` with title, source, notes, group and priority. No session is issued. |
 | `authorizeQueue` | Owner and current revision. Releases pending restored entries that match current source and model permissions. Start monitoring separately. |
 
+## Employee access in the local web build
+
+Employee requests use the same local origin and JSON header checks. The server derives the account, location and role. Employee commands do not accept the owner revision as authority. Only an owner can reach the ordinary command dispatcher. The web owner view adds `teamAccess.accounts`, `teamAccess.deliveryReady` and the latest 50 decisions in `teamAccess.history`.
+
+| Action | Parameters and result |
+| --- | --- |
+| `inviteMember` | Owner with `rev` sends `handle`, `role` and `target`. The target is a case ID for `reviewer`, pending rule ID for `learning` or `slack` for `delivery`. Returns `invite` once. |
+| `assignMember` | Owner sends `rev`, account `id`, current `grant`, new `role` and `target`. A new grant ends previous sessions. |
+| `revokeMember` | Owner sends `id` and current `grant`. Revocation checks that exact pair even if other writes advanced the revision. It cannot remove a replacement account by name. |
+| `teamDesk` | Owner hands off the web server for up to one hour. Clears owner access and pending browser consent. |
+| `memberEnroll` | Send only `handle`, `invite` and `password` within 30 minutes. The one-time invitation is consumed on successful save. |
+| `memberLogin` | Send only `handle` and `password` while team access is open. Authentication returns the employee view and an HttpOnly, SameSite Strict cookie. |
+| `memberSync` | Return the current employee view without extending the session. A missing or expired session returns 401. |
+| `memberReview` | Assigned reviewer sends `grant`, `decision` of `Reviewed`, `Missing evidence` or `Escalate` and a `note` of 1–600 characters. |
+| `memberRule` | Assigned approver sends `grant` and `decision` of `Approve` or `Reject`. The application supplies the bound proposal. Caller text is forbidden. |
+| `memberDisconnect` | Assigned operator sends only `grant`. Disconnects the assigned Slack connection without exposing its URL. |
+| `memberLogout` | Ends only the calling employee’s session. |
+
+The employee state contains only `member` with handle, role, grant, location, completion and the filtered task. A completed or invalidated item has a null task. Sessions are kept in process for 15 idle minutes and at most one hour. Only salted scrypt verifiers (N = 32768, r = 8, p = 3) are stored inside the encrypted vault. Eight failed attempts in one minute block further employee authentication in that workspace session temporarily with HTTP 429. The owner has a separate limiter. Replacing an assignment, revoking membership, owner lock or a new owner session invalidates affected tickets.
+
 ## Continuous review in 0.11
 
 Send `continuous` with a boolean `enabled`. Enabling also selects automatic review. A future owner-created case joins that enrollment unless `auto` is explicitly false. A graded amendment or a first material error on the current version can start another review. Disabling revokes enrollment. A returned `paused` flag indicates incomplete work. The worker retries only matching versions, assignments, model settings and enrollment.
@@ -27,9 +47,9 @@ Send `continuous` with a boolean `enabled`. Enabling also selects automatic revi
 ## Requests and results
 
 - `GET /` serves the shell. `GET /assets/...` serves local assets. `GET /auth/callback` is reserved for the browser consent flow.
-- `GET /api/state` returns the owner view or `{"locked":true,"exists":true}` when a workspace exists but is locked. The same field is false on first use. The owner view contains the complete case and memory collection. Provider secrets and connector bearers are omitted.
-- `GET /api/live` with an active session returns `{"stage":{}}` when idle, or a stage with `agent`, `role`, `phase` and optional `number`. It does not wait behind the serialized command lock. Live status is ephemeral and describes the current case run, reflection or chief response.
-- Commands use `POST /api/{action}`, the matching local origin, `Content-Type: application/json`, `X-Hushcrew: 1` and a JSON object of up to 150,000 bytes. Use the latest numeric `rev` from the owner view for each command except lock, unlock and inspectReview. A valid session is issued by unlock and used by the local browser.
+- `GET /api/state` returns the owner view, a restricted employee view or `{"locked":true,"exists":true}` when a workspace exists but is locked. The same field is false on first use. The owner view contains the complete case and memory collection. Provider secrets and connector bearers are omitted.
+- `GET /api/live` with an active owner session returns `{"stage":{}}` when idle, or a stage with `agent`, `role`, `phase` and optional `number`. It does not wait behind the serialized command lock. Live status is ephemeral and describes the current case run, reflection or chief response.
+- Commands use `POST /api/{action}`, the matching local origin, `Content-Type: application/json`, `X-Hushcrew: 1` and a JSON object of up to 150,000 bytes. Use the latest numeric `rev` from the owner view for ordinary owner changes. Lock, unlock, team handoff, grant-specific revocation, read-only review lookup and employee actions follow the rules above.
 - Success returns `state` plus the command result when applicable. Use the returned revision. It can increase more than once when a step reserves a request, checkpoints a result or refreshes a provider connection. Failed operations can have durable partial results. Read state before retrying.
 - Errors return an `error` message. Common statuses include 400 for a rejected operation, 401 for a locked workspace, 403 for a local request check, 413 for the request size limit and 502 for an unexpected service failure. Unknown action names are rejected. Text fields are trimmed and length checked. Dates use YYYY-MM-DD. Recorded timestamps use UTC.
 
