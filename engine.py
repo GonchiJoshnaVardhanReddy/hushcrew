@@ -92,7 +92,8 @@ async def main():
                     if action=="state":
                         response=await client.get("/api/state")
                     else:
-                        response=await client.post("/api/"+action,json=req.get("data",{}))
+                        headers={"X-Hushcrew-Approval":req["approval"]} if req.get("approval") else {}
+                        response=await client.post("/api/"+action,json=req.get("data",{}),headers=headers)
                     result=response.json()
                     if action=="connect":
                         url=result.pop("url",None)

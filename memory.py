@@ -98,7 +98,7 @@ def configure(state, data):
     require("checklist" not in grants or "handbook" in state["installed"], "Install Review handbook first.")
     policy = state["policies"][role]
     policy.update(format=style, tools=list(dict.fromkeys(grants)), version=policy["version"] + 1)
-    log(state, "Role settings updated", f"{agent['name']} · version {policy['version']}")
+    log(state, "Role settings updated", f"{agent['id']} · version {policy['version']}")
 
 
 def selected_model(state, agent):
@@ -162,12 +162,12 @@ def memory_change(state, action, data):
     if action == "forget":
         note = pick(agent["lessons"], data.get("lesson"))
         agent["lessons"].remove(note)
-        log(state, "Long-term note removed", agent["name"])
+        log(state, "Long-term note removed", agent["id"])
     elif action == "clearContext":
         case = pick(state["cases"], data.get("case"))
         agent["working"].pop(case["id"], None)
         agent.get("digests",{}).pop(case["id"],None)
-        log(state, "Working memory cleared", agent["name"] + " · " + case["title"])
+        log(state, "Working memory cleared", agent["id"] + " · " + case["id"])
     else:
         require(agent["active"], "This appointment is retired.")
         scope = field(data, "scope")
@@ -195,7 +195,7 @@ def memory_change(state, action, data):
                     text=text, scope=scope, source=source, at=now(), expires=expiry,
                     owner=state["profile"]["name"], pinned=data.get("pinned") is True)
         agent["lessons"].append(note)
-        log(state, "Long-term note approved", f"{agent['name']} · {scope}")
+        log(state, "Long-term note approved", f"{agent['id']} · {scope}")
 
 
 def keywords(content):
@@ -262,11 +262,17 @@ async def embedding_scores(state,agent,case,question):
     import asyncio
     import os
     import httpx
-    import providers, model_policy
+    import providers, model_policy, case_access
     model=os.getenv("HUSHCREW_LOCAL_EMBEDDINGS","").strip()
     if (state["provider"]!="ollama" or not model or not model_policy.permits(state, "cases")
             or not all(model_policy.case_policy(state)[1:])):
         return None
+    if "boundary" in state:
+        import boundaries
+        boundaries.check(state, agent, case)
+        if not case_access.allows(case, "ollama"):
+            return None
+        agent = case_access.eligible_agent(state, agent, case)
     candidates=[n for n in agent.get("lessons",[]) if
                 (not n.get("expires") or n["expires"]>now()[:10])
                 and n["scope"] in ("All workflows",case["group"])][-64:]
@@ -279,6 +285,7 @@ async def embedding_scores(state,agent,case,question):
             if model not in {row["id"] for row in await providers.models(state,"ollama")}:
                 return None
             if (state["provider"] != "ollama" or not model_policy.permits(state, "cases")
+                    or ("boundary" in state and not case_access.allows(case, "ollama"))
                     or not all(model_policy.case_policy(state)[1:])):
                 return None
             async with providers.client() as http:

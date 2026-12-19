@@ -3,6 +3,8 @@ import asyncio
 import re
 import time
 import httpx
+import case_access
+import gateway
 from domain import CLOSED, field, require, log, now, uid
 
 URL=re.compile(r"https://hooks\.slack\.com/services/[A-Za-z0-9_-]+/[A-Za-z0-9_-]+/[A-Za-z0-9_-]+")
@@ -16,9 +18,10 @@ def settings(s):
 def configure(s,data):
     require(type(data.get("enabled")) is bool,"Choose enable or disable.")
     if data["enabled"]:
+        require(not settings(s).get("uncertain"), "Resolve the pending Slack delivery first.")
         value=field(data,"url",512)
         require(URL.fullmatch(value),"Enter a Slack incoming webhook URL.")
-        s["private"]["notifications"]=dict(url=value,connectionId=uid(),attempts=0,next=0,
+        s["private"]["notifications"]=dict(principal=gateway.current(),url=value,connectionId=uid(),attempts=0,next=0,
                                                after=len(s["cases"]),sent=0)
         log(s,"Slack notifications enabled","Future urgent, overdue and held reviews only")
     else:
@@ -32,7 +35,7 @@ def pending(s):
         return []
     rows=[]
     for c in reversed(s["cases"]):
-        if c["number"]<=cfg["after"] or c.get("feed") in (None,"sample") or c["state"] in CLOSED:
+        if not case_access.standard(c) or c["number"]<=cfg["after"] or c.get("feed") in (None,"sample") or c["state"] in CLOSED:
             continue
         events=[]
         if not c.get("acknowledged"):
@@ -49,35 +52,63 @@ def pending(s):
 def status(s):
     cfg=settings(s)
     return dict(enabled=bool(cfg),pending=len(pending(s)),sent=cfg.get("sent",0),
-                attempts=cfg.get("attempts",0),blocked=cfg.get("attempts",0)>=MAX_ATTEMPTS)
+                attempts=cfg.get("attempts",0),blocked=cfg.get("attempts",0)>=MAX_ATTEMPTS,
+                uncertain=cfg.get("uncertain"))
 
 
-async def deliver(s,transport=None):
+def finish(s, delivered):
+    cfg = settings(s)
+    batch = cfg.pop("uncertain")
+    if delivered:
+        cases = {case["id"]:case for case in s["cases"]}
+        for cid, event in batch["events"]:
+            cases[cid].setdefault("notified", {})[event] = now()
+        cfg["sent"] += len(batch["events"])
+    cfg.update(attempts=0,next=time.time()+1)
+
+
+def reconcile(s, data):
+    cfg = settings(s)
+    batch = cfg.get("uncertain")
+    require(set(data) == {"id","decision","rev"} and batch and data.get("id") == batch["id"] and batch["connection"] == cfg["connectionId"]
+            and data.get("decision") in ("delivered", "retry"), "Check the current delivery before deciding.")
+    finish(s, data["decision"] == "delivered")
+    log(s, "Slack reconciled · "+data["decision"], batch["id"])
+
+
+async def deliver(s, key, transport=None):
+    import vault
     cfg=settings(s)
     rows=pending(s)[:20]
-    if not rows or cfg["attempts"]>=MAX_ATTEMPTS or cfg["next"]>time.time():
+    if not gateway.owner(cfg.get("principal")) or not rows or cfg.get("uncertain") or cfg["attempts"]>=MAX_ATTEMPTS or cfg["next"]>time.time():
         return False
+    require(URL.fullmatch(cfg["url"]), "Invalid channel.")
     labels={"urgent":"Urgent alert","overdue":"Acknowledgment overdue","held":"Review needs attention"}
     body="Hushcrew · Open the local inbox\n"+"\n".join(
         f"SEC-{int(c['number']):03} · {labels[event]}" for c,event in rows)
-    delay=min(900,30*2**cfg["attempts"])
+    batch = dict(id=uid(), connection=cfg.setdefault("connectionId",uid()), at=now(),
+                 events=[[c["id"],event] for c,event in rows])
+    cfg["uncertain"] = batch
+    # Persist before any network I/O. A crash anywhere after this point requires reconciliation.
+    vault.save(s, key)
+    delay = min(900,30*2**cfg["attempts"])
     try:
         async with asyncio.timeout(6),httpx.AsyncClient(timeout=5,follow_redirects=False,
                 trust_env=False,transport=transport) as client:
-            require(URL.fullmatch(cfg["url"]),"Invalid channel.")
+            require(gateway.owner(gateway.current()) and gateway.owner(cfg.get("principal")), "Access ended.")
             response=await client.post(cfg["url"],json={"text":body})
-            if response.status_code==429:
-                delay=max(delay,min(86400,int(response.headers.get("Retry-After","60"))))
-            if response.status_code!=200 or response.text.strip()!="ok":
-                raise ValueError()
-    except Exception:
-        cfg["attempts"]+=1
-        cfg["next"]=time.time()+delay
-        log(s,"Slack delivery paused" if cfg["attempts"]>=MAX_ATTEMPTS else "Slack retry scheduled",
-            "Review the connection in Integrations.")
-    else:
-        for c,event in rows:
-            c.setdefault("notified",{})[event]=now()
-        cfg.update(attempts=0,next=time.time()+1,sent=cfg["sent"]+len(rows))
-        log(s,"Slack summary delivered",f"{len(rows)} status updates")
+        if response.status_code==200 and response.text.strip()=="ok":
+            finish(s, True)
+            log(s, "Slack summary delivered", batch["id"])
+        elif response.status_code == 429:
+            raw = response.headers.get("Retry-After","60")
+            delay=max(delay,min(86400,int(raw) if re.fullmatch(r"[0-9]{1,8}",raw) else 60))
+            cfg.pop("uncertain")
+            cfg["attempts"]+=1
+            cfg["next"]=time.time()+delay
+            log(s,"Slack delivery paused" if cfg["attempts"]>=MAX_ATTEMPTS else "Slack retry scheduled",batch["id"])
+    except (httpx.HTTPError, TimeoutError):
+        pass
+    if cfg.get("uncertain"):
+        log(s, "Check Slack delivery", batch["id"])
     return True

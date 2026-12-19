@@ -11,6 +11,7 @@ import httpx
 from mcp import ClientSession, StdioServerParameters, stdio_client
 from mcp.client.streamable_http import streamable_http_client
 
+import gateway
 from domain import Problem, require
 
 
@@ -63,6 +64,7 @@ class ResourceTransport(httpx.AsyncHTTPTransport):
                     "Use a public HTTPS host or the explicit local loopback address.")
             request.extensions["sni_hostname"] = url.raw_host.decode("ascii")
             request.url = url.copy_with(host=str(addresses[0]))
+        require(gateway.owner(gateway.current()), "Access ended.")
         response = await super().handle_async_request(request)
         if (response.is_redirect or response.headers.get("Content-Encoding", "identity").lower() != "identity"):
             await response.aclose()

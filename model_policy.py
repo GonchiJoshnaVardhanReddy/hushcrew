@@ -4,6 +4,7 @@ import re
 
 import alerts
 import boundaries
+import gateway
 from domain import active, check_model, log, require
 
 PURPOSES = ("setup", "chat", "cases", "learning")
@@ -46,7 +47,7 @@ def configure(state, data):
     require(set(data) <= {"rev", "policy"}, INVALID)
     policy = validate(data.get("policy"))
     old = case_policy(state)
-    if settings(state)["chat"] != policy["chat"]:
+    if any(settings(state)[k] != policy[k] for k in ("setup", "chat")):
         state.pop("chatConnection", None)
     state["modelAccess"] = policy.copy()
     changed = old != case_policy(state)
@@ -72,10 +73,14 @@ def configure(state, data):
 
 
 def permits(state, purpose):
-    require(purpose in PURPOSES, DENIED)
+    require(purpose in PURPOSES and gateway.owner(gateway.current()), DENIED)
     mode = settings(state)[purpose]
     return mode != "off" and (state["provider"] == "ollama"
                               or (state["provider"] in ("api", "plan") and mode == "selected"))
+
+
+def profile_for(state):
+    return state["profile"] if permits(state, "setup") else dict.fromkeys(PROFILE, "")
 
 
 def check_fields(value, names):
@@ -115,6 +120,7 @@ def validate_context(state, role, purpose, ctx, step):
                 and isinstance(ctx.get("reviewerFeedback", ""), str), BAD_CONTEXT)
         require(type(ctx.get("olderExcerpts", {})) is dict and all(
             isinstance(v, str) for v in ctx.get("olderExcerpts", {}).values()), BAD_CONTEXT)
+        require(ctx["recent"] == agent["working"].get(step.case, []), BAD_CONTEXT)
         for row in ctx["recent"]:
             strings(row, {"at", "text", "kind"})
         import planning
@@ -130,14 +136,18 @@ def validate_context(state, role, purpose, ctx, step):
                 import bridge
                 require(ctx["summary"] == bridge.recap(state) and isinstance(ctx["question"], str)
                         and type(ctx["recent"]) is list and len(ctx["recent"]) <= 6, BAD_CONTEXT)
+                require(ctx["recent"] == bridge.chat_history(agent, state.get("chatConnection")), BAD_CONTEXT)
                 for turn in ctx["recent"]:
                     strings(turn, {"question", "answer"})
             else:
                 strings({k: ctx[k] for k in PROFILE}, PROFILE)
     if "preferences" in ctx:
+        import bridge
         strings(ctx["preferences"], PREFERENCES)
+        require(ctx["preferences"] == bridge.preferences(agent), BAD_CONTEXT)
     if "profile" in ctx:
         strings(ctx["profile"], PROFILE)
+        require(ctx["profile"] == profile_for(state), BAD_CONTEXT)
     try:
         length = len(json.dumps(ctx, ensure_ascii=False, allow_nan=False).encode("utf-8"))
     except (TypeError, ValueError, RecursionError):
@@ -159,4 +169,14 @@ def output(text, tokens, purpose):
     limit = {"setup": 300, "learning": 450}.get(purpose, 6000)
     require(isinstance(text, str) and 0 < len(text.strip()) <= limit and not INVALID_TEXT.search(text)
             and type(tokens) is int and 0 <= tokens < 2**53, BAD_OUTPUT)
-    return text.strip()
+    value = text.strip()
+    # Structured objects, runnable snippets and instructions to tools are outside a prose reply.
+    require(not value.startswith("{") and "```" not in value
+            and not re.search(r"<(?:tool_call|function_call)\b", value, re.I), BAD_OUTPUT)
+    if value.startswith("["):
+        try:
+            parsed = json.loads(value)
+        except (ValueError, RecursionError):
+            parsed = None  # A passage citation like [E1] is ordinary text.
+        require(not isinstance(parsed, list) or all(isinstance(t,str) for t in parsed), BAD_OUTPUT)
+    return value

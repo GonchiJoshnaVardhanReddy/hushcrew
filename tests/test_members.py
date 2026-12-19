@@ -1,5 +1,6 @@
 """Disposable local web workspaces. No model, webhook or external account required."""
 from contextlib import contextmanager
+import owner_client
 import os
 import sqlite3
 from pathlib import Path
@@ -42,7 +43,7 @@ class EmployeeSetup:
                                             headers={"Origin": app.BASE, "X-Hushcrew": "1"}))
 
     def request(self, client, action, status, data):
-        response = client.post("/api/" + action, json=data)
+        response = owner_client.submit(client, action, data)
         self.assertEqual(response.status_code, status, (action, response.text[:160]))
         return response.json()
 

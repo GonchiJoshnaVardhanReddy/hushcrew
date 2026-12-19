@@ -179,7 +179,8 @@ class Desk(W.QMainWindow,Pages,ShipPages):
         self.note.setText({"unlock":"Opening your encrypted workspace…","state":"Loading your local workspace…",
            "connect":"Opening the provider’s consent page…","create":"Assigning your case…","teamReview":"Review in progress…"}.get(action,"Working…"))
         if action not in ("pollAlerts","syncWatch"):self.note.show()
-        self.worker.write((json.dumps(dict(action=action,data=payload))+"\n").encode("utf-8"))
+        self.outgoing=dict(action=action,data=payload)
+        self.worker.write((json.dumps(self.outgoing)+"\n").encode("utf-8"))
     def receive(self):
         self.buffer.extend(bytes(self.worker.readAllStandardOutput()))
         while b"\n" in self.buffer:
@@ -202,6 +203,14 @@ class Desk(W.QMainWindow,Pages,ShipPages):
                     sprite.action=ROLES[sprite.role]==stage.get("role")
             elif "result" in msg:
                 result=msg["result"]
+                if result.get("approval"):
+                    choice=W.QMessageBox.question(self,"Confirm workspace change",result["summary"],
+                        W.QMessageBox.StandardButton.Yes|W.QMessageBox.StandardButton.No,W.QMessageBox.StandardButton.No)
+                    if choice==W.QMessageBox.StandardButton.Yes:
+                        self.worker.write((json.dumps(dict(self.outgoing,approval=result["approval"]))+"\n").encode("utf-8"))
+                        continue
+                    result={"error":"Cancelled. No change was made."}
+                self.outgoing=None
                 self.busy=False
                 self.body.setEnabled(True)
                 self.note.hide()

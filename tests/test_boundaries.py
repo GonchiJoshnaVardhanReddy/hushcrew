@@ -2,6 +2,7 @@
 import asyncio
 from contextlib import closing
 import json
+import owner_client
 import os
 from pathlib import Path
 import tempfile
@@ -42,7 +43,7 @@ class Boundaries(unittest.TestCase):
                                             headers={"Origin": app.BASE, "X-Hushcrew": "1"}))
 
     def post(self, action, status=200, **data):
-        response = self.owner.post("/api/" + action, json={"rev": getattr(self, "rev", 0), **data})
+        response = owner_client.submit(self.owner, action, {"rev": getattr(self, "rev", 0), **data})
         self.assertEqual(response.status_code, status, response.text[:170])
         result = response.json()
         if "state" in result:

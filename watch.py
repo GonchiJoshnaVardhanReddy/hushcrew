@@ -17,7 +17,9 @@ import time
 
 import httpx
 import alerts
+import gateway
 import boundaries
+import case_access
 import memory
 import notifications
 import recovery
@@ -128,7 +130,7 @@ def describe(s):
     if info.get("status") not in ("Running","Reviewing","Attention","Error","Starting","Stale","Stopped","Offline"):
         info={"status":"Offline"}
     return dict(enabled=running(s),health=info,
-                awaitingConsent=sum(bool(e.get("pendingConsent")) for e in cfg.get("queue", [])),signIn=signin.status(),slack=notifications.status(s),queued=len(cfg.get("queue",[])),
+                awaitingConsent=sum(needs_consent(e) for e in cfg.get("queue", [])),signIn=signin.status(),slack=notifications.status(s),queued=len(cfg.get("queue",[])),
                 pager=bool(pager),connected=pager_ready(s),service=pager.get("service",""),
                 region=pager.get("region","US"),attention=attention(s,time.time()),
                 held=[c["id"] for c in s["cases"] if c.get("watchJob",{}).get("held")
@@ -212,8 +214,12 @@ def scope(s,kind):
     return None
 
 
+def needs_consent(row):
+    return bool(row.get("pendingConsent")) or not gateway.owner(row.get("principal"))
+
+
 def approved(s, row):
-    return (row.get("spaceId") == boundaries.workspace(s) and not row.get("pendingConsent")
+    return (row.get("spaceId") == boundaries.workspace(s) and not needs_consent(row)
             and bool(row.get("scope")) and row["scope"] == scope(s, row["row"][0]))
 
 
@@ -221,8 +227,9 @@ def authorize_queue(s):
     count = 0
     for entry in config(s).get("queue", ()):
         boundaries.check(s, entry)
-        if entry.get("pendingConsent") and entry.get("scope") and entry["scope"] == scope(s, entry["row"][0]):
-            entry.pop("pendingConsent")
+        if needs_consent(entry) and entry.get("scope") and entry["scope"] == scope(s, entry["row"][0]):
+            entry.pop("pendingConsent", None)
+            entry["principal"] = gateway.current()
             count += 1
     require(count, "Reconnect the original source and model before approving queued work.")
     log(s, "Queued work approved", f"{count} records")
@@ -242,7 +249,7 @@ def add_queue(s,rows):
         if len(queue)>=MAX_QUEUE:
             overflow=True
             break
-        queue.append(dict(spaceId=boundaries.workspace(s),row=list(row),scope=consent,received=now()))
+        queue.append(dict(spaceId=boundaries.workspace(s), protection=s["defaultProtection"], principal=gateway.current(), row=list(row),scope=consent,received=now()))
         known.add(row[1])
     queue.sort(key=queue_deadline)
     return overflow
@@ -257,7 +264,7 @@ async def continuous_review(s,key,c):
     import planning
     version=c.get("evidenceVersion",0)
     planning.owner_checks(s,c)
-    c.update(automation="Assigned",watchJob=dict(spaceId=boundaries.workspace(s),sourceCase=c["id"],attempts=0,next=0,scope=alerts.binding(s),
+    c.update(automation="Assigned",watchJob=dict(principal=gateway.current(),spaceId=boundaries.workspace(s),sourceCase=c["id"],attempts=0,next=0,scope=alerts.binding(s),
              agent=c["agent"],version=version,held=False,continuous=c["continuous"],
              prior=c["work"][-1]["id"] if c["work"] else None))
     await run_job(s,key,c,time.time())
@@ -270,7 +277,7 @@ def schedule(s,c,data):
         require(c.get("watchJob",{}).get("scheduled"),"No scheduled review.")
         c.pop("watchJob")
         c.pop("automation",None)
-        log(s,"Scheduled review cancelled",c["title"])
+        log(s,"Scheduled review cancelled",c["id"])
         return
     require(running(s),"Start monitoring before scheduling a review.")
     require(not c.get("feed") and not c["work"] and c["state"]=="Assigned" and
@@ -278,15 +285,15 @@ def schedule(s,c,data):
     at=data.get("at")
     require(type(at) is int and time.time()<at<=time.time()+90*86400,
             "Choose a future time within 90 days.")
-    c.update(automation="Assigned",watchJob=dict(spaceId=boundaries.workspace(s),sourceCase=c["id"],scheduled=at,next=at,attempts=0,
+    c.update(automation="Assigned",watchJob=dict(principal=gateway.current(),spaceId=boundaries.workspace(s),sourceCase=c["id"],scheduled=at,next=at,attempts=0,
         generation=config(s)["generation"],agent=c["agent"],scope=alerts.binding(s),
         version=c.get("evidenceVersion",0),held=False))
-    log(s,"Review scheduled",c["title"])
+    log(s,"Review scheduled",c["id"])
 
 
 def retryable(s,c):
     job=c.get("watchJob")
-    if not job or job.get("spaceId") != boundaries.workspace(s) or job.get("sourceCase") != c["id"]:
+    if not job or not gateway.owner(job.get("principal")) or job.get("spaceId") != boundaries.workspace(s) or job.get("sourceCase") != c["id"]:
         return False
     if c["state"] in CLOSED or c.get("automation") not in ("Assigned","Paused"):
         return False
@@ -310,7 +317,8 @@ async def run_job(s,key,c,clock):
     boundaries.check(s,c,job)
     import model_policy
     require(job.get("sourceCase") == c["id"] and retryable(s, c) and not job["held"], boundaries.DENIED)
-    if s["provider"] != "guided" and not model_policy.permits(s, "cases"):
+    if (not case_access.allows(c, s["provider"]) or
+            (s["provider"] != "guided" and not model_policy.permits(s, "cases"))):
         job["held"] = True
         c["automation"] = "Paused"
         log(s, "Review held by model access", f"SEC-{c['number']:03}")
@@ -364,11 +372,12 @@ async def dispatch(s,key,clock):
     if new:
         kind,token,event,title,note,priority=item["row"]
         data=dict(group="Alert review",title=title,notes=note,priority=priority,auto=False,
+                  protection=item.get("protection", "Standard"),
                   source=alerts.SOURCES.get(kind,"PagerDuty")+" · "+event,owner=s["profile"]["name"])
         await app.route_case(s,key,data,feed=kind,token=token)
         c=s["cases"][0]
         queue.remove(item)
-        c.update(received=item["received"],automation="Assigned",watchJob=dict(spaceId=boundaries.workspace(s),sourceCase=c["id"],attempts=0,next=0,scope=item["scope"],
+        c.update(received=item["received"],automation="Assigned",watchJob=dict(principal=gateway.current(),spaceId=boundaries.workspace(s),sourceCase=c["id"],attempts=0,next=0,scope=item["scope"],
                  agent=c["agent"],version=0,held=False))
     else:
         c=item
@@ -386,11 +395,24 @@ def mark_overdue(s,overdue):
     return changed
 
 
+def live_grant(s, generation):
+    cfg = config(s)
+    return bool(generation and cfg.get("generation") == generation and gateway.owner(cfg.get("principal")))
+
+
 async def cycle(key,generation,*,drain=False):
-    import app
-    s=vault.load(key)
-    if not generation or config(s).get("generation")!=generation:
+    s = vault.load(key)
+    if not live_grant(s, generation):
         return False
+    token = gateway.identity.set(config(s).get("principal"))
+    try:
+        return await run_cycle(key, generation, drain, s)
+    finally:
+        gateway.identity.reset(token)
+
+
+async def run_cycle(key, generation, drain, s):
+    import app
     rows,issues=await asyncio.to_thread(alerts.scan,s)
     limited=failed=False
     if pager_ready(s):
@@ -402,7 +424,7 @@ async def cycle(key,generation,*,drain=False):
             failed=True
     with mutex("writer"):
         fresh=vault.load(key)
-        if config(fresh).get("generation")!=generation:
+        if not live_grant(fresh, generation):
             return False
         if fresh["rev"]!=s["rev"]:
             raise Busy("Workspace updated during collection.")
@@ -437,7 +459,7 @@ async def cycle(key,generation,*,drain=False):
             await asyncio.sleep(.1)
             with mutex("writer"):
                 fresh=vault.load(key)
-                if config(fresh).get("generation")!=generation:
+                if not live_grant(fresh, generation):
                     return False
                 if fresh["rev"]!=s["rev"]:
                     raise Busy("Workspace changed.")
@@ -445,7 +467,7 @@ async def cycle(key,generation,*,drain=False):
                 worked=await dispatch(s,key,time.time())
     with mutex("writer"):
         fresh=vault.load(key)
-        if config(fresh).get("generation")!=generation:
+        if not live_grant(fresh, generation):
             return False
         # Recompute after assignment, which can take longer than a deadline.
         clock=time.time()
@@ -453,7 +475,7 @@ async def cycle(key,generation,*,drain=False):
         changed=mark_overdue(fresh,late)
         metrics.update(**queue_metrics(fresh,clock),held=len(describe(fresh)["held"]),
                        overdue=len(late),sourcesReady=enabled(fresh))
-        if await notifications.deliver(fresh) or changed:
+        if await notifications.deliver(fresh,key) or changed:
             vault.save(fresh,key)
         try:
             recovery.snapshot(key,daily=True)
@@ -461,7 +483,7 @@ async def cycle(key,generation,*,drain=False):
         except Exception:
             metrics["backupError"]=True
         channel=notifications.status(fresh)
-        metrics.update(deliveryError=bool(channel["attempts"]),deliveryPending=channel["pending"])
+        metrics.update(deliveryError=bool(channel["attempts"] or channel["uncertain"]),deliveryPending=channel["pending"])
     bad=not metrics["sourcesReady"] or any(metrics[k] for k in ("invalid","pagerError","capacity","overdue","held","suspended","deliveryError","backupError","queueOverdue"))
     heartbeat("Attention" if bad else "Running",**metrics)
     return True
@@ -519,7 +541,7 @@ def spawn(key,generation):
 
 
 def authorized(key,generation):
-    return bool(generation) and config(vault.load(key)).get("generation")==generation
+    return live_grant(vault.load(key), generation)
 
 
 def supervise(key,generation):
@@ -575,6 +597,7 @@ def control(s,key,data):
     with mutex("supervisor"),mutex("worker"):
         generation=uid()
         cfg["generation"]=generation
+        cfg["principal"]=gateway.current()
         log(s,"Background reviews enabled","Runs while the workspace is locked")
         vault.save(s,key)
         try:

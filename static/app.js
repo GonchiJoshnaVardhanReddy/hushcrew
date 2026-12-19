@@ -44,9 +44,14 @@ async function post(action, values={}) {
   finally {stopWatch();}
 }
 async function sendCommand(action,values) {
-  const response=await fetch("/api/"+action,{method:"POST",headers:{"Content-Type":"application/json","X-Hushcrew":"1"},
-    body:JSON.stringify({...values,rev:state.rev})});
-  const result=await response.json();
+  const body=JSON.stringify({...values,rev:state.rev});
+  const request=extra=>fetch("/api/"+action,{method:"POST",body,headers:{"Content-Type":"application/json","X-Hushcrew":"1",...extra}});
+  let response=await request({"X-Hushcrew-Preview":"1"}),result=await response.json();
+  if(result.approval){
+    if(!window.confirm(result.summary))throw Error("Cancelled. No change was made.");
+    response=await request({"X-Hushcrew-Approval":result.approval});
+    result=await response.json();
+  }
   if (!response.ok) {
     const fresh=await (await fetch("/api/state")).json();
     state=fresh;
@@ -292,7 +297,7 @@ function caseView(){
     <div class="stack"><section class="card"><div class="bar"><h2>Case owner</h2></div><div class="pad">
     <b>${safe(c.owner)}</b><small>Assigned to ${safe(a.name)} · ${nameOf(a.role)}</small>
     <div class="actions">${closed(c)?btn("reopen","Reopen","RotateCcw"):pending?'<small>Review the brief to continue.</small>':btn("resolve","Record decision","BadgeCheck")}</div>
-    ${btn("export","Export case","Download","bare")}</div></section>
+    ${state.protectionVersion?caseControls(c):""}</div></section>
     ${c.feed&&c.feed!=="sample"&&!closed(c)?`<div class="card pad">${c.acknowledged?"Acknowledged by "+safe(c.acknowledged.by):btn("acknowledge","Acknowledge alert","","secondary",c.id)}</div>`:""}
     ${planCard(c)}
     <section class="card"><div class="bar"><h2>Assignments</h2>${!closed(c)&&!pending?btn("assign","Change","","bare"):""}</div>
@@ -310,9 +315,9 @@ function accessCard(){
   if(!state.boundary)return "";
   const {branch,department}=state.boundary, count=state.operations.awaitingConsent;
   return `<section class="card"><div class="bar"><h2>Workspace access</h2>
-    ${shareableCases().length?btn("newReview","Share evidence"):""}</div>
+    ${!state.identityProxy&&shareableCases().length?btn("newReview","Share evidence"):""}</div>
     <div class="pad"><b>${safe(branch)} / ${safe(department)}</b>
-    <p>Private workspace · Owner access. A review code opens only the selected case’s evidence on this local server.</p>
+    <p>${state.identityProxy?"Signed workspace · Owner access. Evidence codes are disabled.":"Private workspace · Owner access. A review code opens only the selected case’s evidence on this local server."}</p>
     ${shareableCases().length?btn("sharingDialog","Restrict sharing"):""}
     ${state.cases.filter(c=>c.sharing==="Owner").map(c=>`<small>${caseNumber(c)} · Employee sharing disabled</small>`).join("")}
     ${state.quarantined?`<p>${state.quarantined} unlinked notes were set aside during upgrade.</p>`:""}
@@ -327,7 +332,7 @@ function accessCard(){
 function settings(){
   const p=state.profile;
   return `${heading("Settings","Manage your model, workspace memory and monthly limits.")}
-  <div class="stack settings-grid">${accessCard()}${modelAccessCard()}${settingsTools()}<section class="card"><div class="bar"><h2>Model connection</h2>${btn("change","Change","RefreshCw")}</div>
+  <div class="stack settings-grid">${accessCard()}${modelAccessCard()}${state.protectionVersion?protectionPanel():""}${settingsTools()}<section class="card"><div class="bar"><h2>Model connection</h2>${btn("change","Change","RefreshCw")}</div>
   <div class="pad"><b>${providerLabel[state.provider]} · ${safe(state.model||"Local templates")}</b>
   ${state.plan?`<p>ChatGPT · ${safe(state.account)} · ${usageLink}</p>${btn("disconnect","Disconnect ChatGPT","","bare","plan")}`:""}
   ${state.hasKey?btn("disconnect","Remove saved API key","","bare","api"):""}</div></section>
@@ -360,7 +365,8 @@ function newCase(data={}){
     ${input("owner","Human owner","Responsible person or team",data.owner||p.name)}
     ${input("source","Source reference","Report name, ticket or record ID",data.source,250)}
     ${area("notes","Evidence and task","Paste sanitized case notes. Leave out credentials and secrets.",data.notes,12000,5)}
-    ${hasPack("handbook")||state.connectors.length?btn("attach","Add MCP resource","BookOpen","bare"):""}
+    ${state.protectionVersion?protectSelect(data.protection||state.defaultProtection,state.defaultProtection):""}
+    ${data.preview?`<input type="hidden" name="preview" value="${safe(data.preview)}"><small>Resource attached. Keep the original text in the evidence.</small>`:hasPack("handbook")||state.connectors.length?btn("attach","Add MCP resource","BookOpen","bare"):""}
     <small>${safe(chief().name)} assigns a specialist locally using the workflow and review history.</small>
     ${caseAuto(data)}${send("Create and assign","ArrowRight")}</form>`);
 }
@@ -377,13 +383,12 @@ function decisionFields(outcome){
 function manage(){
   dialog("Choose your model",connections());
 }
-function exportCase(){
+async function exportCase(){
   const c=currentCase();
-  const authors=new Set([c.agent,...[...c.work,...c.decisions,...c.opinions,...c.messages].map(entry=>entry.author)]);
-  const roster=state.agents.filter(a=>authors.has(a.id)).map(({name,id,role})=>({name,id,role:nameOf(role)}));
+  const {record}=await post("exportCase",{id:c.id,version:c.evidenceVersion||0});
   const link=document.createElement("a");
   link.download=caseNumber(c)+".json";
-  link.href=URL.createObjectURL(new Blob([JSON.stringify({case:c,roster},null,2)],{type:"application/json"}));
+  link.href=URL.createObjectURL(new Blob([JSON.stringify(record,null,2)],{type:"application/json"}));
   link.click(); setTimeout(()=>URL.revokeObjectURL(link.href),2000);
 }
 function confirmAction(title,description,action,id){
@@ -525,7 +530,7 @@ async function click(action,id,origin) {
       ${area("evidence","Decision and evidence reference","Dated review record or sign-off reference")}
       <label class="check"><input type="checkbox" required>I confirm the human decision and evidence above.</label>
       ${send("Save decision","Check")}</form>`); break;
-    case "export": exportCase(); break;
+    case "export": await exportCase(); break;
     case "edit": dialog("Edit security brief",`<form data-form="profile">${briefFields(state.profile)}${area("detail",state.profile.question,"",state.profile.detail)}${send("Save brief","Check")}</form>`); break;
     case "limits": dialog("Monthly run limits",`<form data-form="limits"><small>Each model request uses one run. Set zero to pause. Replacement agents share their role's budget.</small>
       ${input("limit","Workspace","",""+state.limit,6,'type="number" min="0" max="100000"')}
@@ -566,7 +571,7 @@ async function click(action,id,origin) {
     case "useResource": {
       const notes=[previousForm.notes,attachment.text].filter(Boolean).join("\n\n");
       if(notes.length>12000) throw Error("The combined text exceeds 12,000 characters. Shorten the case first.");
-      newCase({...previousForm,notes,source:previousForm.source||attachment.name});
+      newCase({...previousForm,notes,preview:attachment.preview,source:previousForm.source||attachment.name});
       attachment=null; break;
     }
   }

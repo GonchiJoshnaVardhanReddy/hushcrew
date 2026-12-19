@@ -12,6 +12,10 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 import boundaries
+import approvals
+import bulletin
+import gateway
+import case_access
 import members
 import staff_directory
 import model_policy
@@ -50,16 +54,30 @@ def failure(message, status=400):
 
 @app.middleware("http")
 async def boundary(request, call_next):
-    if request.headers.get("host") != HOST:
+    origin, principal, expires = BASE, None, None
+    if gateway.enabled():
+        try:
+            origin, principal, expires = gateway.verify(request.headers)
+        except Exception:
+            return failure("Sign in through the workspace identity proxy.", 403)
+    if request.headers.getlist("host") != [origin.split("://", 1)[1]]:
         return failure("Open the local hushcrew address.",403)
     if request.method != "GET":
-        if (request.headers.get("origin") != BASE or request.headers.get("x-hushcrew") != "1"
+        if (request.headers.getlist("origin") != [origin] or request.headers.get("x-hushcrew") != "1"
                 or request.headers.get("content-type") != "application/json"):
             return failure("Use this workspace’s own window.",403)
         length=request.headers.get("content-length","")
         if not length.isascii() or not length.isdigit() or len(length)>6 or int(length)>150000:
             return failure("Shorten the submitted record.",413)
-    response = await call_next(request)
+    actor = gateway.identity.set(principal)
+    expiry = gateway.deadline.set(expires)
+    try:
+        response = await call_next(request)
+        if not gateway.fresh(principal):
+            return failure("Sign in again.", 403)
+    finally:
+        gateway.identity.reset(actor)
+        gateway.deadline.reset(expiry)
     response.headers.update({"Cache-Control":"no-store","Referrer-Policy":"no-referrer",
         "X-Content-Type-Options":"nosniff","X-Frame-Options":"DENY",
         "Content-Security-Policy":"default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"})
@@ -93,7 +111,7 @@ def expire_session():
 
 def current(req, refresh=True):
     expire_session()
-    if session.get("id") and secrets.compare_digest(req.cookies.get(COOKIE,"").encode(), session["id"].encode()):
+    if session.get("id") and session.get("principal") == gateway.current() and secrets.compare_digest(req.cookies.get(COOKIE,"").encode(), session["id"].encode()):
         if refresh:
             session["until"] = time.monotonic()+3600
         return session["key"]
@@ -154,10 +172,10 @@ def unlock(data):
         key = vault.unlock(data.get("password"), data.get("create") is True, allow_upgrade=data.get("upgrade") is True)
     attempts.clear()
     session.clear()
-    session.update(root=vault.workspace_dir().absolute(), id=secrets.token_urlsafe(32),key=key,until=now_s+3600)
+    session.update(principal=gateway.current(), root=vault.workspace_dir().absolute(), id=secrets.token_urlsafe(32),key=key,until=now_s+3600)
     pending.clear()
     response = JSONResponse({"state":owner_view(vault.load(key))})
-    response.set_cookie(COOKIE,session["id"],httponly=True,samesite="lax",max_age=86400)
+    response.set_cookie(COOKIE,session["id"],httponly=True,secure=gateway.enabled(),samesite="lax",max_age=86400)
     return response
 
 
@@ -203,6 +221,7 @@ async def finish_locked(key,params):
 
 
 async def infer(s,key,role,instruction,context,*,purpose,step=None):
+    require(gateway.owner(gateway.current()), boundaries.DENIED)
     model_policy.validate_context(s, role, purpose, context, step)
     model = memory.selected_model(s,active(s,role))
     adapter = model_policy.adapter(s, purpose, model)
@@ -211,6 +230,7 @@ async def infer(s,key,role,instruction,context,*,purpose,step=None):
     try:
         async with asyncio.timeout(125):
             text, tokens = await providers.complete(adapter,instruction,context)
+        require(gateway.owner(gateway.current()), boundaries.DENIED)
         text = model_policy.output(text, tokens, purpose)
         require(adapter == model_policy.adapter(s, purpose, memory.selected_model(s, active(s, role))),
                 model_policy.DENIED)
@@ -229,6 +249,8 @@ async def route_case(s, key, data, *, feed=None, token=None):
         require(flag not in data or type(data[flag]) is bool, "Choose a review option.")
     case = new_case(data)
     case["spaceId"] = boundaries.workspace(s)
+    case_access.create(s, case, data, feed)
+    case_access.attach(session, s, case, data)
     case["number"] = len(s["cases"])+1
     if feed:
         case.update(feed=feed,alertKey=token)
@@ -242,7 +264,8 @@ async def route_case(s, key, data, *, feed=None, token=None):
     _, run_id = await runtime.perform(s, key, case, active(s, "chief"), "Assignment", infer,
                                       extra={"recommendation": role})
     assignment(s, case, role, method, run_id)
-    case["related"]=intelligence.related(s,case)
+    case["related"] = ([i for i in intelligence.related(s,case) if case_access.reusable(s, i)]
+                       if case_access.standard(case) else [])
     s["cases"].insert(0,case)
     if not feed and s["studio"].get("continuous") and data.get("auto",True):
         case["continuous"]=s["studio"]["continuous"]
@@ -275,7 +298,7 @@ async def team_review(s,key,case):
     memory.remember(chief,case,"Team handoff",text)
     case["messages"].append(dict(id=uid(),author=chief["id"],handoff=last["id"],
         text=text,method=memory.selected_model(s,chief) or "Guided handoff",grade=None,run=run_id,at=now()))
-    log(s,chief["name"]+" completed a team handoff",case["title"])
+    log(s,chief["id"]+" completed a team handoff",case["id"])
 
 
 async def case_action(s,key,action,data):
@@ -307,7 +330,7 @@ async def case_action(s,key,action,data):
                 and latest and latest["id"]==data["item"] and data["verdict"]=="error"
                 and case.get("correctedVersion")!=case.get("evidenceVersion",0)):
             case["correctedVersion"]=case.get("evidenceVersion",0)
-            log(s,"One correction requested",case["title"])
+            log(s,"One correction requested",case["id"])
             return await watch.continuous_review(s,key,case)
     elif action=="planTasks":
         require(case["state"] not in CLOSED,"Reopen the case first.")
@@ -325,7 +348,7 @@ async def case_action(s,key,action,data):
         memory.remember(target,case,"Reply",text)
         case["messages"].append(dict(id=uid(),author=target["id"],question=question,
             text=text,method=memory.selected_model(s,target) or "Guided checklist",grade=None,run=run_id,at=now()))
-        log(s, target["name"]+" responded", case["title"])
+        log(s, target["id"]+" responded", case["id"])
     elif action=="peer":
         require(case["state"] not in CLOSED and latest,"Prepare a specialist brief first.")
         require(latest.get("evidenceVersion",0)==case.get("evidenceVersion",0),
@@ -343,7 +366,7 @@ async def case_action(s,key,action,data):
         memory.remember(peer, case, "Second opinion",text)
         case["opinions"].append(dict(id=uid(),author=peer["id"],draft=latest["id"],
             text=text,method=memory.selected_model(s,peer) or "Guided checklist",grade=None,run=run_id,at=now()))
-        log(s,peer["name"]+" provided a second opinion",case["title"])
+        log(s,peer["id"]+" provided a second opinion",case["id"])
     elif action=="resolve":
         resolve(s,case,data)
     elif action=="reopen":
@@ -351,7 +374,7 @@ async def case_action(s,key,action,data):
         case["state"]="Assigned"
         if not agent["active"]:
             case["agent"]=(active(s,agent["role"]) or hire(s,agent["role"],"Reopened case"))["id"]
-        log(s,"Case reopened",case["title"])
+        log(s,"Case reopened",case["id"])
     else:
         require(case["state"] not in CLOSED,"Reopen this case first.")
         require(not latest or latest["grade"], "Review the pending draft first.")
@@ -366,7 +389,7 @@ async def case_action(s,key,action,data):
             case["owner"]=field(data,"owner",100)
             case["evidenceVersion"]=case.get("evidenceVersion",0)+1
             case["state"]="Assigned"
-            log(s,"Evidence added",case["title"])
+            log(s,"Evidence added",case["id"])
             if watch.enrolled(s,case):
                 return await watch.continuous_review(s,key,case)
         elif action=="draft":
@@ -376,7 +399,7 @@ async def case_action(s,key,action,data):
                     evidenceVersion=case.get("evidenceVersion",0),
                     grade=None,method=memory.selected_model(s,agent) or "Guided template",run=run_id))
             case["state"]="Review"
-            log(s, agent["name"]+" prepared a brief",case["title"])
+            log(s, agent["id"]+" prepared a brief",case["id"])
         else:
             raise Problem("Unknown case action.")
     case["updated"]=now()
@@ -442,7 +465,7 @@ async def commands(s,key,action,data):
             alerts.pause(s)
             s["studio"]["auto"]=False
         s.update(provider=provider,model=model)
-        log(s,"Connection selected",model or "Guided mode")
+        log(s,"Connection selected",provider)
     elif action=="question":
         require(s["provider"],"Select a connection first.")
         setup=profile(data)
@@ -459,9 +482,10 @@ async def commands(s,key,action,data):
     elif action=="profile":
         require(s["provider"],"Select a connection first.")
         s["profile"]=profile(data)
+        s.pop("chatConnection", None)
         s["studio"]["named"]=True
         s["onboarding"]={}
-        log(s,"Workspace brief saved",s["profile"]["company"])
+        log(s,"Workspace brief saved","Owner settings")
     elif action=="limits":
         caps=data.get("caps")
         require(isinstance(caps,dict) and set(caps)==set(ROLES),"Check the role limits.")
@@ -477,7 +501,7 @@ async def commands(s,key,action,data):
             require(not any(c["url"]==conn["url"] for c in s["connectors"]),"Server already connected.")
             result=await connectors.browse(conn)
             s["connectors"].append(conn)
-            log(s,"MCP connected",conn["name"])
+            log(s,"MCP connected",conn["id"])
             return {"catalog":result,"id":conn["id"]}
         cid=data.get("id")
         if action=="browse":
@@ -485,17 +509,32 @@ async def commands(s,key,action,data):
             conn={"id":cid} if cid=="builtin" else pick(s["connectors"],cid)
             require(cid == "builtin" or conn.get("identity"),
                     "Remove and reconnect this older MCP server to verify its identity.")
-            return {"catalog":await connectors.browse(conn,field(data,"uri",2000,True),
-                                                      field(data,"stamp",64,True))}
+            resource = field(data, "uri", 2000, True)
+            catalog = await connectors.browse(conn, resource, field(data, "stamp", 64, True))
+            if resource:
+                catalog["preview"] = case_access.preview(session, s, conn, resource, catalog)
+            return {"catalog":catalog}
         conn=pick(s["connectors"],cid)
         s["connectors"].remove(conn)
-        log(s,"MCP disconnected",conn["name"])
+        log(s,"MCP disconnected",conn["id"])
     else:
         require(s["profile"],"Finish your security brief first.")
         if action in staff_directory.ADMIN:
             return staff_directory.administer(s, action, data, vault.header(s, key))
         if action in members.ADMIN:
             return members.administer(s, action, data)
+        if action in ("shareChecklist","inspectChecklist","revokeChecklist"):
+            return bulletin.manage(s, data, action, vault.header(s, key))
+        if action == "protectCase":
+            require(set(data) == {"rev", "id", "protection"} and data["id"], case_access.MISSING)
+            case_access.tighten(s, data)
+            return {}
+        if action == "defaultProtection":
+            require(set(data) == {"rev", "protection"}, case_access.MISSING)
+            case_access.tighten(s, data)
+            return {}
+        if action == "exportCase":
+            return case_access.export_case(s, data)
         if action == "restrictSharing":
             boundaries.restrict_sharing(s, data)
             return {}
@@ -518,6 +557,8 @@ async def commands(s,key,action,data):
             watch.startup(s,key,data)
         elif action=="notifications":
             notifications.configure(s,data)
+        elif action=="reconcileDelivery":
+            notifications.reconcile(s, data)
         elif action=="retryNotifications":
             channel=notifications.settings(s)
             require(channel and channel["attempts"]>=notifications.MAX_ATTEMPTS,"No held notifications.")
@@ -570,7 +611,7 @@ async def commands(s,key,action,data):
             if target["role"] == "chief":
                 s.pop("chatConnection", None)
             alerts.pause(s)
-            log(s,"Agent model changed",target["name"]+" · "+(value or "workspace default"))
+            log(s,"Agent model changed",target["id"])
         elif action=="configure":
             memory.configure(s,data)
         elif action=="hire":
@@ -581,7 +622,7 @@ async def commands(s,key,action,data):
             require(not any(c["agent"]==target["id"] and c["state"] not in CLOSED for c in s["cases"]),
                     "Reassign the open cases first, or replace the specialist.")
             target.update(active=False,retired=now(),reason="Released by the workspace owner")
-            log(s,"Specialist dismissed",target["name"])
+            log(s,"Specialist dismissed",target["id"])
         elif action=="replace":
             replace(s,pick(s["agents"],data.get("id")),field(data,"reason"))
         elif action=="create":
@@ -592,12 +633,14 @@ async def commands(s,key,action,data):
 
 
 def owner_view(s):
-    return dict(public(s), teamAccess=members.owner_view(s))
+    import planning
+    return dict(public(s), teamAccess=members.owner_view(s), bulletins=bulletin.view(s),
+                identityProxy=gateway.enabled(), checklistTemplates=planning.CHECKS)
 
 
 @contextmanager
 def employee_access(token, s, *, refresh=False):
-    row = members.lookup(session, token, s, refresh=refresh)
+    row = members.lookup(session, token, s, refresh=refresh) if gateway.owner(session.get("principal")) else None
     if not row:
         yield None
         return
@@ -612,7 +655,11 @@ async def employee_command(action, request, data):
     """Called under the web gate. This path never invokes owner commands or public()."""
     expire_session()
     token = request.cookies.get(COOKIE, "")
+    if not gateway.owner(session.get("principal")) or not gateway.fresh(gateway.current()):
+        return failure(members.INVALID, 401)
     if action in members.AUTH:
+        if gateway.enabled() and str(data.get("handle","")).strip().lower() != gateway.current()["login"]:
+            return failure(members.INVALID, 401)
         if not session or current(request, refresh=False):
             return failure(members.INVALID, 401)
         key = session["key"]
@@ -633,7 +680,7 @@ async def employee_command(action, request, data):
                 session.get("employees", {}).pop(members.digest(token), None)
                 response = JSONResponse({"state": members.member_view(s, row)})
                 response.set_cookie(COOKIE, members.start_session(session, row), httponly=True,
-                                    samesite="strict", max_age=members.LIFETIME)
+                                    samesite="strict", secure=gateway.enabled(), max_age=members.LIFETIME)
         failures.pop()
         return response
     clients = session.get("employees", {})
@@ -678,6 +725,10 @@ async def command(action: str, request: Request):
         async with gate:
             if action.startswith("member"):
                 return await employee_command(action, request, data)
+            if not gateway.owner(gateway.current()):
+                return failure("Owner access required.", 403)
+            if gateway.enabled() and action in ("inspectReview","issueReview","connect","signIn"):
+                return failure("This action requires the local workspace.", 403)
             if action == "inspectReview":
                 require(set(data) == {"code"}, boundaries.NO_REVIEW)
                 with closing(vault.database()) as db:
@@ -707,11 +758,19 @@ async def command(action: str, request: Request):
             with watch.mutex("writer"):
                 s=vault.load(key)
                 require(action == "revokeMember" or data.get("rev")==s["rev"],"Workspace changed. Refresh before retrying.")
+                tokens=request.headers.getlist("x-hushcrew-approval")
+                require(len(tokens)<=1,approvals.INVALID)
+                challenge=approvals.check(session,s,action,data,tokens[0] if tokens else None)
+                if challenge:
+                    # The web client explicitly asks to receive an interactive preview.
+                    status = 200 if request.headers.get("x-hushcrew-preview")=="1" else 428
+                    return JSONResponse(challenge,status_code=status)
                 memory.prepare(s)
                 recover_interrupted(s)
                 academy.curate(s)
                 try:
                     result=await commands(s,key,action,data)
+                    require(gateway.owner(gateway.current()), boundaries.DENIED)
                 finally:
                     runtime.live.clear()
                 if action not in ("models","browse") and not result.get("unchanged"):

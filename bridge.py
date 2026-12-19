@@ -1,5 +1,6 @@
 """Personalization, onboarding, the chief's conversation and bounded delegation."""
 import re
+import model_policy
 from domain import ROLES, CLOSED, active, field, require, pick, now, uid, log, month
 
 VOICES = {
@@ -54,26 +55,31 @@ def identity(s,data):
     require(voice in VOICES and type(color) is int and 0<=color<10,"Select an available voice and suit.")
     persona=dict(soul=field(data,"soul",1400,True),user=field(data,"user",1400,True),
                  voice=voice,color=color,version=a["persona"]["version"]+1)
-    former=a["name"]
     a.update(name=name,persona=persona)
     if a["role"]=="chief":
         s["studio"]["named"]=True
-    log(s,"Identity updated",f"{former} → {name} · {ROLES[a['role']][0]} · v{persona['version']}")
+    log(s,"Identity updated",f"{a['id']} · v{persona['version']}")
 
 def preferences(a):
     # Markdown remains data in the unprivileged context. No file evaluation.
     p=a["persona"]
     return {"displayName":a["name"],"SOUL.md":p["soul"],"USER.md":p["user"]}
 
+def chat_history(agent, connection):
+    return [dict(question=t["question"][:600], answer=t["answer"][:800])
+            for t in agent["thread"][-6:] if connection and t.get("chatConnection") == connection]
+
+
 def recap(s):
-    cases=[c for c in s["cases"] if c["state"] not in CLOSED]
+    import case_access
+    cases=[c for c in s["cases"] if c["state"] not in CLOSED and case_access.standard(c)]
     cases.sort(key=lambda c: ["Urgent","High","Normal","Low"].index(c["priority"]))
     team=[a for a in s["agents"] if a["active"]]
     tasks=sorted([(t["due"],c["number"]) for c in cases for t in c.get("followups",[]) if not t["done"]])
     return dict(openTasks=len(tasks),deadlines=[dict(due=d,number=n) for d,n in tasks[:6]],open=len(cases),reviews=sum(c["state"]=="Review" or any(not o["grade"] for o in c["opinions"]) for c in cases),
         top=[dict(number=c["number"],priority=c["priority"],workflow=c["group"],state=c["state"]) for c in cases[:6]],
         crew=[dict(name=a["name"],job=ROLES[a["role"]][0]) for a in team],
-        suggestions=sum(r["state"]=="Pending" for r in s["rules"]),
+        suggestions=sum(r["state"]=="Pending" and case_access.rules_allowed(s, r) for r in s["rules"]),
         remaining=max(0,s["limit"]-month(s)["runs"]))
 
 def local_answer(s,question,info,a):
@@ -158,7 +164,7 @@ async def command(s,key,action,data,infer,live):
             log(s,"Automatic team review","On" if ui["auto"] else "Off")
         elif action=="clearChat":
             a["thread"]=[]
-            log(s,"Chief chat cleared",a["name"])
+            log(s,"Chief chat cleared",a["id"])
         elif action=="chiefChat":
             question=field(data,"question",1200)
             info=recap(s)
@@ -173,12 +179,12 @@ async def command(s,key,action,data,infer,live):
                     "Use the supplied counts and case metadata. Never claim to have taken actions. Explain missing evidence. "
                     "For a review request, refer the owner to the Delegate button. Do not invent case details.")
                 answer=await infer(s,key,"chief",prompt,dict(question=question,summary=info,
-                    preferences=preferences(a),profile=s["profile"],
-                    recent=[dict(question=t["question"][:600],answer=t["answer"][:800]) for t in a["thread"][-6:] if t.get("chatConnection") == connection]), purpose="chat")
+                    preferences=preferences(a),profile=model_policy.profile_for(s),
+                    recent=chat_history(a, connection)), purpose="chat")
             add_turn(a,question,answer,memory.selected_model(s,a) if connected else "Guided")
             if connected:
                 a["thread"][-1]["chatConnection"] = connection
-            log(s,"Chief replied",a["name"])
+            log(s,"Chief replied",a["id"])
             return {"turn":a["thread"][-1]["id"]}
     return {}
 
@@ -200,7 +206,7 @@ async def arrange(s,key,case,data,team_review,save):
         except Exception:
             status="Paused"
             result["paused"]=True
-            log(s,"Automatic review paused","Open the case to resume · "+case["title"])
+            log(s,"Automatic review paused","Open the case to resume · "+case["id"])
         case["automation"]=status
     if data.get("fromChief") is True or auto:
         msg=f"SEC-{case['number']:03} · {worker['name']} · {case['group']}\n"
@@ -211,5 +217,5 @@ async def arrange(s,key,case,data,team_review,save):
         else:
             msg+="The specialist is assigned. Open the case to request a brief."
         add_turn(head,case["title"],msg,"Team review" if auto else "Delegated",case["id"])
-    log(s,"Delegated review · "+status,case["title"])
+    log(s,"Delegated review · "+status,case["id"])
     return result

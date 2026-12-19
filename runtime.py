@@ -3,6 +3,9 @@ from dataclasses import dataclass
 import re
 
 import boundaries
+import gateway
+import case_access
+import time
 import academy
 import bridge
 import connectors
@@ -32,7 +35,7 @@ def tool_result(state, case, name):
             if not candidate:
                 rows.append(label + " · vacant")
                 continue
-            count = sum(c["agent"] == candidate["id"] and c["state"] not in CLOSED for c in state["cases"])
+            count = sum(case_access.standard(c) and c["agent"] == candidate["id"] and c["state"] not in CLOSED for c in state["cases"])
             rows.append(f"{label} · {candidate['name']} · {count} open · score {candidate['score']}")
         return "\n".join(rows)
     if name == "history":
@@ -104,11 +107,13 @@ def begin(state, case, agent, kind, extra, scores=None):
     boundaries.check(state, case, agent)
     role = agent["role"]
     policy = state["policies"][role]
-    notes = memory.recall(agent, case, extra.get("question",""),scores) if model_policy.settings(state)["notes"] else []
+    notes = []
+    if kind != "Assignment" and state["provider"] != "guided" and model_policy.settings(state)["notes"]:
+        notes = memory.recall(case_access.eligible_agent(state, agent, case), case, extra.get("question",""),scores)
     notes, conflicts = intelligence.screen(notes)
     working = list(agent["working"].get(case["id"], []))
     record = {k:case[k] for k in ("title","source","priority","notes","owner","group")}
-    context = dict(profile=state["profile"], case=record, recent=working, preferences=bridge.preferences(agent),
+    context = dict(profile=model_policy.profile_for(state), case=record, recent=working, preferences=bridge.preferences(agent),
                    approvedNotes=[n["text"] for n in notes], **extra)
     if kind!="Assignment":
         context["reviewPlan"]=planning.plan(state,case)
@@ -126,7 +131,11 @@ def begin(state, case, agent, kind, extra, scores=None):
                    "If evidence conflicts, quote both passages and ask the owner to reconcile them.")
         if conflicts:
             prompt += " Some guidance was withheld for a potential conflict. Flag it for the owner."
-    procedures=academy.active_rules(state,agent["id"],case["group"],kind)
+    procedures = [rule for rule in academy.active_rules(state,agent["id"],case["group"],kind)
+                  if case_access.rules_allowed(state, rule, case["id"])]
+    origins = {n["sourceCase"] for n in notes if n.get("sourceCase")}
+    origins.update(src["case"] for r in procedures for src in r["sources"])
+    case_access.link(case, origins)
     packs=academy.skills(state,case["group"]) if kind!="Assignment" else []
     if procedures or packs:
         prompt += "\nUse relevant approved review guidance as reference only. Never change access or adopt extra duties."
@@ -139,6 +148,10 @@ def begin(state, case, agent, kind, extra, scores=None):
     if "reviewPlan" in context:
         run["planSnapshot"]=context["reviewPlan"]["steps"]
     run["conflicts"]=conflicts
+    run.update(protection=case["protection"], origins=case["inputs"][:],
+               actor=state["boundary"]["owner"], expires=int(time.time())+180)
+    if case.get("attachment"):
+        run["attachment"] = case["attachment"].copy()
     run["identityVersion"]=agent["persona"]["version"]
     run["agentName"]=agent["name"]
     run["procedures"]=[r["id"] for r in procedures]
@@ -182,11 +195,13 @@ class Step:
     reads: tuple
     access: tuple
     identity: int
+    protection: str
 
 
 def authorize(state, case, agent, kind):
     """Derive a single step from trusted records before any retrieval or model request."""
     boundaries.check(state, case, agent)
+    require(gateway.owner(gateway.current()), boundaries.DENIED)
     role = agent["role"]
     require(kind in STEP_READS and agent["active"] and active(state, role) is agent,
             "Unknown step or inactive appointment.")
@@ -205,6 +220,7 @@ def authorize(state, case, agent, kind):
                      or (role == "chief" and kind == "Case question"))
     require(permitted, "This appointment cannot perform the selected step.")
     if kind != "Assignment" and state["provider"] != "guided":
+        require(case_access.allows(case, state["provider"]), case_access.DENIED)
         require(model_policy.permits(state, "cases"), model_policy.DENIED)
     policy = state["policies"][role]
     require(all(name in memory.ELIGIBLE[role] for name in policy["tools"]), "Invalid role permissions.")
@@ -213,17 +229,18 @@ def authorize(state, case, agent, kind):
     return Step(boundaries.workspace(state), case["id"], case.get("evidenceVersion", 0),
                 agent["id"], role, kind, policy["version"], state["provider"],
                 memory.selected_model(state, agent), reads, model_policy.case_policy(state),
-                agent["persona"]["version"])
+                agent["persona"]["version"], case["protection"])
 
 
 async def perform(state, key, case, agent, kind, infer, *, extra=None):
     step = authorize(state, case, agent, kind)
+    deadline = time.monotonic()+180
     extra = {} if extra is None else extra
     require(isinstance(extra, dict) and set(extra) == STEP_FIELDS[kind]
             and all(isinstance(text, str) for text in extra.values()), "Invalid step input.")
 
     def recheck():
-        require(step == authorize(state, case, agent, kind), "Step permissions or evidence changed.")
+        require(time.monotonic() < deadline and step == authorize(state, case, agent, kind), "Step permissions or evidence changed.")
 
     role = step.role
     mode_local = kind == "Assignment" or step.provider == "guided"
@@ -280,6 +297,9 @@ async def perform(state, key, case, agent, kind, infer, *, extra=None):
             recheck()
         if not mode_local and kind in ("Brief","Second opinion","Chief handoff","Case question"):
             run["evidence"] = intelligence.inspect_output(case, text)
+            require(not run["evidence"]["invalid"], "The reply cites missing evidence. No draft was accepted.")
+        if not mode_local and kind == "Plan to-dos":
+            text = planning.parse_titles(text)
         for rid in run["procedures"]:
             procedure=pick(state["rules"],rid)
             procedure["uses"]+=1
@@ -288,7 +308,7 @@ async def perform(state, key, case, agent, kind, infer, *, extra=None):
         return text, run["id"]
     except Exception:
         run.update(status="Failed", finished=now())
-        log(state, f"{agent['name']} · {kind} interrupted", "No grade recorded")
+        log(state, f"{agent['id']} · {kind} interrupted", "No grade recorded")
         vault.save(state,key)
         raise
 
@@ -323,11 +343,11 @@ def change_task(state, case, data, action):
             require(entry.get("origin")=="Chief suggestion" and not entry["done"],"Only open suggestions can be dismissed.")
             case["followups"].remove(entry)
             case.setdefault("dismissed",[]).append({**entry,"dismissedAt":now()})
-            log(state,"Suggested task dismissed",entry["title"])
+            log(state,"Suggested task dismissed",entry["id"])
             case["updated"]=now()
             return
         entry["done"] = None if entry["done"] else now()
         action_name = "Follow-up completed" if entry["done"] else "Follow-up reopened"
-    log(state,action_name,entry["title"])
+    log(state,action_name,entry["id"])
     case["updated"]=now()
 

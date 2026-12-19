@@ -36,6 +36,8 @@ def offline(s):
     # Work only on a detached copy. Preserve queue consent scopes for reconciliation.
     if "boundary" not in s:
         boundaries.migrate(s)
+    import case_access
+    case_access.initialize(s)
     boundaries.validate(s)
     boundaries.suspend(s)
     queue=s["private"].get("watch",{}).get("queue",[])

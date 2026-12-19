@@ -11,6 +11,8 @@ from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 import boundaries
+import case_access
+import bulletin
 import staff_directory
 from domain import initial, require, Problem
 from start import workspace_dir
@@ -117,6 +119,7 @@ def read(blob, key):
     except (InvalidTag, ValueError):
         raise Problem("Couldn’t unlock this workspace. Check your passphrase.") from None
     if scoped:
+        case_access.initialize(state)
         boundaries.validate(state)
         require(hmac.compare_digest(header(state, key), blob[:offset]), boundaries.DENIED)
     return state
@@ -139,10 +142,12 @@ def save(state, key):
     with closing(database()) as db, db:
         db.execute("BEGIN IMMEDIATE")
         boundaries.sync_reviews(db, snapshot)
+        bulletin.sync(db, snapshot)
         staff_directory.publish(db, snapshot)
         result = db.execute("UPDATE vault SET payload=?,version=? WHERE id=1 AND version=? "
                             "AND substr(payload,1,?)=?",
                             (tag + seal(snapshot, key), prev+1, prev, len(tag), tag))
         require(result.rowcount == 1, "Workspace changed elsewhere. Reload before trying again.")
     state["private"]["reviews"] = snapshot["private"]["reviews"]
+    state["private"]["bulletins"] = snapshot["private"]["bulletins"]
     state["rev"] = prev+1

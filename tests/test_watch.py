@@ -1,6 +1,7 @@
 """Background review integration tests. Only disposable data and mock network responses."""
 import asyncio
 import json
+import owner_client
 import os
 from pathlib import Path
 import tempfile
@@ -48,7 +49,7 @@ class Watch(unittest.TestCase):
         return vault.load(self.key)
 
     def post(self,action,expected=200,**data):
-        r=self.client.post("/api/"+action,json={"rev":self.load()["rev"],**data})
+        r=owner_client.submit(self.client, action, {"rev":self.load()["rev"],**data})
         self.assertEqual(r.status_code,expected,r.text[:150])
         return r.json()
 
@@ -498,6 +499,39 @@ class Watch(unittest.TestCase):
         self.assertNotIn("fictional_token",str(self.load()))
         self.assertFalse(notifications.settings(self.load()))
 
+    def test_uncertain_delivery_survives_restart_and_requires_current_decision(self):
+        self.post("notifications",enabled=True,url="https://hooks.slack.com/services/A/B/example")
+        self.event("delivery","Urgent")
+        with patch("notifications.deliver",return_value=False):
+            self.cycle()
+        attempts=[]
+        def interrupted(request):
+            attempts.append(request)
+            self.assertTrue(notifications.status(self.load())["uncertain"])
+            raise httpx.ReadTimeout("Interrupted")
+        mock=httpx.MockTransport(interrupted)
+        self.assertTrue(asyncio.run(notifications.deliver(self.load(),self.key,mock)))
+        persisted=self.load()
+        delivery=notifications.status(persisted)["uncertain"]
+        self.assertFalse(asyncio.run(notifications.deliver(persisted,self.key,mock)))
+        self.assertEqual(len(attempts),1)
+        self.post("reconcileDelivery",id="stale",decision="retry",expected=400)
+        self.post("reconcileDelivery",id=delivery["id"],decision="delivered")
+        self.post("reconcileDelivery",id=delivery["id"],decision="retry",expected=400)
+        self.assertFalse(notifications.pending(self.load()))
+
+    def test_held_retry_rechecks_case_protection(self):
+        self.post("notifications",enabled=True,url="https://hooks.slack.com/services/A/B/example")
+        self.event("delivery","Urgent")
+        with patch("notifications.deliver",return_value=False):
+            self.cycle()
+        mock=httpx.MockTransport(lambda request:httpx.Response(503))
+        self.assertTrue(asyncio.run(notifications.deliver(self.load(),self.key,mock)))
+        s=self.load()
+        self.post("reconcileDelivery",id=notifications.status(s)["uncertain"]["id"],decision="retry")
+        self.post("protectCase",id=s["cases"][0]["id"],protection="Local")
+        self.assertFalse(notifications.pending(self.load()))
+
     def test_rate_limit_and_hold(self):
         self.event("current","Urgent")
         self.cycle()
@@ -508,12 +542,12 @@ class Watch(unittest.TestCase):
         for attempt in range(4):
             cfg=notifications.settings(s)
             cfg["next"]=0
-            self.assertTrue(asyncio.run(notifications.deliver(s,mock)))
+            self.assertTrue(asyncio.run(notifications.deliver(s,self.key,mock)))
             self.assertGreater(cfg["next"],time.time()+330)
-            self.assertFalse(asyncio.run(notifications.deliver(s,mock)))
+            self.assertFalse(asyncio.run(notifications.deliver(s,self.key,mock)))
         cfg["next"]=0
         self.assertTrue(notifications.status(s)["blocked"])
-        self.assertFalse(asyncio.run(notifications.deliver(s,mock)))
+        self.assertFalse(asyncio.run(notifications.deliver(s,self.key,mock)))
         vault.save(s,self.key)
         self.post("retryNotifications")
         self.assertFalse(notifications.status(self.load())["blocked"])

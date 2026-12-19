@@ -60,12 +60,25 @@ def owner_checks(s,c):
     c["checkedVersion"]=version
 
 
+def parse_titles(text):
+    import json
+    from domain import Problem, require
+    try:
+        titles=json.loads(text)
+    except (ValueError,RecursionError):
+        raise Problem("The model returned an invalid task list. No tasks were added.")
+    require(isinstance(titles,list) and 1<=len(titles)<=3 and
+            all(isinstance(t,str) and 0<len(t.strip())<=160 and t.isprintable()
+                and "://" not in t and not any(0xD800<=ord(a)<=0xDFFF for a in t)
+                for t in titles),"Check the model’s task list. No tasks were added.")
+    return titles
+
+
 async def add_tasks(s,key,c,infer):
     """Use the model for titles only. Scope, due dates and ownership stay server-side."""
-    import json
     import runtime
     from datetime import datetime, timedelta, timezone
-    from domain import Problem, require
+    from domain import require
     version=c.get("evidenceVersion",0)
     require(not any(t.get("plannedVersion")==version for t in c["followups"]),
             "This evidence version already has a plan. Add a follow-up or new evidence.")
@@ -75,15 +88,7 @@ async def add_tasks(s,key,c,infer):
                 if c.get("automation") else "Record the review decision and cite the supporting evidence"]
     else:
         head=active(s,"chief")
-        text,source=await runtime.perform(s,key,c,head,"Plan to-dos",infer)
-        try:
-            titles=json.loads(text)
-        except (ValueError,RecursionError):
-            raise Problem("The model returned an invalid task list. No tasks were added.")
-        require(isinstance(titles,list) and 1<=len(titles)<=3 and
-                all(isinstance(t,str) and 0<len(t.strip())<=160 and t.isprintable()
-                    and "://" not in t and not any(0xD800<=ord(a)<=0xDFFF for a in t)
-                    for t in titles),"Check the model’s task list. No tasks were added.")
+        titles,source=await runtime.perform(s,key,c,head,"Plan to-dos",infer)
     existing={t["title"].casefold() for t in c["followups"]}
     today=datetime.now(timezone.utc).date()
     due=today+timedelta(days={"Urgent":0,"High":1,"Normal":3,"Low":7}[c["priority"]])

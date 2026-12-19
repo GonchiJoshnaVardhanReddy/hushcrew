@@ -69,7 +69,7 @@ def evidence(case):
 
 def inspect_output(case, text):
     entries = evidence(case)
-    refs = set(re.findall(r"\[(E[0-9]{1,12})\]", text))
+    refs = set(re.findall(r"\[(E[0-9]+)\]", text))
     exact = sorted(refs & entries.keys())
     missing = sorted(refs - entries.keys())
     return dict(version=case.get("evidenceVersion",0)+1, source=case["source"],
@@ -124,7 +124,7 @@ def mark_due(state, today=None):
         for task in c.get("followups",[]):
             if not task["done"] and task["due"] < today and not task.get("reminded"):
                 task["reminded"] = today
-                log(state,"Overdue follow-up",f"SEC-{c['number']:03} · {task['title']}")
+                log(state,"Overdue follow-up",f"SEC-{c['number']:03} · {task['id']}")
                 count += 1
     return count
 

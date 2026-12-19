@@ -25,7 +25,7 @@ function monitorCard(full=false){
   if(!o?.health)return "";
   const h=o.health,first=o.attention[0],canStart=state.studio?.continuous||state.alertSources.some(x=>x.enabled)||o.connected;
   if(!full&&!o.enabled&&!first&&!o.held.length)return "";
-  const warnings=[h.queueOverdue?h.queueOverdue+" overdue before assignment":"",h.backupError?"Recovery copy failed":"",o.slack?.blocked?"Slack delivery held":o.slack?.attempts?"Slack retry scheduled":"",h.invalid?h.invalid+" file errors":"",h.pagerError?"PagerDuty unavailable":"",h.capacity?"Queue or page limit reached":"",
+  const warnings=[h.queueOverdue?h.queueOverdue+" overdue before assignment":"",h.backupError?"Recovery copy failed":"",o.slack?.uncertain?"Check Slack delivery":o.slack?.blocked?"Slack delivery held":o.slack?.attempts?"Slack retry scheduled":"",h.invalid?h.invalid+" file errors":"",h.pagerError?"PagerDuty unavailable":"",h.capacity?"Queue or page limit reached":"",
     h.suspended?h.suspended+" queued alerts paused":"",o.held.length?o.held.length+" reviews on hold":"",
     o.enabled&&!canStart?"Reconnect a source":"",o.attention.filter(x=>x.overdue).length?o.attention.filter(x=>x.overdue).length+" overdue":""].filter(Boolean);
   const rows=full?o.attention.slice(0,5):o.attention.slice(0,1);
@@ -48,6 +48,10 @@ function slackDialog(){
   dialog("Slack notifications",`<div class="stack">
     <p>Send case numbers and status labels for new urgent, overdue and held alerts while background monitoring runs. Titles, evidence and customer names stay out of the message.</p>
     ${x.enabled?`<p>${x.sent} updates sent · ${x.pending} pending · ${x.attempts} failed attempts</p>
+    ${x.uncertain?`<b>Delivery unconfirmed · ${when(x.uncertain.at)}</b>
+      <p>Check Slack for these updates before retrying. A retry may duplicate a delivered message.</p>
+      ${x.uncertain.events.map(([id,event])=>`<small>${caseNumber(state.cases.find(c=>c.id===id))} · ${safe(event)}</small>`).join("")}
+      <div class="actions">${btn("markSent","Already delivered","","primary",x.uncertain.id)}${btn("allowRetry","Allow retry","","secondary",x.uncertain.id)}</div>`:""}
     <div class="wing">${x.blocked?btn("retryNotifications","Retry held updates","","primary"):""}${btn("removeSlack","Disconnect")}</div>`:
     `<form data-form="notifications">${input("url","Incoming webhook URL","https://hooks.slack.com/services/…","",512,'type="password" autocomplete="off"')}
     <small>Use an approved Slack channel. The URL is stored in your encrypted workspace. Only future cases are eligible. Connecting sends no test message.</small>
@@ -113,6 +117,8 @@ async function glassAction(action,id){
   switch(action){
     case "slack":slackDialog();break;
     case "removeSlack":await post("notifications",{enabled:false});panel.close();render();break;
+    case "markSent":case "allowRetry":
+      await post("reconcileDelivery",{id,decision:action==="markSent"?"delivered":"retry"});panel.close();render();break;
     case "retryNotifications":await post(action);panel.close();render();break;
     case "showSignIn":
       dialog("Restart after Windows sign-in?",`<p>Windows will protect a copy of the workspace key for your account. Anyone with access to this Windows session could access workspace data. Use a private, trusted computer.</p>

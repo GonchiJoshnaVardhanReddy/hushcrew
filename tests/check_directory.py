@@ -1,5 +1,6 @@
 """End-to-end checks against disposable private, East, West and independent servers."""
 from contextlib import ExitStack
+import owner_client
 import os
 from pathlib import Path
 import socket
@@ -51,7 +52,7 @@ def start(stack, folder, branch):
 
     def send(action, **data):
         rev = owner.get("/api/state").json().get("rev")
-        response = owner.post("/api/"+action, json=dict(rev=rev, **data))
+        response = owner_client.submit(owner, action, dict(rev=rev, **data))
         assert response.is_success, (action, response.status_code)
         return response.json()
 
@@ -70,6 +71,7 @@ def start(stack, folder, branch):
 def settings(browser, client):
     tab = browser.new_page(viewport={"width": 390, "height": 844}, reduced_motion="reduce")
     tab.set_default_timeout(6500)
+    tab.on("dialog",lambda dialog:dialog.accept())
     address = str(client.base_url)
     tab.context.add_cookies([dict(name=k, value=v, url=address) for k,v in client.cookies.items()])
     tab.goto(address)
@@ -83,6 +85,39 @@ def action(tab, key):
     tab.locator(f'[data-act="{key}"]').first.click()
 
 
+def check_sharing(browser, east, west, independent):
+    sender = settings(browser, east)
+    sender.locator('[data-act="nav"][data-id="cases"]').first.evaluate("el=>el.click()")
+    action(sender, "case")
+    action(sender, "publishCheck")
+    form = sender.locator('form[data-form="shareChecklist"]')
+    assert "east confidential" not in form.inner_text()
+    form.locator('[name="destination"]').fill("west/soc")
+    form.locator('[type="checkbox"]').check()
+    form.locator('[type="submit"]').click()
+    ticket = sender.locator("#check-code").input_value()
+    assert "confidential" not in ticket
+    action(sender, "close")
+    receiver = settings(browser, west)
+    action(receiver, "openCheck")
+    form = receiver.locator('form[data-form="inspectChecklist"]')
+    form.locator('[name="code"]').fill(ticket)
+    form.locator('[type="submit"]').click()
+    receiver.get_by_text("Match the access request to a dated approval and expiry", exact=True).wait_for()
+    assert "east confidential" not in receiver.content()
+    assert receiver.evaluate("document.documentElement.scrollWidth<=innerWidth")
+    def refused(owner):
+        rev = owner.get("/api/state").json()["rev"]
+        assert owner.post("/api/inspectChecklist", json=dict(code=ticket, rev=rev)).status_code == 400
+    refused(independent)
+    sender.locator('[data-act="nav"][data-id="settings"]').first.evaluate("el=>el.click()")
+    action(sender, "revokeChecklist")
+    sender.locator('[data-act="revokeChecklist"]').wait_for(state="detached")
+    refused(west)
+    sender.close()
+    receiver.close()
+
+
 def run():
     with ExitStack() as stack:
         folder = stack.enter_context(tempfile.TemporaryDirectory())
@@ -93,6 +128,7 @@ def run():
         p = stack.enter_context(sync_playwright())
         browser = p.chromium.launch(executable_path=os.environ.get("CHROME"), args=["--no-sandbox"])
         stack.callback(browser.close)
+        check_sharing(browser, east[0], west[0], other[0])
         central = settings(browser, main)
         for ix, (owner, _, _) in enumerate([east, west]):
             tab = settings(browser, owner)
@@ -134,6 +170,16 @@ def run():
         policy.wait_for(state="detached")
         assert local.locator('[data-act="newReview"]').count() == 0
         assert other[1].get("/api/state").json()["member"]["task"] is None
+        local.locator('[data-act="nav"][data-id="cases"]').first.evaluate("el=>el.click()")
+        action(local, "case")
+        action(local, "tighten")
+        form = local.locator('form[data-form="protectCase"]')
+        form.locator('[name="protection"]').select_option("Sealed")
+        form.locator('[type="checkbox"]').check()
+        form.locator('[type="submit"]').click()
+        local.get_by_text("Sealed protection", exact=True).wait_for()
+        assert local.locator('[data-act="export"]').count() == 0
+        print("PASS named checklist sharing and revocation, sealed evidence")
         print("PASS four local servers, mobile directory, active and unclaimed links revoked, independent login retained")
 
 

@@ -94,7 +94,7 @@ def hire(s, role, why):
     import bridge
     bridge.ensure(agent)
     s["agents"].append(agent)
-    log(s, f"{name} joined as {ROLES[role][0]}", why)
+    log(s, "Role appointed · " + ROLES[role][0], agent["id"])
     return agent
 
 
@@ -105,7 +105,7 @@ def replace(s, agent, reason):
     for case in s["cases"]:
         if case["agent"] == agent["id"] and case["state"] not in CLOSED:
             case["agent"] = successor["id"]
-    log(s, f"{successor['name']} replaced {agent['name']}", reason)
+    log(s, f"{successor['id']} replaced {agent['id']}", "Owner decision")
     return successor
 
 
@@ -123,7 +123,7 @@ def reserve(s, role, model=None):
     allocate(s,usage)
     usage["runs"] += 1
     usage["roles"][role] = runs + 1
-    log(s, "Model request reserved", ROLES[role][0] + " · " + (model or s["model"]))
+    log(s, "Model request reserved", ROLES[role][0])
 
 
 def profile(data):
@@ -134,7 +134,7 @@ def profile(data):
 
 def initial():
     import boundaries
-    s = dict(boundary=boundaries.identity(), rev=0, profile={}, provider="", model="", usage={}, limit=100, cases=[],
+    s = dict(protectionVersion=1, defaultProtection="Standard", boundary=boundaries.identity(), rev=0, profile={}, provider="", model="", usage={}, limit=100, cases=[],
              agents=[], log=[], connectors=[], caps={k: 40 for k in ROLES}, private={},
              onboarding={}, welcomed=False)
     hire(s, "chief", "Workspace created")
@@ -190,7 +190,7 @@ def assignment(s, case, role, method, run_id=None):
                                   text=f"{agent['name']} · {ROLES[role][0]}", grade=None))
     remember(chief,case,"Assignment",case["decisions"][-1]["text"])
     remember(agent,case,"Assignment",f"{case['title']} · owner {case['owner']}")
-    log(s, f"{chief['name']} assigned {agent['name']}", case["title"])
+    log(s, f"{chief['id']} assigned {agent['id']}", case["id"])
 
 
 def local_draft(case, role):
@@ -227,7 +227,7 @@ def review(s, case, data):
     remember(agent,case,"Human feedback",verdict + " · " + note)
     if kind == "work" and case["state"] not in CLOSED:
         case["state"] = "Ready" if verdict == "correct" else "Assigned"
-    log(s, f"{agent['name']} · {OUTCOMES[verdict]:+d} points", case["title"] + " · " + note)
+    log(s, f"{agent['id']} · {OUTCOMES[verdict]:+d} points", case["id"])
 
 
 def resolve(s, case, data):
@@ -249,7 +249,7 @@ def resolve(s, case, data):
     case.setdefault("signoffs", []).append(dict(outcome=outcome, detail=detail, evidence=evidence,
                  by=field(data,"signer",100), recordedBy=s["profile"]["name"], at=now()))
     case["state"] = outcome if outcome in CLOSED else "Assigned"
-    log(s, outcome, case["title"])
+    log(s, outcome, case["id"])
 
 
 def check_model(value):

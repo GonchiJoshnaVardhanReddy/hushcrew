@@ -1,5 +1,6 @@
 """Named local accounts. A grant covers one version of one object, never the owner API."""
 import hashlib
+import gateway
 import json
 import secrets
 import time
@@ -119,7 +120,7 @@ def administer(state, action, data):
             return directory.request(state, row)
         if action == "revokeMember":
             rows.remove(row)
-            log(state, "Employee access revoked", row["handle"] + " · " + row["id"])
+            log(state, "Employee access revoked", row["id"])
             return {}
         require(action == "assignMember" and "verifier" in row, "Revoke this invitation and create a new one.")
     role, target = field(data, "role"), field(data, "target")
@@ -132,7 +133,7 @@ def administer(state, action, data):
         row["role"] = role
     row.update(target=target, binding=binding, grant=uid(), completed=False)
     log(state, "Employee invited" if result else "Employee reassigned",
-        f"{row['handle']} · {row['id']} · {role} · {target}")
+        f"{row['id']} · {role} · {target}")
     return result
 
 
@@ -156,7 +157,7 @@ def authenticate(state, action, data):
         salt = secrets.token_hex(16)
         row.update(salt=salt, verifier=verifier(password, salt))
         del row["invitation"], row["expires"]
-        log(state, "Employee account activated", row["handle"] + " · " + row["id"])
+        log(state, "Employee account activated", row["id"])
     else:
         # Equal password work for unknown, pending and registered logins.
         candidate = verifier(password, (row or {}).get("salt", "00"*16))
@@ -177,7 +178,7 @@ def start_session(session, row):
     token = secrets.token_urlsafe(32)
     clients = session.setdefault("employees", {})
     stamp = time.monotonic()
-    clients[digest(token)] = dict(id=row["id"], grant=row["grant"], scope=row["spaceId"],
+    clients[digest(token)] = dict(principal=gateway.current(), id=row["id"], grant=row["grant"], scope=row["spaceId"],
                                   idle=stamp+IDLE, end=stamp+LIFETIME)
     return token
 
@@ -187,7 +188,7 @@ def lookup(session, token, state, *, refresh=False):
     ref = digest(token)
     ticket = clients.get(ref)
     stamp = time.monotonic()
-    if not ticket:
+    if not ticket or ticket.get("principal") != gateway.current():
         return None
     if stamp < min(ticket["idle"], ticket["end"], session["until"]):
         for row in state["private"].get("members", []):
@@ -230,4 +231,4 @@ async def decide(state, row, action, data):
         entry.update(decision="Disconnected", label="Slack")
     row["completed"] = True
     state["private"].setdefault("memberHistory", []).insert(0, entry)
-    log(state, "Employee decision", f"{row['handle']} · {row['id']} · {entry['label']} · {entry['decision']}")
+    log(state, "Employee decision", f"{row['id']} · {entry['label']} · {entry['decision']}")

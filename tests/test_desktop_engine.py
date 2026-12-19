@@ -28,6 +28,38 @@ class DesktopTests(unittest.TestCase):
                 self.assertEqual(workspace_dir(),home/"custom")
         self.assertEqual(vault.CONTEXT,b"wardline-local-v1")
 
+    def test_desktop_pipe_sealed_export_and_approval(self):
+        with tempfile.TemporaryDirectory() as root:
+            env = dict(os.environ, HUSHCREW_DIR=root)
+            worker = Path(__file__).resolve().parents[1]/"engine.py"
+            with subprocess.Popen([sys.executable,"-E","-s","-B",worker], stdin=subprocess.PIPE,
+                                  stdout=subprocess.PIPE, text=True, env=env) as proc:
+                def send(action, data, **extra):
+                    proc.stdin.write(json.dumps(dict(action=action,data=data,**extra))+"\n")
+                    proc.stdin.flush()
+                    while True:
+                        message=json.loads(proc.stdout.readline())
+                        if "result" in message:
+                            return message["result"]
+                try:
+                    s=send("unlock",dict(create=True,password="disposable local passphrase"))["state"]
+                    s=send("provider",dict(provider="guided",rev=s["rev"]))["state"]
+                    s=send("profile",dict(name="Sam",company="Example",job="SOC",business="Test",
+                                          focus="Approvals",rev=s["rev"]))["state"]
+                    response=send("create",dict(title="Evidence",group="Access review",notes="Example",
+                                  priority="Normal",owner="Sam",source="Register",auto=False,rev=s["rev"]))
+                    cid,rev=response["case"],response["state"]["rev"]
+                    self.assertIn("record",send("exportCase",dict(id=cid,version=0,rev=rev)))
+                    rev=send("state",{})["rev"]
+                    payload=dict(id=cid,rev=rev,protection="Sealed")
+                    preview=send("protectCase",payload)
+                    s=send("protectCase",payload,approval=preview["approval"])["state"]
+                    self.assertEqual(s["cases"][0]["protection"],"Sealed")
+                    self.assertIn("error",send("exportCase",dict(id=cid,version=0,rev=s["rev"])))
+                finally:
+                    proc.stdin.close()
+                    proc.wait(timeout=15)
+
     def test_worker_ignores_occupied_dashboard_port(self):
         with tempfile.TemporaryDirectory() as root,socket.socket() as reserved:
             reserved.bind(("127.0.0.1",0))

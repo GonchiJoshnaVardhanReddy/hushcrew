@@ -37,12 +37,12 @@ document.addEventListener("change",e=>{
   }
 });
 function shareableCases(){
-  return state.cases.filter(c=>c.sharing!=="Owner");
+  return state.cases.filter(c=>c.protection==="Standard"&&c.sharing!=="Owner");
 }
 function sharingDialog(){
   dialog("Evidence sharing",`<form data-form="restrictSharing">
     ${select("id","Case",shareableCases().map(c=>[c.id,caseNumber(c)+" · "+c.title]))}
-    <p>This permanently disables case codes, employee review and delegation of linked proposals. It won’t stop agent work, model requests or notifications.</p>
+    <p>This permanently disables case codes, exports, employee review and delegation of linked proposals, including cases that used this evidence as guidance. It won’t stop agent work, model requests or notifications.</p>
     <label class="check"><input type="checkbox" required> I understand past copies and decisions remain.</label>
     ${send("Disable evidence sharing")}</form>`);
 }
@@ -133,8 +133,51 @@ function employeeWorkspace(m){
     <small>One assignment · Your session ends after 15 minutes of inactivity or one hour in total.</small></div>`;
 }
 
+const protectionChoices=[["Standard","Standard · workspace permissions"],["Local","Local · Guided or local Ollama"],["Sealed","Sealed · Guided only"]];
+function protectSelect(value,minimum){
+  return select("protection","Case protection",protectionChoices.slice(protectionChoices.findIndex(([k])=>k===minimum)),value);
+}
+function caseControls(c){
+  const share=c.sharing!=="Owner"&&c.protection==="Standard";
+  return `<hr><b>${safe(c.protection)} protection</b>
+    ${c.attachment?"<small>Includes a verified MCP preview. Treat its contents as untrusted.</small>":""}
+    <div class="actions">${c.protection!=="Sealed"?btn("tighten","Tighten protection","","bare",c.id):""}
+    ${share?btn("export","Export evidence","","bare"):""}
+    ${share&&state.boundary.branch!=="private"?btn("publishCheck","Share checklist","","bare",c.id):""}</div>
+    ${!share?"<small>Owner only · Sharing and export unavailable</small>":""}`;
+}
+function protectionPanel(){
+  return `<section class="card"><div class="bar"><h2>Case protection</h2></div><div class="pad">
+    <form data-form="defaultProtection">${protectSelect(state.defaultProtection,"Standard")}
+    <small>Minimum for new cases and alerts. Local and Sealed keep evidence out of cloud models, shared reviews, downloads and Slack. An incompatible model pauses review.</small>
+    ${send("Save minimum")}</form>
+    ${state.boundary.branch==="private"?"":`<h3>Branch checklists</h3>
+    <p>Share a standard workflow check from its case. Codes expire after 15 minutes.</p>
+    ${btn("openCheck","Open a checklist")}
+    ${state.bulletins.map(item=>`<div class="employee-row"><div><b>${safe(item.destination)}</b>
+    <small>${caseNumber(state.cases.find(c=>c.id===item.case))} · Until ${when(new Date(item.expires*1000).toISOString())}</small></div>
+    ${btn("revokeChecklist","Revoke","","secondary",item.id)}</div>`).join("")}`}</div></section>`;
+}
 async function employeeClick(action,id){
   switch(action){
+    case "tighten":{
+      const c=state.cases.find(c=>c.id===id),next=c.protection==="Local"?"Sealed":"Local";
+      dialog("Tighten protection",`<form data-form="protectCase" data-id="${safe(id)}">${protectSelect(next,next)}
+        <p>This also restricts cases that used this case’s notes or procedures. Shared reviews and exports stop. Previously sent copies remain outside Hushcrew.</p>
+        <label class="check"><input required type="checkbox"> I understand this cannot be undone.</label>${send("Apply protection")}</form>`);break;
+    }
+    case "publishCheck":{
+      const c=state.cases.find(c=>c.id===id);
+      dialog("Share checklist",`<form data-form="shareChecklist" data-id="${safe(id)}">
+        ${input("destination","Destination branch / department","west/soc","",65)}
+        <p>Only this workflow and its fixed check will be visible for 15 minutes.</p>
+        <b>${safe(c.group)}</b><p>${safe(state.checklistTemplates[c.group])}</p>
+        <label class="check"><input required type="checkbox"> I approve this checklist and destination.</label>
+        ${send("Create code")}</form>`);break;
+    }
+    case "openCheck":
+      dialog("Open a checklist",`<form data-form="inspectChecklist">${input("code","Checklist code","HC2…","",140)}${send("View checklist")}</form>`);break;
+    case "revokeChecklist":await post(action,{id});render();tell("Checklist revoked.");break;
     case "sharingDialog":sharingDialog();break;
     case "newLink":linkForm();break;
     case "linkAccount":{
@@ -182,6 +225,22 @@ async function employeeClick(action,id){
 }
 
 async function employeeSubmit(form,action,data){
+  if(action==="protectCase"||action==="defaultProtection"){
+    if(action==="protectCase")data.id=form.dataset.id;
+    await post(action,data);panel.close();render();tell("Case protection saved.");return true;
+  }
+  if(action==="shareChecklist"){
+    const id=form.dataset.id,workflow=state.cases.find(c=>c.id===id).group;
+    const {code}=await post(action,{id,workflow,destination:data.destination.trim()});
+    render();
+    dialog("Checklist code",`<label>Copy code for ${safe(data.destination)}<input id="check-code" readonly value="${safe(code)}"></label>
+      <p>Share privately with the destination owner. Revoke in Settings → Case protection.</p>${btn("close","Done")}`);
+    $("#check-code").select();return true;
+  }
+  if(action==="inspectChecklist"){
+    const {bulletin:b}=await post(action,{code:data.code.trim()});
+    dialog("Branch checklist",`<b>${safe(b.workflow)}</b><p>${safe(b.check)}</p><small>Expires ${when(new Date(b.expires*1000).toISOString())}</small>${btn("close","Done")}`);return true;
+  }
   if(action==="approveLink"){
     if(data.id==="new")delete data.id;
     await post(action,data);panel.close();render();tell("Branch link approved.");return true;

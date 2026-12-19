@@ -1,4 +1,5 @@
 """Run with python -m unittest discover -s tests. No external services are used."""
+import owner_client
 import os
 import json
 import alerts
@@ -41,7 +42,7 @@ class Workspace(unittest.TestCase):
         self.post("profile",**data)
 
     def post(self,action,expect=200,**payload):
-        response=self.client.post("/api/"+action,json={"rev":self.state.get("rev"),**payload})
+        response=owner_client.submit(self.client, action, {"rev":self.state.get("rev"),**payload})
         self.assertEqual(response.status_code,expect,response.text[:250])
         result=response.json()
         self.state=result.get("state") or self.client.get("/api/state").json()
@@ -156,7 +157,9 @@ class Workspace(unittest.TestCase):
             self.post("remember",id=who,text=text,scope="Access review")
         self.post("limits",limit=10,caps=self.state["caps"],allocation=dict(enabled=True,cents=5,perCall=5))
         with patch("providers.complete",return_value=("Pending [E1] [E77]",10)) as model:
-            self.post("draft",id=case)
+            self.post("draft",id=case,expect=400)
+            self.assertFalse(self.state["cases"][0]["work"])
+            self.assertEqual(self.state["runs"][0]["status"],"Failed")
             ctx=model.call_args.args[2]
             self.assertEqual(ctx["approvedNotes"],[])
             self.assertEqual(ctx["case"]["evidence"],{"E1":"Missing owner reply"})

@@ -1,5 +1,6 @@
 """Exercise the real web flow with a disposable local workspace, no external services."""
 import os
+import json
 import socket
 import subprocess
 import sys
@@ -35,6 +36,7 @@ def exercise(url):
                 if width!=1024:shot(name+("-mobile" if width==390 else ""))
                 assert tab.evaluate("document.documentElement.scrollWidth<=innerWidth"),(name,width)
             tab.set_viewport_size(dict(width=1366,height=780))
+        tab.on("dialog",lambda dialog:dialog.accept())
         def action(a,id=None):
             get('[data-act="'+a+'"]'+('' if id is None else '[data-id="'+id+'"]')).first.click()
         def submit(key):
@@ -92,6 +94,10 @@ def exercise(url):
             submit("create")
             get(".case-tabs").wait_for()
             inspect("case")
+            with tab.expect_download() as download:
+                action("export")
+            projection=json.loads(download.value.path().read_text())
+            assert projection["protection"]=="Standard" and "work" not in projection and "agent" not in projection
             get('[data-act="grade"][data-id^="work."]').first.click()
             assert "strike" not in get('form[data-form="review"]').inner_text().lower()
             get('[name="verdict"]').select_option("error")

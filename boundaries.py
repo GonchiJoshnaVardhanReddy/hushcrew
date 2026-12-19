@@ -11,6 +11,7 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 from domain import Problem, field, log, pick, require, uid
 from start import location
+import case_access
 
 SCHEMA = 2
 DENIED = "Workspace scope is missing or does not match. Open the original workspace."
@@ -42,6 +43,7 @@ def validate(state):
     """Reject mixed partitions before making any portion available to a caller."""
     import members, model_policy
     model_policy.settings(state)
+    case_access.validate(state)
     scope = workspace(state)
     members.validate(state, scope)
     cases = {c["id"] for c in state["cases"]}
@@ -63,7 +65,9 @@ def validate(state):
             require(set(agent.get(kind, {})) <= cases, DENIED)
         for note in agent.get("lessons", ()):
             check(state, note)
-            if note.get("source") != "Owner note":
+            if note.get("source") == "Owner note":
+                require(not note.get("sourceCase"), DENIED)
+            else:
                 require(note.get("sourceCase") in cases, DENIED)
     for run in state.get("runs", ()):
         # Assignment can be checkpointed before the new case has been committed.
@@ -74,6 +78,7 @@ def validate(state):
     check(state, *queue)
     require(all(row.get("scope") for row in queue), DENIED)
     check(state, *state["private"].get("reviews", ()))
+    check(state, *state["private"].get("bulletins", ()))
 
 
 def suspend(state):
@@ -81,6 +86,7 @@ def suspend(state):
     config = state["private"].get("watch", {})
     config.pop("generation", None)
     state["private"].pop("reviews", None)
+    state["private"].pop("bulletins", None)
     state["private"].pop("members", None)
     for row in config.get("queue", []):
         row["pendingConsent"] = True
@@ -127,12 +133,13 @@ def migrate(state):
                     continue
                 note["sourceCase"] = numbers[source]
             note["spaceId"] = scope
+    case_access.initialize(state)
     validate(state)
     log(state, "Private workspace upgraded", "Review source permissions before resuming monitoring.")
 
 
 def can_delegate(case):
-    return case.get("sharing", "Delegatable") == "Delegatable"
+    return case_access.standard(case) and case.get("sharing", "Delegatable") == "Delegatable"
 
 
 def restrict_sharing(state, data):
@@ -140,6 +147,7 @@ def restrict_sharing(state, data):
     check(state, case)
     require(can_delegate(case), "Evidence sharing is already disabled.")
     case["sharing"] = "Owner"
+    case_access.propagate(state)
     log(state, "Evidence sharing disabled", f"SEC-{case['number']:03}")
 
 
@@ -174,7 +182,7 @@ def issue(state, data, tag):
                         version=case.get("evidenceVersion", 0), digest=hashlib.sha256(key).hexdigest(),
                         payload=sealed.hex()))
     state["private"]["reviews"] = reviews
-    log(state, "Read-only case access granted", f"SEC-{case['number']:03} · {name}")
+    log(state, "Read-only case access granted", reviews[-1]["id"])
     return {"code": code}
 
 
@@ -182,7 +190,7 @@ def revoke(state, data):
     records = state["private"].get("reviews", [])
     row = pick(records, data.get("id"))
     records.remove(row)
-    log(state, "Read-only case access revoked", row["name"])
+    log(state, "Read-only case access revoked", row["id"])
 
 
 def review_context(tag):

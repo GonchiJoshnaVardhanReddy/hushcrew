@@ -49,11 +49,11 @@ def market(s, action, data):
         group=field(data,"group")
         require(group in GROUPS,"Select an available workflow.")
         name=field(data,"name",60)
-        require(not any(item["name"].casefold()==name.casefold() for item in catalog(s)), "Choose another skill name.")
+        require(not any(item["id"].casefold()==name.casefold() for item in catalog(s)), "Choose another skill name.")
         item=dict(id=uid(),name=name,category="Skill",groups=[group],text=field(data,"text",450),
                   version=1,origin="Local owner")
         s["customSkills"].append(item)
-        log(s,"Local skill created",name)
+        log(s,"Local skill created",item["id"])
         return
     item=pick(catalog(s),data.get("id"))
     installed=s["installed"]
@@ -74,7 +74,7 @@ def market(s, action, data):
     else:
         require(item["origin"]=="Local owner" and item["id"] not in installed, "Uninstall a local skill before deleting it.")
         s["customSkills"].remove(item)
-    log(s,{"install":"Installed","uninstall":"Uninstalled","removeSkill":"Deleted local skill"}[action],item["name"])
+    log(s,{"install":"Installed","uninstall":"Uninstalled","removeSkill":"Deleted local skill"}[action],item["id"])
 
 
 def skills(s, group):
@@ -98,7 +98,7 @@ def propose(s, case, kind, item):
             rule["outcomes"][verdict]+=1
             if verdict=="error" and rule["state"]=="Active":
                 rule["state"]="Paused"
-                log(s,"Procedure paused after a disputed output",rule["name"])
+                log(s,"Procedure paused after a disputed output",rule["id"])
     author=pick(s["agents"],item["author"])
     if not s["curation"]["enabled"] or (run and run["kind"]=="Assignment" and run["provider"]=="guided") or verdict=="blocked" or not author["active"] or not run:
         return
@@ -131,7 +131,7 @@ def propose(s, case, kind, item):
               pinned=False,uses=0,lastUsed=None, origin="Local review",
               outcomes=dict(correct=0,error=0,escalate=0,blocked=0))
     s["rules"].append(rule)
-    log(s,"Procedure proposed",rule["name"])
+    log(s,"Procedure proposed",rule["id"])
 
 
 def source_item(s,rule):
@@ -154,7 +154,7 @@ def curate(s):
         stamp=max(rule["activated"],rule["lastUsed"] or "")
         if today-datetime.fromisoformat(stamp)>=timedelta(days=30):
             rule["state"]="Archived"
-            log(s,"Unused procedure archived",rule["name"])
+            log(s,"Unused procedure archived",rule["id"])
     s["curation"]["last"]=now()
 
 
@@ -164,6 +164,8 @@ async def change(s,key,action,data,infer,*,reviewer=None):
     require(author["active"],"This appointment has retired.")
     status=rule["state"]
     if action=="reflectRule":
+        import case_access
+        require(case_access.rules_allowed(s, rule), case_access.DENIED)
         require(status=="Pending" and s["provider"]!="guided","Choose a connected model and a pending suggestion.")
         source=source_item(s,rule)
         prompt=("You are a defensive documentation editor. Distill one repeatable review check from the human "
@@ -172,7 +174,7 @@ async def change(s,key,action,data,infer,*,reviewer=None):
         answer=await infer(s,key,author["role"],prompt,dict(workflow=rule["group"],task=rule["kind"],
                            review=source["grade"]["reason"],draft=rule["proposal"]), purpose="learning")
         rule.update(proposal=answer.strip(),origin="Model suggestion")
-        log(s,"Reflection ready for review",rule["name"])
+        log(s,"Reflection ready for review",rule["id"])
         return
     if action=="rejectRule":
         require(status=="Pending","Select a pending suggestion.")
@@ -192,5 +194,5 @@ async def change(s,key,action,data,infer,*,reviewer=None):
         for previous in active_rules(s,rule["agent"],rule["group"],rule["kind"]):
             previous["state"]="Archived"
         rule.update(state="Active",activated=now())
-    log(s,"Procedure · "+rule["state"],f"{author['name']} · {rule['name']} v{rule['version']}")
+    log(s,"Procedure · "+rule["state"],f"{author['id']} · {rule['id']} v{rule['version']}")
 
