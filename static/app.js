@@ -54,6 +54,7 @@ async function sendCommand(action,values) {
     throw new Error(result.error);
   }
   state=result.state;
+  if(action==="teamDesk"||action==="lock")notifyOtherTabs();
   return result;
 }
 
@@ -107,13 +108,14 @@ function login() {
     <h1>${state.restore?"Restore workspace":first?"Create your workspace":"Welcome back"}</h1>
     <p>${state.restore?"Found restore.hcrew. Enter its original passphrase. Connections and monitoring will be off.":first?"Choose a passphrase to encrypt your cases and saved connections on this device.":"Enter your passphrase to open your local workspace."}</p>
     ${state.location?`<p><strong>${safe(state.location.join(" / "))}</strong></p>`:""}
+    ${state.teamDesk?"<p><strong>Team sign-in is open.</strong> Owner sign-in ends current employee sessions.</p>":""}
     <form data-form="unlock">
     ${state.upgrade?'<label class="check"><input name="upgrade" type="checkbox" required> I stopped monitoring and saved a backup. Upgrade this private workspace. Older apps will no longer open it.</label>':""}
     ${input("password","Passphrase","At least 10 characters","",512,`type="password" minlength="10" autocomplete="${first?"new":"current"}-password"`)}
     ${first?input("again","Confirm passphrase","Enter it again","",512,'type="password" minlength="10" autocomplete="new-password"'):""}
     ${send(state.restore?"Restore workspace":first?"Create workspace":"Unlock workspace")}
     ${first?'<small>Save this passphrase somewhere safe. It can’t be reset.</small>':""}</form>
-    ${first||state.upgrade?"":btn("enterReview","Open a case with a review code","","bare")}`);
+    ${first||state.upgrade?"":btn("employeeLogin","Employee sign-in","","secondary")+btn("enterReview","Open a case with a review code","","bare")}`);
 }
 function connections() {
   const choices=[
@@ -279,7 +281,7 @@ function accessCard(){
     ${state.reviewAccess.map(r=>`<div class="bar"><div><b>${safe(r.name)}</b>
       <small>${caseNumber(state.cases.find(c=>c.id===r.case))} · Expires ${when(r.expires*1000)}</small></div>
       ${btn("revokeReview","Revoke","","secondary",r.id)}</div>`).join("")}
-    </div></section>`;
+    </div></section>`+employeeCard();
 }
 
 function settings(){
@@ -301,6 +303,7 @@ function settings(){
 function render(){
   paused=preferences().paused;
   if(state.locked) root.innerHTML=login();
+  else if(state.member) root.innerHTML=employeeWorkspace(state.member);
   else if(!state.profile.name) root.innerHTML=setup();
   else {
     const view={desk,integrations,chiefchat:chiefPage,market,learning,runs:runsPage,cases:casesPage,case:caseView,team:teamPage,servers,settings,activity:()=>heading("Activity","Local history of assignments, reviews and connection changes.")+`<section class="card">${events(state.log.length)}</section>`};
@@ -348,6 +351,7 @@ function confirmAction(title,description,action,id){
   dialog(title,`<p>${safe(description)}</p><div class="actions">${btn(action,"Confirm","","primary",id)}${btn("close","Cancel")}</div>`);
 }
 async function click(action,id,origin) {
+  if(await employeeClick(action,id))return;
   if(await glassAction(action,id))return;
   if(await harborClick(action,id,origin))return;
   if(await studioClick(action,id))return;
@@ -524,6 +528,7 @@ async function click(action,id,origin) {
 
 async function submit(form) {
   const data=Object.fromEntries(new FormData(form)), action=form.dataset.form;
+  if(await employeeSubmit(form,action,data))return;
   if(await harborSubmit(form,action,data))return;
   switch(action){
     case "scheduleReview":
@@ -611,6 +616,7 @@ document.addEventListener("submit",e=>{
 });
 document.addEventListener("change",e=>{
   const el=e.target;
+  if(el.name==="assignment")describeAssignment();
   if(el.name==="saveLesson")$("#lesson-field").innerHTML=el.checked?
     area("lesson","Long-term lesson","Save only guidance suitable for other cases.", "",600,2):"";
   if(el.name==="outcome")$("#decision-extra").innerHTML=decisionFields(el.value);
@@ -624,13 +630,18 @@ document.addEventListener("input",e=>{
 panel.addEventListener("cancel",event=>{if(busy)event.preventDefault();});
 panel.addEventListener("close",()=>{if(!panel.open)panel.innerHTML="";});
 run(async()=>{
+  if(typeof BroadcastChannel!=="undefined"){
+    sessionChannel=new BroadcastChannel("hushcrew-session");
+    sessionChannel.onmessage=()=>{root.replaceChildren();panel.close();location.reload();};
+  }
+  window.addEventListener("pageshow",event=>{if(event.persisted)location.reload();});
   state=await (await fetch("/api/state")).json();
   const flag=new URLSearchParams(location.search).get("connection");
   // Clear the browser view even when no further commands are sent.
   let idleSince=Date.now();
   for(const event of ["pointerdown","keydown","wheel"])document.addEventListener(event,()=>{lastInteraction=idleSince=Date.now();},{passive:true});
   async function idleLock(){
-    if(state.locked||busy||Date.now()-idleSince<55*60000)return;
+    if(state.locked||state.member||busy||Date.now()-idleSince<55*60000)return;
     await run(async()=>{
       try{await post("lock");}
       finally{state={locked:true,exists:true};reset();render();}
@@ -638,12 +649,15 @@ run(async()=>{
   }
   setInterval(idleLock,15000);
   setInterval(pollSources,30000);
+  setInterval(syncEmployee,15000);
+  document.addEventListener("visibilitychange",()=>{if(!document.hidden)syncEmployee();});
   document.addEventListener("visibilitychange",idleLock);
   history.replaceState(null,"","/");
-  if(!state.locked){
+  if(!state.locked&&!state.member){
     draftSetup=state.onboarding;
     step=draftSetup.question?2:1;
   }
+  if(state.member){render();return;}
   if(flag){selected="plan";linking=true;}
   render();
   if(flag==="ok"&&state.plan&&!state.welcomed){

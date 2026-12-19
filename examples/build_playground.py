@@ -5,7 +5,7 @@ app=Path(__file__).resolve().parents[1]
 static=app/"static"
 source=lambda path:(static/path).read_text(encoding="utf-8")
 files=re.findall(r'src="/assets/([a-z]+.js)"',source("index.html"))
-css="\n".join(source(path) for path in re.findall(r'href="/assets/([a-z]+.css)"',source("index.html")))
+css="\n".join(source(path) for path in re.findall(r'href="/assets/([a-z]+.css)"',source("index.html")) if path != "members.css")
 css=re.sub(r'Inter_\w+\.ttf',lambda m:"data:font/ttf;base64,"+base64.b64encode((static/m.group(0)).read_bytes()).decode(),css)
 def data(path,mime):
     return "data:"+mime+";base64,"+base64.b64encode((static/path).read_bytes()).decode()
@@ -30,7 +30,11 @@ appjs=appjs[:appjs.index("function login()")]+appjs[appjs.index("function connec
 appjs=appjs[:appjs.index("function providerFields()")]+appjs[appjs.index("function briefFields("):]
 appjs=appjs.replace('case "lock": await post("lock"); reset(); render(); break;', 'case "sampleInbox":sampleStart(false);break;case "sampleSetup":sampleStart(true);break;case "lock":sampleLanding();break;')
 
-modules=[source(f) for f in files if f not in ("app.js","drawing.js")]
+for hook in ('  if(await employeeClick(action,id))return;', '  if(await employeeSubmit(form,action,data))return;',
+             '  else if(state.member) root.innerHTML=employeeWorkspace(state.member);',
+             '  if(el.name==="assignment")describeAssignment();'):
+    appjs=appjs.replace(hook+"\n", "")
+modules=[source(f) for f in files if f not in ("app.js","drawing.js","members.js")]
 modules=[s.split("function watchJob(action)")[0] for s in modules]
 modules.append('function paint(){drawCrew(tick);}')
 modules.append(appjs)

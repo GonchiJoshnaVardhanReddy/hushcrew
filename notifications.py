@@ -3,7 +3,7 @@ import asyncio
 import re
 import time
 import httpx
-from domain import CLOSED, field, require, log, now
+from domain import CLOSED, field, require, log, now, uid
 
 URL=re.compile(r"https://hooks\.slack\.com/services/[A-Za-z0-9_-]+/[A-Za-z0-9_-]+/[A-Za-z0-9_-]+")
 MAX_ATTEMPTS=4
@@ -18,7 +18,7 @@ def configure(s,data):
     if data["enabled"]:
         value=field(data,"url",512)
         require(URL.fullmatch(value),"Enter a Slack incoming webhook URL.")
-        s["private"]["notifications"]=dict(url=value,attempts=0,next=0,
+        s["private"]["notifications"]=dict(url=value,connectionId=uid(),attempts=0,next=0,
                                                after=len(s["cases"]),sent=0)
         log(s,"Slack notifications enabled","Future urgent, overdue and held reviews only")
     else:

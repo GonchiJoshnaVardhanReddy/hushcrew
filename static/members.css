@@ -1,0 +1,14 @@
+.employee-row,.employee-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px}
+.employee-row{border-top:1px solid var(--line);padding:14px 0;overflow-wrap:anywhere}
+.employee-row small,.employee-workspace small{display:block;color:var(--grey);margin-top:5px;line-height:1.5}
+.employees .actions{margin:0;flex-wrap:wrap}
+.employees summary{cursor:pointer;font-weight:600;margin:16px 0}
+.employee-workspace{width:min(700px,92vw);margin:auto;padding:clamp(16px,4vw,45px) 0;overflow-wrap:anywhere}
+.employee-head{margin-bottom:32px}
+.employee-workspace .card{background:var(--glass);margin-bottom:20px}
+.employee-workspace .pad{padding:clamp(16px,4vw,32px)}
+.employee-workspace h2{margin:10px 0}
+.employee-evidence{margin:18px 0 24px;padding:18px;border-radius:12px;background:var(--frost);line-height:1.55;white-space:pre-wrap}
+.employee-workspace form{display:grid;gap:14px}
+.employee-workspace form>*{min-width:0}
+#assignment-help{overflow-wrap:anywhere}

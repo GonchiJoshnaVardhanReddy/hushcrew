@@ -40,6 +40,8 @@ def offline(s):
     boundaries.suspend(s)
     queue=s["private"].get("watch",{}).get("queue",[])
     private = {"watch": {"queue": queue}}
+    if s["private"].get("memberHistory"):
+        private["memberHistory"] = s["private"]["memberHistory"]
     if s["private"].get("quarantined"):
         private["quarantined"] = s["private"]["quarantined"]
     s.update(private=private,connectors=[],feeds={},provider="guided",model="",rev=0)

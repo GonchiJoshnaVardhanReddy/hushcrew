@@ -158,7 +158,7 @@ def curate(s):
     s["curation"]["last"]=now()
 
 
-async def change(s,key,action,data,infer):
+async def change(s,key,action,data,infer,*,reviewer=None):
     rule=pick(s["rules"],data.get("id"))
     author=pick(s["agents"],rule["agent"])
     require(author["active"],"This appointment has retired.")
@@ -187,7 +187,7 @@ async def change(s,key,action,data,infer):
     else:
         if action=="approveRule":
             require(status=="Pending","Only pending suggestions can be approved.")
-            rule.update(text=field(data,"text",450),approvedBy=s["profile"]["name"],approvedAt=now())
+            rule.update(text=field(data,"text",450),approvedBy=reviewer or s["profile"]["name"],approvedAt=now())
         else:
             require(status in ("Paused","Archived") and rule.get("text"),"Only a previously approved version can be restored.")
         for previous in active_rules(s,rule["agent"],rule["group"],rule["kind"]):

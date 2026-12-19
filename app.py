@@ -12,6 +12,7 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 import boundaries
+import members
 import academy
 import alerts
 import bridge
@@ -71,6 +72,8 @@ async def home():
 def locked_state():
     exists = vault.exists()
     status = dict(locked=True, exists=exists)
+    if session and not session["id"] and session["until"] > time.monotonic():
+        status["teamDesk"] = True
     if not exists and recovery.available():
         status["restore"] = True
     if exists and vault.legacy():
@@ -80,11 +83,15 @@ def locked_state():
     return status
 
 
-def current(req, refresh=True):
+def expire_session():
     if session and (session["until"] <= time.monotonic() or session.get("root") != vault.workspace_dir().absolute()):
         session.clear()
         pending.clear()
-    if session and secrets.compare_digest(req.cookies.get(COOKIE,"").encode(), session["id"].encode()):
+
+
+def current(req, refresh=True):
+    expire_session()
+    if session.get("id") and secrets.compare_digest(req.cookies.get(COOKIE,"").encode(), session["id"].encode()):
         if refresh:
             session["until"] = time.monotonic()+3600
         return session["key"]
@@ -95,6 +102,16 @@ async def state(request: Request):
     async with gate:
         key = current(request)
         if not key:
+            token = request.cookies.get(COOKIE, "")
+            if members.digest(token) in session.get("employees", {}):
+                try:
+                    workspace = vault.load(session["key"])
+                    row = members.lookup(session, token, workspace, refresh=True)
+                    if row:
+                        return members.member_view(workspace, row)
+                except Problem:
+                    session.clear()
+                    pending.clear()
             return locked_state()
         try:
             state = vault.load(key)
@@ -103,7 +120,7 @@ async def state(request: Request):
             pending.clear()
             return locked_state()
         if not watch.running(state):recover_interrupted(state)
-        return public(state)
+        return owner_view(state)
 
 
 @app.get("/api/live")
@@ -135,9 +152,10 @@ def unlock(data):
         require(not (data.get("create") is True and recovery.available()),"Recovery file found. Reload to restore or move restore.hcrew out first.")
         key = vault.unlock(data.get("password"), data.get("create") is True, allow_upgrade=data.get("upgrade") is True)
     attempts.clear()
+    session.clear()
     session.update(root=vault.workspace_dir().absolute(), id=secrets.token_urlsafe(32),key=key,until=now_s+3600)
     pending.clear()
-    response = JSONResponse({"state":public(vault.load(key))})
+    response = JSONResponse({"state":owner_view(vault.load(key))})
     response.set_cookie(COOKIE,session["id"],httponly=True,samesite="lax",max_age=86400)
     return response
 
@@ -466,6 +484,8 @@ async def commands(s,key,action,data):
         log(s,"MCP disconnected",conn["name"])
     else:
         require(s["profile"],"Finish your security brief first.")
+        if action in members.ADMIN:
+            return members.administer(s, action, data)
         if action == "issueReview":
             return boundaries.issue(s, data, vault.header(s, key))
         if action == "revokeReview":
@@ -556,6 +576,64 @@ async def commands(s,key,action,data):
     return {}
 
 
+def owner_view(s):
+    return dict(public(s), teamAccess=members.owner_view(s))
+
+
+async def employee_command(action, request, data):
+    """Called under the web gate. This path never invokes owner commands or public()."""
+    expire_session()
+    token = request.cookies.get(COOKIE, "")
+    if action in members.AUTH:
+        if not session or current(request, refresh=False):
+            return failure(members.INVALID, 401)
+        key = session["key"]
+        failures = session.setdefault("loginAttempts", [])
+        stamp = time.monotonic()
+        failures[:] = [t for t in failures if t > stamp-60]
+        if len(failures) >= 8:
+            return failure("Too many sign-in attempts. Wait a minute.", 429)
+        failures.append(stamp)
+        with watch.mutex("writer"):
+            s = vault.load(key)
+            row = members.authenticate(s, action, data)
+            require(session["until"] > time.monotonic(), members.INVALID)
+            if action == "memberEnroll":
+                vault.save(s, key)
+            session.get("employees", {}).pop(members.digest(token), None)
+            response = JSONResponse({"state": members.member_view(s, row)})
+            response.set_cookie(COOKIE, members.start_session(session, row), httponly=True,
+                                samesite="strict", max_age=members.LIFETIME)
+        failures.pop()
+        return response
+    clients = session.get("employees", {})
+    ref = members.digest(token)
+    if ref not in clients:
+        return failure("Employee access ended. Sign in again.", 401)
+    if action == "memberLogout":
+        del clients[ref]
+        response = JSONResponse({"state": locked_state()})
+        response.delete_cookie(COOKIE)
+        return response
+    key = session["key"]
+    if action == "memberSync":
+        s = vault.load(key)
+        row = members.lookup(session, token, s)
+        if not row:
+            return failure("Employee access ended. Sign in again.", 401)
+        return {"state": members.member_view(s, row)}
+    with watch.mutex("writer"):
+        s = vault.load(key)
+        row = members.lookup(session, token, s, refresh=True)
+        if not row:
+            return failure("Employee access ended. Sign in again.", 401)
+        if members.ACTIONS[row["role"]] != action:
+            return failure("This action is unavailable for your role.", 403)
+        await members.decide(s, row, action, data)
+        vault.save(s, key)
+        return {"state": members.member_view(s, row)}
+
+
 @app.post("/api/{action}")
 async def command(action: str, request: Request):
     try:
@@ -568,6 +646,8 @@ async def command(action: str, request: Request):
                                             "actor", "membership", "classification", "ownerId"}),
                 "Workspace and access are chosen by the server.")
         async with gate:
+            if action.startswith("member"):
+                return await employee_command(action, request, data)
             if action == "inspectReview":
                 require(set(data) == {"code"}, boundaries.NO_REVIEW)
                 with closing(vault.database()) as db:
@@ -577,6 +657,13 @@ async def command(action: str, request: Request):
             key=current(request,refresh=action not in ('pollAlerts','syncWatch'))
             if not key:
                 return failure("Workspace locked. Unlock to continue.",401)
+            if action=="teamDesk":
+                require(vault.load(key)["private"].get("members"), "Invite an employee first.")
+                session.update(id=None, until=time.monotonic()+members.LIFETIME)
+                pending.clear()
+                response=JSONResponse({"state":locked_state()})
+                response.delete_cookie(COOKIE)
+                return response
             if action=="lock":
                 session.clear()
                 pending.clear()
@@ -586,10 +673,10 @@ async def command(action: str, request: Request):
             if action in ("pollAlerts","syncWatch"):
                 latest=vault.load(key)
                 if action=="syncWatch" or watch.running(latest):
-                    return {"state":public(latest),"synced":True}
+                    return {"state":owner_view(latest),"synced":True}
             with watch.mutex("writer"):
                 s=vault.load(key)
-                require(data.get("rev")==s["rev"],"Workspace changed. Refresh before retrying.")
+                require(action == "revokeMember" or data.get("rev")==s["rev"],"Workspace changed. Refresh before retrying.")
                 memory.prepare(s)
                 recover_interrupted(s)
                 academy.curate(s)
@@ -600,7 +687,9 @@ async def command(action: str, request: Request):
                 if action not in ("models","browse") and not result.get("unchanged"):
                     academy.curate(s)
                     vault.save(s,key)
-                return {"state":public(s),**result}
+                if action in ("revokeMember", "assignMember"):
+                    members.drop_sessions(session, data["id"])
+                return {"state":owner_view(s),**result}
     except Problem as exc:
         return failure(str(exc))
     except (httpx.HTTPError,TimeoutError):

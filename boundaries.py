@@ -40,7 +40,9 @@ def check(state, *records):
 
 def validate(state):
     """Reject mixed partitions before making any portion available to a caller."""
+    import members
     scope = workspace(state)
+    members.validate(state, scope)
     cases = {c["id"] for c in state["cases"]}
     agents = {a["id"] for a in state["agents"]}
     require(len(cases) == len(state["cases"]) and len(agents) == len(state["agents"]), DENIED)
@@ -77,6 +79,7 @@ def suspend(state):
     config = state["private"].get("watch", {})
     config.pop("generation", None)
     state["private"].pop("reviews", None)
+    state["private"].pop("members", None)
     for row in config.get("queue", []):
         row["pendingConsent"] = True
     state["feeds"] = {}
