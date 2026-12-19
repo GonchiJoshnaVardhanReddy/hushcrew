@@ -10,7 +10,8 @@ import uuid
 import httpx
 import jwt
 
-from domain import Problem, require, RULES
+import model_policy
+from domain import Problem, require, RULES, check_model
 
 ISSUER = "https://auth.openai.com"
 API = "https://api.openai.com/v1"
@@ -21,7 +22,8 @@ DYNAMIC = "dynamic_agent_client"
 
 
 def client():
-    return httpx.AsyncClient(timeout=httpx.Timeout(90, connect=8), trust_env=False)
+    return httpx.AsyncClient(timeout=httpx.Timeout(90, connect=8), trust_env=False,
+                             follow_redirects=False, headers={"Accept-Encoding": "identity"})
 
 
 def start(s, redirect_uri):
@@ -99,6 +101,7 @@ async def disconnect(s):
 
 
 async def headers(s, provider, key=""):
+    require(provider in ("plan", "api"), model_policy.DENIED)
     if provider == "api":
         token = key or s["private"].get("api")
         require(token, "Enter your OpenAI API key.")
@@ -130,7 +133,7 @@ async def models(s, provider, key=""):
             response = await http.get(OLLAMA+"/tags")
             check(response)
             return [{"id": m["name"],"name":m["name"]} for m in response.json()["models"]
-                    if not m.get("remote_host") and "cloud" not in m["name"].lower()]
+                    if not m.get("remote_host") and not m.get("remote_model") and "cloud" not in m["name"].lower()]
         require(provider in ("plan","api"), "Select a provider.")
         response = await http.get(API+"/models",headers=await headers(s,provider,key))
         check(response)
@@ -143,42 +146,105 @@ async def models(s, provider, key=""):
                    ["realtime","audio","transcribe","tts","image","search-preview"])]
 
 
-async def complete(s, instruction, payload):
-    provider, model = s["provider"], s["model"]
-    prompt = RULES + "\n" + instruction
-    if isinstance(payload.get("case"),dict) and payload["case"].get("evidence"):
-        payload = {**payload,"case":{k:v for k,v in payload["case"].items() if k!="notes"}}
-    context = json.dumps(payload, ensure_ascii=False)
-    async with client() as http:
-        if provider == "ollama":
-            require(model in [m["id"] for m in await models(s,"ollama")],
-                    "Install a local model in Ollama and select it in Settings.")
-            r = await http.post(OLLAMA+"/chat",json={"model":model,"stream":False,
-                  "messages":[{"role":"system","content":prompt},{"role":"user","content":context}],
-                  "options":{"num_predict":750}})
-            check(r)
-            data = r.json()
-            return data["message"]["content"], data.get("eval_count",0)+data.get("prompt_eval_count",0)
-        params = dict(model=model, instructions=prompt, input=[dict(role="user",content=context)],
-                      store=False, stream=True)
-        if provider == "api":
-            params["max_output_tokens"] = 1400
-        chunks = []
-        async with http.stream("POST",API+"/responses",headers=await headers(s,provider),json=params) as response:
-            check(response)
-            async for line in response.aiter_lines():
-                if not line.startswith("data:") or line[5:].strip()=="[DONE]":
-                    continue
-                data = json.loads(line[5:])
-                kind = data.get("type")
-                if kind == "response.output_text.delta":
-                    chunks.append(data["delta"])
-                if kind == "response.completed":
-                    return "".join(chunks), (data["response"].get("usage") or {}).get("total_tokens",0)
-                if kind in ("response.incomplete","response.failed","error"):
-                    error = data.get("response",{}).get("error") or data.get("error") or {}
-                    if isinstance(error,dict) and "usage_limit" in error.get("code",""):
-                        raise Problem("ChatGPT usage limit reached. Manage usage in Settings.")
-                    raise Problem("Model request incomplete. Check model availability and usage.")
+RESPONSE_LIMIT = 2 * 1024 * 1024
+
+
+async def response_bytes(response):
+    check(response)
+    require(response.headers.get("Content-Encoding", "identity").lower() == "identity", model_policy.BAD_OUTPUT)
+    size = 0
+    async for chunk in response.aiter_bytes():
+        size += len(chunk)
+        require(size <= RESPONSE_LIMIT, model_policy.BAD_OUTPUT)
+        yield chunk
+
+
+async def events(response):
+    # Enforce the byte ceiling before the line parser can buffer arbitrary input.
+    pending = bytearray()
+    async for chunk in response_bytes(response):
+        lines = chunk.split(b"\n")
+        pending.extend(lines[0])
+        for next_line in lines[1:]:
+            if pending.startswith(b"data:") and pending[5:].strip() != b"[DONE]":
+                yield json.loads(pending[5:])
+            pending = bytearray(next_line)
+    if pending.startswith(b"data:") and pending[5:].strip() != b"[DONE]":
+        yield json.loads(pending[5:])
+
+
+def allowed_item(item):
+    return (isinstance(item, dict) and item.get("type") in ("message", "reasoning")
+            and item.get("role", "assistant") == "assistant" and not item.get("tool_calls"))
+
+
+async def cloud_text(response):
+    chunks = []
+    async for event in events(response):
+        require(isinstance(event, dict), model_policy.BAD_OUTPUT)
+        kind = event.get("type")
+        if kind == "response.output_text.delta":
+            require(isinstance(event["delta"], str), model_policy.BAD_OUTPUT)
+            chunks.append(event["delta"])
+        elif kind in ("response.output_item.added", "response.output_item.done"):
+            require(allowed_item(event.get("item")), model_policy.BAD_OUTPUT)
+        elif kind == "response.completed":
+            result = event["response"]
+            require(result.get("status", "completed") == "completed" and not result.get("error")
+                    and isinstance(result.get("output", []), list)
+                    and all(allowed_item(item) for item in result.get("output", [])), model_policy.BAD_OUTPUT)
+            return "".join(chunks), (result.get("usage") or {}).get("total_tokens", 0)
+        elif kind in ("response.incomplete", "response.failed", "error"):
+            error = (event.get("response") or {}).get("error") or event.get("error") or {}
+            if isinstance(error, dict) and "usage_limit" in str(error.get("code", "")):
+                raise Problem("ChatGPT usage limit reached. Manage usage in Settings.")
+            raise Problem("Model request incomplete. Check model availability and usage.")
     raise Problem("Model stream interrupted. No draft saved.")
 
+
+async def complete(s, instruction, payload):
+    """Only the app's scoped adapter can submit text. No provider fallback."""
+    purpose = s.get("purpose")
+    require("modelAccess" in s and model_policy.permits(s, purpose), model_policy.DENIED)
+    provider, model = s["provider"], check_model(s["model"])
+    prompt = RULES + "\n" + instruction
+    if isinstance(payload.get("case"), dict) and payload["case"].get("evidence"):
+        payload = {**payload, "case": {k:v for k,v in payload["case"].items() if k!="notes"}}
+    context = json.dumps(payload, ensure_ascii=False, allow_nan=False)
+    try:
+        async with client() as http:
+            if provider == "ollama":
+                require(model in [m["id"] for m in await models(s, "ollama")],
+                        "Install a local model in Ollama and select it in Settings.")
+                params = {"model": model, "stream": False, "options": {"num_predict": 750},
+                          "messages": [{"role":"system","content":prompt},{"role":"user","content":context}]}
+                require(model_policy.permits(s, purpose) and s["provider"] == provider and s["model"] == model,
+                        model_policy.DENIED)
+                async with http.stream("POST", OLLAMA+"/chat", json=params) as response:
+                    body = bytearray()
+                    async for chunk in response_bytes(response):
+                        body.extend(chunk)
+                    data = json.loads(body)
+                msg = data["message"]
+                require(not data.get("error") and data.get("done", True) is True
+                        and data.get("done_reason", "stop") == "stop"
+                        and msg.get("role", "assistant") == "assistant" and not msg.get("tool_calls"),
+                        model_policy.BAD_OUTPUT)
+                usage = (data.get("eval_count", 0), data.get("prompt_eval_count", 0))
+                require(all(type(x) is int and x >= 0 for x in usage), model_policy.BAD_OUTPUT)
+                text, tokens = msg["content"], sum(usage)
+            else:
+                params = dict(model=model, instructions=prompt, input=[dict(role="user", content=context)],
+                              store=False, stream=True)
+                if provider == "api":
+                    params["max_output_tokens"] = 1400
+                auth = await headers(s, provider)
+                require(model_policy.permits(s, purpose) and s["provider"] == provider and s["model"] == model,
+                        model_policy.DENIED)
+                async with http.stream("POST", API+"/responses", headers=auth, json=params) as response:
+                    text, tokens = await cloud_text(response)
+        return model_policy.output(text, tokens, purpose), tokens
+    except Problem:
+        raise
+    except (ValueError, KeyError, AttributeError, TypeError, RecursionError):
+        raise Problem(model_policy.BAD_OUTPUT) from None

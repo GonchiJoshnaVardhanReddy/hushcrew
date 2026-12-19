@@ -44,6 +44,7 @@ def offline(s):
         private["memberHistory"] = s["private"]["memberHistory"]
     if s["private"].get("quarantined"):
         private["quarantined"] = s["private"]["quarantined"]
+    s.pop("chatConnection", None)
     s.update(private=private,connectors=[],feeds={},provider="guided",model="",rev=0)
     for agent in s["agents"]:
         agent["models"]={}

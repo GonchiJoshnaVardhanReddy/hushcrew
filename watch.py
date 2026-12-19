@@ -308,7 +308,14 @@ async def run_job(s,key,c,clock):
     import app
     job=c["watchJob"]
     boundaries.check(s,c,job)
-    require(job.get("sourceCase") == c["id"], boundaries.DENIED)
+    import model_policy
+    require(job.get("sourceCase") == c["id"] and retryable(s, c) and not job["held"], boundaries.DENIED)
+    if s["provider"] != "guided" and not model_policy.permits(s, "cases"):
+        job["held"] = True
+        c["automation"] = "Paused"
+        log(s, "Review held by model access", f"SEC-{c['number']:03}")
+        vault.save(s, key)
+        return
     if job["attempts"]>=3:
         job["held"]=True
         c["automation"]="Paused"

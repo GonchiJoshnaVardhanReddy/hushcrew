@@ -105,7 +105,7 @@ def add_turn(a,question,answer,method,cid=None):
     del a["thread"][:-50]
 
 async def command(s,key,action,data,infer,live):
-    import memory
+    import memory, model_policy
     ui=s["studio"]
     if action=="identify":
         identity(s,data)
@@ -162,9 +162,11 @@ async def command(s,key,action,data,infer,live):
         elif action=="chiefChat":
             question=field(data,"question",1200)
             info=recap(s)
-            if s["provider"]=="guided":
+            connected = model_policy.permits(s, "chat")
+            if not connected:
                 answer=local_answer(s,question,info,a)
             else:
+                connection = s.setdefault("chatConnection",uid())
                 live.update(agent=a["name"],role="chief",phase="Preparing a reply")
                 prompt=memory.instruction(s,a)+(
                     "\nAnswer a question about defensive review administration or the work queue in under 160 words. "
@@ -172,8 +174,10 @@ async def command(s,key,action,data,infer,live):
                     "For a review request, refer the owner to the Delegate button. Do not invent case details.")
                 answer=await infer(s,key,"chief",prompt,dict(question=question,summary=info,
                     preferences=preferences(a),profile=s["profile"],
-                    recent=[dict(question=t["question"][:600],answer=t["answer"][:800]) for t in a["thread"][-6:]]))
-            add_turn(a,question,answer,memory.selected_model(s,a) or "Guided")
+                    recent=[dict(question=t["question"][:600],answer=t["answer"][:800]) for t in a["thread"][-6:] if t.get("chatConnection") == connection]), purpose="chat")
+            add_turn(a,question,answer,memory.selected_model(s,a) if connected else "Guided")
+            if connected:
+                a["thread"][-1]["chatConnection"] = connection
             log(s,"Chief replied",a["name"])
             return {"turn":a["thread"][-1]["id"]}
     return {}

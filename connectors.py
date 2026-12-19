@@ -1,5 +1,7 @@
 """User-driven MCP discovery and text resource import, without model-initiated calls."""
 import asyncio
+import hashlib
+import json
 import ipaddress
 from pathlib import Path
 import socket
@@ -27,10 +29,33 @@ def endpoint(raw):
         raise Problem("Enter a valid MCP URL.")
 
 
+class LimitedStream(httpx.AsyncByteStream):
+    def __init__(self, stream, transport):
+        self.stream = stream
+        self.transport = transport
+
+    async def __aiter__(self):
+        async for chunk in self.stream:
+            self.transport.remaining -= len(chunk)
+            require(self.transport.remaining >= 0, "MCP session is too large.")
+            yield chunk
+
+    async def aclose(self):
+        await self.stream.aclose()
+
+
 class ResourceTransport(httpx.AsyncHTTPTransport):
     """Connect to the validated address. Keep the original name for TLS and Host."""
+    def __init__(self, approved):
+        super().__init__(trust_env=False)
+        self.approved = approved
+        self.remaining = 2 * 1024 * 1024
+
     async def handle_async_request(self, request):
         url = endpoint(str(request.url))
+        require(url == self.approved and request.method in ("GET", "POST", "DELETE"),
+                "The MCP endpoint changed.")
+        request.headers["Accept-Encoding"] = "identity"
         if url.host != "127.0.0.1":
             info = await asyncio.get_running_loop().getaddrinfo(url.host,url.port or 443,type=socket.SOCK_STREAM)
             addresses = [ipaddress.ip_address(hit[4][0]) for hit in info]
@@ -38,53 +63,95 @@ class ResourceTransport(httpx.AsyncHTTPTransport):
                     "Use a public HTTPS host or the explicit local loopback address.")
             request.extensions["sni_hostname"] = url.raw_host.decode("ascii")
             request.url = url.copy_with(host=str(addresses[0]))
-        return await super().handle_async_request(request)
+        response = await super().handle_async_request(request)
+        if (response.is_redirect or response.headers.get("Content-Encoding", "identity").lower() != "identity"):
+            await response.aclose()
+            raise Problem("MCP responses must be direct and uncompressed.")
+        response.stream = LimitedStream(response.stream, self)
+        return response
 
 
-async def catalog(streams, selection):
+def text_type(value):
+    media = (value or "text/plain").partition(";")[0].strip().lower()
+    return media if media.startswith("text/") or media == "application/json" else None
+
+
+def stamp(resource):
+    # Change detector for the displayed resource, never an access credential.
+    return hashlib.sha256(json.dumps(resource, sort_keys=True).encode()).hexdigest()
+
+
+async def catalog(streams, selection, connector, expected):
     async with ClientSession(*streams[:2]) as session:
         server = await session.initialize()
+        external = connector["id"] != "builtin"
+        if external:
+            info = dict(name=server.serverInfo.name, version=server.serverInfo.version,
+                        protocol=server.protocolVersion, endpoint=connector["url"])
+            require(all(isinstance(v, str) and 0 < len(v) <= 600 and v.isprintable()
+                        for v in info.values()), "Invalid server identity.")
+            require(connector.setdefault("identity", info) == info, "MCP server changed.")
         resources, tools = [], []
+        seen = set()
         if server.capabilities.resources:
             cursor = None
             for _ in range(10):
                 page = await session.list_resources(cursor=cursor)
-                resources.extend({"name":r.name[:150],"uri":str(r.uri)} for r in page.resources)
+                for resource in page.resources:
+                    uri = str(resource.uri)
+                    mime = text_type(resource.mimeType)
+                    if not mime or len(uri) > 2000:
+                        continue
+                    require(uri not in seen and uri.isprintable() and resource.name.isprintable(),
+                            "Ambiguous resource listing.")
+                    seen.add(uri)
+                    item = dict(name=resource.name[:150], uri=uri, media=mime)
+                    if external:
+                        item["stamp"] = stamp([connector["id"], info, uri, resource.name, mime])
+                    resources.append(item)
+                    if len(resources) >= 500:
+                        break
                 cursor = page.nextCursor
-                if not cursor:
+                if not cursor or len(resources) >= 500:
                     break
         if selection:
-            item = next((r for r in resources if r["uri"]==selection), None)
-            if item:
-                response = await session.read_resource(item["uri"])
-                body = "\n".join(c.text for c in response.contents if hasattr(c,"text"))
-                return {"name":item["name"],"text":body[:12000],"truncated":len(body)>12000}
-            return {}
+            item = next((r for r in resources if r["uri"] == selection), None)
+            if not item or (external and item["stamp"] != expected):
+                return {}
+            response = await session.read_resource(item["uri"])
+            require(response.contents and all(
+                str(c.uri) == selection and isinstance(getattr(c, "text", None), str)
+                and text_type(c.mimeType) == item["media"] for c in response.contents),
+                "Unexpected MCP content.")
+            body = "\n".join(c.text for c in response.contents)
+            require("\x00" not in body, "Invalid resource text.")
+            return {"name":item["name"], "text":body[:12000], "truncated":len(body)>12000}
         if server.capabilities.tools:
-            tools = [t.name[:100] for t in (await session.list_tools()).tools]
-        return dict(resources=resources[:500], tools=tools[:100], server=server.serverInfo.name[:120])
+            tools = [t.name[:100] for t in (await session.list_tools()).tools[:100]]
+        return dict(resources=resources, tools=tools, server=server.serverInfo.name[:120])
 
 
-async def browse(connector, selection=""):
+async def browse(connector, selection="", expected=""):
+    if connector["id"] != "builtin" and "identity" in connector:
+        require(connector["url"] == connector["identity"].get("endpoint"), "MCP endpoint changed.")
     try:
         async with asyncio.timeout(25):
             if connector["id"] == "builtin":
                 params = StdioServerParameters(command=sys.executable,
                             args=[str(Path(__file__).with_name("handbook.py"))],env={})
                 async with stdio_client(params) as streams:
-                    result = await catalog(streams,selection)
+                    result = await catalog(streams, selection, connector, expected)
             else:
                 url = endpoint(connector["url"])
                 auth = {"Authorization":"Bearer "+connector["bearer"]} if connector["bearer"] else {}
                 async with httpx.AsyncClient(headers=auth,timeout=18,trust_env=False,
-                        transport=ResourceTransport(),follow_redirects=False) as http:
+                        transport=ResourceTransport(url),follow_redirects=False) as http:
                     async with streamable_http_client(str(url), http_client=http) as streams:
-                        result = await catalog(streams,selection)
+                        result = await catalog(streams, selection, connector, expected)
     except Exception:
-        raise Problem("Couldn’t connect. Check the Streamable HTTP address, server and bearer access.")
-    require(result and (not selection or result.get("text")), "Select a listed, readable text resource.")
+        raise Problem("MCP read failed. Check the endpoint, server version, access and text format.") from None
+    require(result and (not selection or result.get("text")), "Refresh the catalog and select a listed text resource.")
     return result
-
 
 
 async def checklist(workflow):

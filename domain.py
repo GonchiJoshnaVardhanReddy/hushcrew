@@ -143,11 +143,11 @@ def initial():
 
 def public(s):
     import memory
-    import alerts, planning, watch, boundaries
+    import alerts, planning, watch, boundaries, model_policy
     boundaries.validate(s)
     detail = memory.describe(s)
     data = {k: v for k,v in s.items() if k not in ("private", "connectors", "usage", "feeds")}
-    data.update(reviewAccess=boundaries.summaries(s), quarantined=len(s["private"].get("quarantined", [])),
+    data.update(modelAccess=model_policy.settings(s), reviewAccess=boundaries.summaries(s), quarantined=len(s["private"].get("quarantined", [])),
                 operations=watch.describe(s) if s["profile"] else {},alertSources=alerts.describe(s) if s["profile"] else [],
                 plans={c["id"]:planning.plan(s,c) for c in s["cases"]})
     from intelligence import measurements

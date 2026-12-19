@@ -14,6 +14,7 @@ from fastapi.staticfiles import StaticFiles
 import boundaries
 import members
 import staff_directory
+import model_policy
 import academy
 import alerts
 import bridge
@@ -190,7 +191,9 @@ async def finish_locked(key,params):
         plan.update(client_id=cid)
         vault.save(s,key)
         await providers.exchange(plan,transaction,params["code"])
-        if s.get("provider")=="plan": alerts.pause(s)
+        if s.get("provider")=="plan":
+            alerts.pause(s)
+            s["chatConnection"] = uid()
         log(s,"ChatGPT plan connected","Model permission granted")
         vault.save(s,key)
         return RedirectResponse("/?connection=ok")
@@ -199,16 +202,20 @@ async def finish_locked(key,params):
 
 
 
-async def infer(s,key,role,instruction,context):
+async def infer(s,key,role,instruction,context,*,purpose,step=None):
+    model_policy.validate_context(s, role, purpose, context, step)
     model = memory.selected_model(s,active(s,role))
+    adapter = model_policy.adapter(s, purpose, model)
     reserve(s,role,model)
     vault.save(s,key)
     try:
         async with asyncio.timeout(125):
-            text, tokens = await providers.complete(dict(s, model=model),instruction,context)
-        require(text.strip(),"The model returned an empty response.")
+            text, tokens = await providers.complete(adapter,instruction,context)
+        text = model_policy.output(text, tokens, purpose)
+        require(adapter == model_policy.adapter(s, purpose, memory.selected_model(s, active(s, role))),
+                model_policy.DENIED)
         month(s)["tokens"] += tokens
-        return text.strip()[:6000]
+        return text
     except Exception:
         log(s,"Model request incomplete",ROLES[role][0] + " · score unchanged")
         raise
@@ -377,6 +384,8 @@ async def case_action(s,key,action,data):
 
 
 async def commands(s,key,action,data):
+    if action == "modelAccess":
+        return model_policy.configure(s, data)
     if action in bridge.ACTIONS:
         return await bridge.command(s,key,action,data,infer,runtime.live)
     if action=="connect":
@@ -398,6 +407,7 @@ async def commands(s,key,action,data):
         for person in s["agents"]:
             person["models"].pop(provider,None)
         if provider==s["provider"]:
+            s["chatConnection"] = uid()
             alerts.pause(s)
             s["studio"]["auto"]=False
             s.update(provider="guided",model="")
@@ -428,6 +438,7 @@ async def commands(s,key,action,data):
             for person in s["agents"]:
                 person["models"].pop("api",None)
         if provider!=s["provider"] or model!=s["model"] or api_key:
+            s["chatConnection"] = uid()
             alerts.pause(s)
             s["studio"]["auto"]=False
         s.update(provider=provider,model=model)
@@ -436,13 +447,13 @@ async def commands(s,key,action,data):
         require(s["provider"],"Select a connection first.")
         setup=profile(data)
         s["onboarding"]=setup
-        if s["provider"]=="guided":
+        if not model_policy.permits(s, "setup"):
             query=f"What decision should we help you make at {setup['company']}, and who signs off?"
         else:
             query=await infer(s,key,"chief",
                 memory.instruction(s,active(s,"chief")) + "\nAsk one short, friendly follow-up question about the person's stated defensive goal or responsibilities. "
                 "Do not ask for secrets or identifiers. Output only this question, under 30 words.",
-                dict(setup,preferences=bridge.preferences(active(s,"chief"))))
+                dict(setup,preferences=bridge.preferences(active(s,"chief"))), purpose="setup")
         setup["question"]=query[:300]
         s["studio"]["step"]=5
     elif action=="profile":
@@ -472,7 +483,10 @@ async def commands(s,key,action,data):
         if action=="browse":
             require(cid!="builtin" or "handbook" in s["installed"],"Install Review handbook first.")
             conn={"id":cid} if cid=="builtin" else pick(s["connectors"],cid)
-            return {"catalog":await connectors.browse(conn,field(data,"uri",2000,True))}
+            require(cid == "builtin" or conn.get("identity"),
+                    "Remove and reconnect this older MCP server to verify its identity.")
+            return {"catalog":await connectors.browse(conn,field(data,"uri",2000,True),
+                                                      field(data,"stamp",64,True))}
         conn=pick(s["connectors"],cid)
         s["connectors"].remove(conn)
         log(s,"MCP disconnected",conn["name"])
@@ -553,6 +567,8 @@ async def commands(s,key,action,data):
                 target["models"][provider]=value
             else:
                 target["models"].pop(provider,None)
+            if target["role"] == "chief":
+                s.pop("chatConnection", None)
             alerts.pause(s)
             log(s,"Agent model changed",target["name"]+" · "+(value or "workspace default"))
         elif action=="configure":

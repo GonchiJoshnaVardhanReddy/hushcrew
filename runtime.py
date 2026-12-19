@@ -7,6 +7,7 @@ import academy
 import bridge
 import connectors
 import memory
+import model_policy
 import planning
 import intelligence
 from domain import (CLOSED, GROUPS, ROLES, RULES, Problem, active, field, local_draft, log,
@@ -103,7 +104,7 @@ def begin(state, case, agent, kind, extra, scores=None):
     boundaries.check(state, case, agent)
     role = agent["role"]
     policy = state["policies"][role]
-    notes = memory.recall(agent, case, extra.get("question",""),scores)
+    notes = memory.recall(agent, case, extra.get("question",""),scores) if model_policy.settings(state)["notes"] else []
     notes, conflicts = intelligence.screen(notes)
     working = list(agent["working"].get(case["id"], []))
     record = {k:case[k] for k in ("title","source","priority","notes","owner","group")}
@@ -179,6 +180,8 @@ class Step:
     provider: str
     model: str
     reads: tuple
+    access: tuple
+    identity: int
 
 
 def authorize(state, case, agent, kind):
@@ -201,13 +204,16 @@ def authorize(state, case, agent, kind):
         permitted = ((role in GROUPS[case["group"]] and agent["id"] == case["agent"])
                      or (role == "chief" and kind == "Case question"))
     require(permitted, "This appointment cannot perform the selected step.")
+    if kind != "Assignment" and state["provider"] != "guided":
+        require(model_policy.permits(state, "cases"), model_policy.DENIED)
     policy = state["policies"][role]
     require(all(name in memory.ELIGIBLE[role] for name in policy["tools"]), "Invalid role permissions.")
     reads = tuple(name for name in STEP_READS[kind] if name in policy["tools"])
     require("checklist" not in reads or "handbook" in state["installed"], "Missing review handbook.")
     return Step(boundaries.workspace(state), case["id"], case.get("evidenceVersion", 0),
                 agent["id"], role, kind, policy["version"], state["provider"],
-                memory.selected_model(state, agent), reads)
+                memory.selected_model(state, agent), reads, model_policy.case_policy(state),
+                agent["persona"]["version"])
 
 
 async def perform(state, key, case, agent, kind, infer, *, extra=None):
@@ -226,12 +232,13 @@ async def perform(state, key, case, agent, kind, infer, *, extra=None):
         require(usage["runs"] < state["limit"] and usage["roles"].get(role,0) < state["caps"][role],
                 "This step needs one model request. Check monthly limits.")
     scores = None
-    if not mode_local:
+    if not mode_local and all(step.access[1:]):
         scores = await memory.embedding_scores(state,agent,case,extra.get("question",""))
     recheck()
     context, prompt, run = begin(state,case,agent,kind,extra,scores)
-    run.update(readPolicy="fixed-v1", evidenceVersion=step.version)
-    run["retrieval"] = "Local vectors + terms" if scores is not None else "Related terms"
+    run.update(readPolicy="fixed-v1", evidenceVersion=step.version, modelAccess=list(step.access))
+    run["retrieval"] = ("Notes disabled" if not step.access[1] else
+                        "Local vectors + terms" if scores is not None else "Related terms")
     live.update(agent=agent["name"],role=role,phase=kind,number=case.get("number"))
     if mode_local:
         if kind=="Assignment":
@@ -266,7 +273,7 @@ async def perform(state, key, case, agent, kind, infer, *, extra=None):
         else:
             recheck()
             try:
-                text = await infer(state, key, role, prompt, context)
+                text = await infer(state, key, role, prompt, context, purpose="cases", step=step)
             finally:
                 run["calls"] = usage["runs"] - start_runs
                 run["tokens"] = usage["tokens"] - start_tokens

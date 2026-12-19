@@ -82,7 +82,7 @@ function welcome(){
     <form data-form="intake4" data-index="${n}">
       ${length>100?area("value",label,tip,data[key],length,4):input("value",label,tip,data[key],length,'autocomplete="off"')}
       ${chips?`<div class="prompt-chips">${chips.map(ch=>btn("prefill",ch,"","quick",ch)).join("")}</div>`:""}
-      <small>${n===4&&!guidedMode()?"Your brief and the chief’s profile go to "+safe(state.model)+" for one follow-up. Leave out secrets.":n===5?"You can edit your brief any time in Settings.":"Keep sensitive details out of your workspace brief."}</small>
+      <small>${n===4&&modelEnabled("setup")?"Your brief and the chief’s profile go to "+safe(state.model)+" for one follow-up. Leave out secrets.":n===5?"You can edit your brief any time in Settings.":"Keep sensitive details out of your workspace brief."}</small>
       <div class="wing">${btn(n?"introAt":"firstEdit",n?"Back":"Edit chief","ArrowLeft","bare",String(n-1))}${send(n===5?"Open my desk":"Continue")}</div>
     </form>`);
 }
@@ -178,8 +178,8 @@ function chiefPage(){
         ${delegate?`<div class="pair">${select("group","Workflow",["Auto-select",...Object.keys(state.groups)])}
            ${input("source","Record reference","Example · register Q4","",250)}</div>
            <small id="matched">Suggested workflow · ${inferredWorkflow(chatDraft)}</small>`:""}
-        <div class="sendrow"><small>${delegate?`Assign, draft, get a second opinion and prepare a handoff. ${guidedMode()?"Uses local checklists.":"Up to three model requests with your profile, record and relevant agent context."} You sign off.`:
-          guidedMode()?"Guided mode · Local queue, team, learning and budget summaries.":"One model request with your profile, chief preferences, queue summary and last six exchanges."}</small>
+        <div class="sendrow"><small>${delegate?`Assign, draft, get a second opinion and prepare a handoff. ${guidedMode()?"Uses local checklists.":!modelEnabled("cases")?"Generation is paused by Model access.":"Up to three model requests with your profile, record and relevant agent context."} You sign off.`:
+          !modelEnabled("chat")?"Guided reply · Local queue, team, learning and budget summaries.":"One model request with your profile, preferences, queue summary and up to six recent chats with this provider."}</small>
           ${send(delegate?"Delegate review":"Send","Send")}</div>
         </form>
       </div>

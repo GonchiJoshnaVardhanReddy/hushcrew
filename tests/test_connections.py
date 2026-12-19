@@ -2,7 +2,8 @@
 import json
 import time
 import unittest
-from unittest.mock import patch
+from types import SimpleNamespace as Obj
+from unittest.mock import AsyncMock, patch
 
 import httpx
 import jwt
@@ -12,6 +13,7 @@ from mcp.server.fastmcp import FastMCP
 import connectors
 import domain
 import providers
+import model_policy
 
 
 class Connections(unittest.IsolatedAsyncioTestCase):
@@ -48,7 +50,7 @@ class Connections(unittest.IsolatedAsyncioTestCase):
             await providers.exchange(plan,txn,"sample-code")
             self.assertEqual((await providers.models(s,"plan"))[0]["id"],"sample")
             self.assertEqual(plan["refresh_token"],"rotated")
-            self.assertEqual(await providers.complete(s,"summary",{}),("Test",0))
+            self.assertEqual(await providers.complete(model_policy.adapter(s,"chat","sample"),"summary",{}),("Test",0))
         self.assertNotIn("renewed",str(domain.public(s)))
 
     async def test_embedding_recall_is_local_scoped_and_optional(self):
@@ -106,6 +108,121 @@ class Connections(unittest.IsolatedAsyncioTestCase):
             with patch.object(connectors,"ResourceTransport",return_value=httpx.ASGITransport(app=service)):
                 catalog=await connectors.browse(conn)
                 self.assertEqual(catalog["tools"],["display_only"])
-                doc=await connectors.browse(conn,catalog["resources"][0]["uri"])
+                resource = catalog["resources"][0]
+                doc=await connectors.browse(conn, resource["uri"], resource["stamp"])
                 self.assertEqual(doc["text"],"Access review schedule")
 
+
+    async def test_model_routes_refuse_unapproved_providers_before_io(self):
+        s = domain.initial()
+        s.update(provider="api", model="demo", modelAccess=dict(model_policy.DEFAULT, cases="local"))
+        with patch("providers.client") as client:
+            for provider in ("guided", "api", "plan", "", "unknown"):
+                with self.subTest(provider=provider), self.assertRaises(domain.Problem):
+                    await providers.complete(dict(s, provider=provider, purpose="cases"), "test", {})
+            with self.assertRaises(domain.Problem):
+                await providers.complete(dict(s, provider="ollama"), "test", {})
+            with self.assertRaises(domain.Problem):
+                await providers.headers(s, "unknown")
+            client.assert_not_called()
+
+    async def test_ollama_rechecks_and_rejects_remote_or_action_responses(self):
+        s = domain.initial()
+        s.update(provider="ollama", model="local")
+        for failure in ("remote", "tools", "incomplete", "changed", "role"):
+            calls = []
+            adapter = model_policy.adapter(s,"cases","local")
+
+            def respond(request):
+                calls.append(request.url.path)
+                self.assertEqual(request.url.host, "127.0.0.1")
+                if request.url.path.endswith("tags"):
+                    if failure == "changed":
+                        adapter["modelAccess"]["cases"] = "off"
+                    return httpx.Response(200,json={"models":[{"name":"local","remote_model":failure=="remote"}]})
+                return httpx.Response(200,json={"message":{"role":"user" if failure=="role" else "assistant",
+                    "content":"draft","tool_calls":[{}] if failure=="tools" else []},"done":failure!="incomplete"})
+
+            with self.subTest(failure=failure), patch("providers.client",side_effect=lambda:
+                    httpx.AsyncClient(transport=httpx.MockTransport(respond))), self.assertRaises(domain.Problem):
+                await providers.complete(adapter, "test", {})
+            self.assertEqual(len(calls), 1 if failure in ("changed","remote") else 2)
+
+    async def test_embedding_permission_rechecked_before_sending_notes(self):
+        import memory, os
+        agent = dict(lessons=[dict(id="n", text="Private", scope="All workflows")])
+        case = dict(title="Record",group="Access review",notes="Sample")
+        state = dict(provider="ollama",modelAccess=dict(model_policy.DEFAULT,embeddings=False))
+        async def change(*args):
+            state["modelAccess"]["notes"] = False
+            return [{"id":"local"}]
+        with patch.dict(os.environ,HUSHCREW_LOCAL_EMBEDDINGS="local"), patch(
+                "providers.models",side_effect=change) as models, patch("providers.client") as client:
+            self.assertIsNone(await memory.embedding_scores(state,agent,case,""))
+            models.assert_not_called()
+            state["modelAccess"]["embeddings"] = True
+            self.assertIsNone(await memory.embedding_scores(state,agent,case,""))
+            models.assert_awaited_once()
+            client.assert_not_called()
+
+    async def test_cloud_stream_rejects_nontext_items_and_limits_bytes(self):
+        data = 'data: {"type":"response.output_text.delta","delta":"Draft"}\n'
+        for event in ({"type":"response.output_item.added","item":{"type":"function_call"}},
+                      {"type":"response.completed","response":{"status":"failed"}},
+                      {"type":"response.completed","response":{"output":[{"type":"mcp_call"}]}}):
+            with self.assertRaises(domain.Problem):
+                await providers.cloud_text(httpx.Response(200,text=data+"data: "+json.dumps(event)))
+        with patch.object(providers,"RESPONSE_LIMIT",16), self.assertRaises(domain.Problem):
+            await providers.cloud_text(httpx.Response(200,content=b"x"*17))
+        with self.assertRaises(domain.Problem):
+            await providers.cloud_text(httpx.Response(200,text=data))
+
+    async def test_resource_identity_and_mime_must_match(self):
+        server = Obj(capabilities=Obj(resources=True,tools=False),
+                     serverInfo=Obj(name="Sample",version="1"),protocolVersion="v1")
+        resource = Obj(uri="demo://records/one",name="Policy",mimeType="text/plain")
+        conn = dict(id="c",url="https://example.org/mcp")
+        session = AsyncMock()
+        session.initialize.return_value = server
+        session.list_resources.return_value = Obj(resources=[resource],nextCursor=None)
+        with patch.object(connectors,"ClientSession") as make:
+            make.return_value.__aenter__.return_value=session
+            result = await connectors.catalog([None,None], "", conn, "")
+            stamp = result["resources"][0]["stamp"]
+            async def read():
+                return await connectors.catalog([None,None], resource.uri, conn, stamp)
+            resource.name = "Changed"
+            self.assertEqual(await read(), {})
+            resource.name = "Policy"
+            server.serverInfo.version = "2"
+            with self.assertRaises(domain.Problem):
+                await read()
+            server.serverInfo.version = "1"
+            session.read_resource.assert_not_awaited()
+            for difference in (dict(uri="demo://records/other"),dict(mimeType="image/png"),dict(text=None)):
+                response = dict(uri=resource.uri,mimeType="text/plain",text="Content")
+                response.update(difference)
+                session.read_resource.return_value=Obj(contents=[Obj(**response)])
+                with self.assertRaises(domain.Problem):
+                    await read()
+            conn["url"]="https://another.example.org/mcp"
+            with self.assertRaises(domain.Problem):
+                await connectors.browse(conn)
+
+    async def test_transport_binds_exact_path_and_byte_limit(self):
+        url = httpx.URL("http://127.0.0.1:9898/mcp")
+        transport = connectors.ResourceTransport(url)
+        self.addAsyncCleanup(transport.aclose)
+        with patch.object(httpx.AsyncHTTPTransport, "handle_async_request") as send:
+            with self.assertRaises(domain.Problem):
+                await transport.handle_async_request(httpx.Request("POST",str(url)+"/other"))
+            send.assert_not_called()
+            send.return_value = httpx.Response(307,headers={"Location":str(url)+"/new"})
+            with self.assertRaises(domain.Problem):
+                await transport.handle_async_request(httpx.Request("GET",url))
+        transport.remaining = 6
+        stream = connectors.LimitedStream(httpx.ByteStream(b"one"), transport)
+        self.assertEqual([b async for b in stream], [b"one"])
+        with self.assertRaises(domain.Problem):
+            async for _ in connectors.LimitedStream(httpx.ByteStream(b"four"), transport):
+                self.fail("Oversized MCP response reached the parser")

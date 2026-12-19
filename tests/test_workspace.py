@@ -13,6 +13,7 @@ import httpx
 import app
 import domain
 import providers
+import model_policy
 import recovery
 import vault
 
@@ -49,6 +50,103 @@ class Workspace(unittest.TestCase):
     def create(self,**params):
         return self.post("create",group="Access review",title="Review access",priority="Normal",
                          owner="Sam",notes="Missing owner reply",source="Record 2026",**params)["case"]
+
+    def test_permissions_gate_case_reads_and_filter_adapter(self):
+        self.connect_model()
+        cid = self.create()
+        who = self.state["cases"][0]["agent"]
+        self.post("remember", id=who, text="Confidential approval date", scope="Access review")
+        policy = dict(self.state["modelAccess"], cases="local")
+        self.post("modelAccess", policy=policy)
+        with patch("memory.embedding_scores") as embed, patch("runtime.execute") as read, \
+                patch("providers.complete") as call:
+            for action in ("draft", "planTasks", "teamReview"):
+                self.post(action, id=cid, expect=400, purpose="chat")
+            self.post("ask", id=cid, to="chief", question="Which record?", expect=400)
+            read.assert_not_called()
+            embed.assert_not_called()
+            call.assert_not_called()
+        self.assertEqual(self.state["usage"]["runs"], 0)
+        self.post("modelAccess", policy=dict(policy, cases="selected", notes=False))
+        with patch("memory.embedding_scores") as embed, patch("providers.complete", return_value=("Review.", 1)) as call:
+            self.post("draft", id=cid)
+            embed.assert_not_called()
+            adapter, _, ctx = call.call_args.args
+            self.assertEqual(set(adapter), {"model", "purpose", "provider", "modelAccess", "private"})
+            self.assertEqual(set(adapter["private"]), {"api"})
+            self.assertEqual(ctx["approvedNotes"], [])
+            self.assertNotIn("Confidential approval date", str(ctx))
+            self.assertNotIn("temporary-example", str(ctx))
+            self.assertEqual(self.state["runs"][0]["retrieval"], "Notes disabled")
+            self.assertTrue(domain.pick(self.state["agents"], who)["lessons"])
+
+    def test_task_permissions_validate_and_survive_recovery(self):
+        policy = dict(self.state["modelAccess"], cases="off", embeddings=False)
+        for invalid in (None, {}, dict(policy, cases=True), dict(policy, chat="allow"),
+                        dict(policy, notes=1), dict(policy, provider="api")):
+            self.post("modelAccess", policy=invalid, expect=400)
+        self.post("modelAccess", policy=policy, scope="other", expect=400)
+        self.assertEqual(self.state["modelAccess"], model_policy.DEFAULT)
+        self.post("modelAccess", policy=policy)
+        self.post("lock")
+        self.post("unlock", password="test passphrase", create=False)
+        self.assertEqual(self.state["modelAccess"], policy)
+        self.assertEqual(recovery.offline(vault.load(app.session["key"]))["modelAccess"], policy)
+        self.create(auto=True)
+        self.assertTrue(self.state["cases"][0]["work"])  # Guided remains usable.
+
+    def test_local_setup_and_chat_never_replay_to_connected_model(self):
+        self.connect_model()
+        policy = dict(self.state["modelAccess"], chat="local", setup="off")
+        self.post("modelAccess", policy=policy)
+        with patch("providers.complete", return_value=("Connected answer", 1)) as call:
+            self.post("question", **self.profile)
+            self.post("chiefChat", question="Guided only private note")
+            self.assertEqual(self.state["agents"][0]["thread"][-1]["method"], "Guided")
+            call.assert_not_called()
+            self.post("modelAccess", policy=dict(policy, chat="selected"))
+            self.create(fromChief=True, auto=False)
+            self.post("chiefChat", question="Connected only")
+            self.assertEqual(call.call_args.args[2]["recent"], [])
+            self.assertEqual(call.call_args.args[0]["purpose"], "chat")
+            self.post("chiefChat", question="Another")
+            self.assertEqual(len(call.call_args.args[2]["recent"]), 1)
+            self.connect_model()  # Fresh key, even if the provider name is unchanged.
+            self.post("chiefChat", question="Check again")
+            self.assertEqual(call.call_args.args[2]["recent"], [])
+
+    def test_learning_and_local_ollama_permissions_are_independent(self):
+        _, rid = self.teach()
+        self.connect_model()
+        policy = dict(self.state["modelAccess"], learning="local", cases="local", embeddings=False)
+        self.post("modelAccess", policy=policy)
+        with patch("providers.complete", return_value=("Confirm the date.", 1)) as call:
+            self.post("reflectRule", id=rid, expect=400)
+            call.assert_not_called()
+            with patch("providers.models",return_value=[{"id":"local"}]):
+                self.post("provider", provider="ollama", model="local")
+            self.post("reflectRule", id=rid)
+            self.assertEqual(call.call_args.args[0]["purpose"], "learning")
+            self.assertFalse(call.call_args.args[0]["private"])
+            cid = self.create()
+            with patch("memory.embedding_scores") as embed:
+                self.post("draft", id=cid)
+                embed.assert_not_called()
+            self.assertEqual(call.call_args.args[0]["purpose"], "cases")
+            self.assertEqual(self.state["usage"]["runs"], 2)
+
+    def test_malformed_model_output_is_held_and_charged_once(self):
+        self.connect_model()
+        cid = self.create()
+        before = self.state["agents"][1]["working"]
+        for result in [("x"*6001, 10), ("Bad\x00field", 1), ({"action":"approve"}, 1), ("Text", -1)]:
+            with patch("providers.complete", return_value=result):
+                self.post("draft", id=cid, expect=400)
+        self.assertFalse(self.state["cases"][0]["work"])
+        self.assertEqual(self.state["agents"][1]["working"], before)
+        self.assertEqual(self.state["usage"]["runs"], 4)
+        self.assertEqual(self.state["usage"]["tokens"], 0)
+        self.assertTrue(all(r["status"]=="Failed" for r in self.state["runs"][:4]))
 
     def test_intelligence_and_cost(self):
         self.connect_model()
@@ -572,6 +670,11 @@ class Workspace(unittest.TestCase):
         with patch("connectors.browse",return_value=catalog):
             result=self.post("addServer",url="https://example.org/mcp",name="Test",bearer="fixture-only")
             self.assertNotIn("fixture-only",str(result))
+            self.post("browse",id=result["id"],expect=400)
+            s = vault.load(app.session["key"])
+            s["connectors"][0]["identity"] = dict(endpoint="https://example.org/mcp")
+            vault.save(s,app.session["key"])
+            self.state=self.client.get("/api/state").json()
             self.assertEqual(self.post("browse",id=result["id"])["catalog"],catalog)
             self.post("removeServer",id=result["id"])
             self.assertFalse(self.state["connectors"])
@@ -844,7 +947,7 @@ class Adapters(unittest.IsolatedAsyncioTestCase):
                 'data: {"type":"response.output_text.delta","delta":"Summary"}\n\n'
                 'data: {"type":"response.completed","response":{"usage":{"total_tokens":18}}}\n\n'))
         with patch("providers.client",side_effect=lambda:httpx.AsyncClient(transport=httpx.MockTransport(respond))):
-            self.assertEqual(await providers.complete(state,"draft",{}),("Summary",18))
+            self.assertEqual(await providers.complete(model_policy.adapter(state,"cases","demo"),"draft",{}),("Summary",18))
 
     async def test_ollama(self):
         state=domain.initial()
@@ -854,7 +957,7 @@ class Adapters(unittest.IsolatedAsyncioTestCase):
                 return httpx.Response(200,json={"models":[{"name":"local"},{"name":"cloudmodel","remote_host":"remote"}]})
             return httpx.Response(200,json={"message":{"content":"Draft"},"eval_count":5})
         with patch("providers.client",side_effect=lambda:httpx.AsyncClient(transport=httpx.MockTransport(respond))):
-            self.assertEqual(await providers.complete(state,"draft",{}),("Draft",5))
+            self.assertEqual(await providers.complete(model_policy.adapter(state,"cases","local"),"draft",{}),("Draft",5))
 
     async def test_consent_state_and_id(self):
         s=domain.initial()

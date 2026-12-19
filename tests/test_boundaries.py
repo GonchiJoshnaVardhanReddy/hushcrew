@@ -194,6 +194,24 @@ class Boundaries(unittest.TestCase):
             execute.assert_not_called()
             infer.assert_not_called()
 
+    def test_outbound_contract_rejects_extra_fields_and_wrong_actor(self):
+        key = self.setup_space()
+        self.create_case()
+        s = vault.load(key)
+        s.update(provider="api", model="test")
+        ctx = dict(workflow="Test", task="Draft", review="Check", draft="Text")
+        with patch("providers.complete") as provider:
+            for purpose, payload in (("learning", dict(ctx, recipient="external")),
+                                     ("learning", dict(ctx, draft={"command":"change"})),
+                                     ("setup", ctx), ("chat", ctx), ("cases", ctx), ("other", ctx)):
+                with self.subTest(purpose=purpose), self.assertRaises(domain.Problem):
+                    asyncio.run(app.infer(s, key, "chief", "test", payload, purpose=purpose))
+            with self.assertRaises(domain.Problem):
+                asyncio.run(app.infer(s, key, "access", "test",
+                                      dict(s["profile"],preferences={}), purpose="setup"))
+            self.assertEqual(domain.month(s)["runs"], 0)
+            provider.assert_not_called()
+
     def test_policy_change_mid_read_stops_before_provider(self):
         key = self.setup_space()
         self.create_case()

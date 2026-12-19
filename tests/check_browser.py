@@ -55,6 +55,9 @@ def exercise(url):
             for k,selector in [("api","[name=apiKey]"),("plan","[data-act=oauth]"),("ollama","[data-act=models]"),("guided","[data-form=provider]")]:
                 action("choose",k)
                 get(selector).wait_for()
+            action("editAccess")
+            get('form[data-form="modelAccess"] select[name=setup]').select_option("off")
+            submit("modelAccess")
             submit("provider")
             get("[name=name]").wait_for()
             inspect("name")
@@ -274,6 +277,21 @@ def exercise(url):
             get('[data-act="startWatch"]').wait_for()
             tab.wait_for_timeout(3500)
             action("nav","settings")
+            action("editAccess")
+            assert get('#panel [name=setup]').input_value()=="off"
+            action("localAccess")
+            assert get('#panel [name=setup]').input_value()=="off"
+            assert get('#panel [name=cases]').input_value()=="local"
+            get('#panel [name=notes]').uncheck()
+            assert get('#panel [name=embeddings]').is_disabled()
+            assert get('#permission-impact').is_visible()
+            inspect("model-access")
+            tab.set_viewport_size(dict(width=390,height=844))
+            assert get(".model-routes").evaluate("el=>getComputedStyle(el).display==='block'")
+            assert get("#panel").evaluate("el=>el.scrollWidth<=el.clientWidth")
+            tab.set_viewport_size(dict(width=1366,height=780))
+            submit("modelAccess")
+            get('.model-routes').get_by_text("Local Ollama only").first.wait_for()
             action("newMember")
             get('#panel [name=handle]').fill("another.user")
             submit("saveMember")

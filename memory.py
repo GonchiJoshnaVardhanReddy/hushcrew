@@ -262,9 +262,10 @@ async def embedding_scores(state,agent,case,question):
     import asyncio
     import os
     import httpx
-    import providers
+    import providers, model_policy
     model=os.getenv("HUSHCREW_LOCAL_EMBEDDINGS","").strip()
-    if state["provider"]!="ollama" or not model:
+    if (state["provider"]!="ollama" or not model or not model_policy.permits(state, "cases")
+            or not all(model_policy.case_policy(state)[1:])):
         return None
     candidates=[n for n in agent.get("lessons",[]) if
                 (not n.get("expires") or n["expires"]>now()[:10])
@@ -276,6 +277,9 @@ async def embedding_scores(state,agent,case,question):
     try:
         async with asyncio.timeout(8):
             if model not in {row["id"] for row in await providers.models(state,"ollama")}:
+                return None
+            if (state["provider"] != "ollama" or not model_policy.permits(state, "cases")
+                    or not all(model_policy.case_policy(state)[1:])):
                 return None
             async with providers.client() as http:
                 async with http.stream("POST", providers.OLLAMA + "/embed",

@@ -22,9 +22,9 @@ appjs=appjs.replace('  const c=state.cases?currentCase():null;', '''  if(["conti
   const c=state.cases?currentCase():null;''')
 # Case-review codes require the real local server. Exclude that workflow entirely.
 appjs=appjs[:appjs.index("function accessCard()")]+appjs[appjs.index("function settings()"):]
-appjs=appjs.replace("${accessCard()}", "")
-appjs=appjs[:appjs.index('    case "enterReview":')]+appjs[appjs.index('    case "jump":'):]
-appjs=appjs[:appjs.index('    case "inspectReview":')]+appjs[appjs.index('    case "provider":'):]
+appjs=appjs.replace("${accessCard()}${modelAccessCard()}", "")
+appjs=appjs[:appjs.index('    case "editAccess":')]+appjs[appjs.index('    case "jump":'):]
+appjs=appjs[:appjs.index('    case "modelAccess":')]+appjs[appjs.index('    case "provider":'):]
 # The offline preview never requests a password, key or subscription.
 appjs=appjs[:appjs.index("function login()")]+appjs[appjs.index("function connections()"):]
 appjs=appjs[:appjs.index("function providerFields()")]+appjs[appjs.index("function briefFields("):]
@@ -37,6 +37,7 @@ for hook in ('  if(await employeeClick(action,id))return;', '  if(await employee
 modules=[source(f) for f in files if f not in ("app.js","drawing.js","members.js")]
 modules=[s.split("function watchJob(action)")[0] for s in modules]
 modules.append('function paint(){drawCrew(tick);}')
+modules.append('function modelEnabled(){return false;}')
 modules.append(appjs)
 modules.append("const fixture="+(app/"tests/sample.json").read_text().replace("<","\\u003c")+";")
 modules.append((app/"examples/playground.js").read_text())

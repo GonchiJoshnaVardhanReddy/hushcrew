@@ -40,7 +40,8 @@ def check(state, *records):
 
 def validate(state):
     """Reject mixed partitions before making any portion available to a caller."""
-    import members
+    import members, model_policy
+    model_policy.settings(state)
     scope = workspace(state)
     members.validate(state, scope)
     cases = {c["id"] for c in state["cases"]}

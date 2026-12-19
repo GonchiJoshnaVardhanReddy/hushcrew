@@ -60,6 +60,44 @@ class Watch(unittest.TestCase):
         path.write_text(json.dumps(dict(alerts.SAMPLES["app"],id=event_id,priority=priority)))
         return path
 
+    def test_policy_holds_queue_and_cancels_schedule(self):
+        case = self.post("create",group="Access review",title="Review access",priority="Normal",
+                         owner="Sam",notes="Consent",source="Register",auto=False)["case"]
+        self.post("scheduleReview", id=case, at=int(time.time())+1800)
+        self.event("await-permission")
+        s = self.load()
+        watch.add_queue(s, alerts.scan(s)[0])
+        vault.save(s, self.key)
+        result = self.post("modelAccess", policy=dict(domain.public(s)["modelAccess"], notes=False))
+        self.assertTrue(result["paused"])
+        s = self.load()
+        self.assertNotIn("watchJob", s["cases"][0])
+        self.assertIsNone(watch.scope(s, "app"))
+        alerts.connect(s, dict(feed="app", enabled=True))
+        vault.save(s, self.key)
+        self.assertFalse(asyncio.run(watch.dispatch(s, self.key, time.time()+3600)))
+        self.post("authorizeQueue")
+        self.assertTrue(asyncio.run(watch.dispatch(self.load(), self.key, time.time())))
+        self.assertEqual(len(self.load()["cases"]), 2)
+
+    def test_blocked_background_case_uses_no_retry_or_model_budget(self):
+        s = self.load()
+        s.update(provider="api", model="demo", modelAccess=dict(domain.public(s)["modelAccess"], cases="local"))
+        alerts.connect(s, dict(feed="app", enabled=True))
+        vault.save(s, self.key)
+        self.event("held-for-policy")
+        with patch("providers.complete") as call, patch("memory.embedding_scores") as embeddings:
+            self.cycle()
+            self.cycle()
+            call.assert_not_called()
+            embeddings.assert_not_called()
+        s = self.load()
+        case = s["cases"][0]
+        self.assertTrue(case["watchJob"]["held"])
+        self.assertEqual(case["watchJob"]["attempts"], 0)
+        self.assertEqual(domain.month(s)["runs"], 0)
+        self.assertEqual(case["automation"], "Paused")
+
     def test_schedule_once_and_cancel(self):
         case=self.post("create",group="Access review",title="Review access",priority="Normal",
                        owner="Sam",notes="Missing owner reply",source="Record 2026",auto=False)["case"]

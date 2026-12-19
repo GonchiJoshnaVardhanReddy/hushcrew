@@ -86,7 +86,7 @@ class Employees(EmployeeSetup, unittest.TestCase):
         self.assertEqual(self.employee.get("/api/live").status_code, 401)
         for action in ("lock", "revokeMember", "assignMember", "inviteMember", "teamDesk", "approveRule",
                        "backup", "syncWatch", "configure", "review", "remember", "pollAlerts", "scheduleReview",
-                       "modelOverride", "notifications", "connect", "authorizeQueue", "draft", "teamReview"):
+                       "modelOverride", "modelAccess", "notifications", "connect", "authorizeQueue", "draft", "teamReview"):
             self.post(action, 401, id=self.other)
         self.post("memberRule", 403, grant=self.grant, decision="Approve")
         self.post("memberDisconnect", 403, grant=self.grant)

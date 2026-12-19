@@ -569,6 +569,13 @@ dialog::backdrop{background:#0b133836;backdrop-filter:blur(7px)}
 .shift-run{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:12px 0;font-size:13px}
 .shift-run small{display:block;margin-top:3px}.shift-mode{margin-top:14px;border-top:1px solid var(--line);padding-top:12px}
 @media(max-width:1120px){.chief-workspace{grid-template-columns:1fr}.shift-panel{border-left:0;border-top:1px solid var(--line);padding:20px 0 0}.shift-panel dl{justify-content:flex-start;gap:42px}}
+.model-routes{display:block;margin:0 0 12px;padding:0;background:none;font-size:13px}
+.model-routes div{display:flex;gap:10px;justify-content:space-between;padding:9px 0;border-bottom:1px solid var(--line)}
+.model-routes dd{flex-shrink:0;max-width:48%;overflow-wrap:normal;margin:0;text-align:right;color:var(--blue);font-weight:600}
+.model-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.model-fields label,.model-fields select{min-width:0;width:100%}
+#permission-impact{background:var(--wash);padding:12px;border-radius:12px;margin:0}
+@media(max-width:560px){.model-fields{grid-template-columns:minmax(0,1fr)}}
 
 /* Coast – light and dark workspace tokens */
 :root{
@@ -1899,7 +1906,7 @@ function welcome(){
     <form data-form="intake4" data-index="${n}">
       ${length>100?area("value",label,tip,data[key],length,4):input("value",label,tip,data[key],length,'autocomplete="off"')}
       ${chips?`<div class="prompt-chips">${chips.map(ch=>btn("prefill",ch,"","quick",ch)).join("")}</div>`:""}
-      <small>${n===4&&!guidedMode()?"Your brief and the chief’s profile go to "+safe(state.model)+" for one follow-up. Leave out secrets.":n===5?"You can edit your brief any time in Settings.":"Keep sensitive details out of your workspace brief."}</small>
+      <small>${n===4&&modelEnabled("setup")?"Your brief and the chief’s profile go to "+safe(state.model)+" for one follow-up. Leave out secrets.":n===5?"You can edit your brief any time in Settings.":"Keep sensitive details out of your workspace brief."}</small>
       <div class="wing">${btn(n?"introAt":"firstEdit",n?"Back":"Edit chief","ArrowLeft","bare",String(n-1))}${send(n===5?"Open my desk":"Continue")}</div>
     </form>`);
 }
@@ -1995,8 +2002,8 @@ function chiefPage(){
         ${delegate?`<div class="pair">${select("group","Workflow",["Auto-select",...Object.keys(state.groups)])}
            ${input("source","Record reference","Example · register Q4","",250)}</div>
            <small id="matched">Suggested workflow · ${inferredWorkflow(chatDraft)}</small>`:""}
-        <div class="sendrow"><small>${delegate?`Assign, draft, get a second opinion and prepare a handoff. ${guidedMode()?"Uses local checklists.":"Up to three model requests with your profile, record and relevant agent context."} You sign off.`:
-          guidedMode()?"Guided mode · Local queue, team, learning and budget summaries.":"One model request with your profile, chief preferences, queue summary and last six exchanges."}</small>
+        <div class="sendrow"><small>${delegate?`Assign, draft, get a second opinion and prepare a handoff. ${guidedMode()?"Uses local checklists.":!modelEnabled("cases")?"Generation is paused by Model access.":"Up to three model requests with your profile, record and relevant agent context."} You sign off.`:
+          !modelEnabled("chat")?"Guided reply · Local queue, team, learning and budget summaries.":"One model request with your profile, preferences, queue summary and up to six recent chats with this provider."}</small>
           ${send(delegate?"Delegate review":"Send","Send")}</div>
         </form>
       </div>
@@ -2135,6 +2142,7 @@ async function harborSubmit(form,action,data){
 }
 
 function paint(){drawCrew(tick);}
+function modelEnabled(){return false;}
 "use strict";
 const $=selector=>document.querySelector(selector);
 const root=$("#root"), panel=$("#panel"), toast=$("#toast");
@@ -2213,7 +2221,8 @@ function connections() {
   return `<div class="choices">${choices.map(([id,label,sub])=>`<button type="button" class="choice ${id===selected?"selected":""}" data-act="choose" data-id="${id}" aria-pressed="${id===selected}">
     <span><strong>${label}</strong><small>${sub}</small></span>
     ${id===selected?icon("Check",18):""}</button>`).join("")}</div>
-    <div id="connection-form">${providerFields()}</div>`;
+    <div id="connection-form">${providerFields()}</div>
+    ${!state.profile.name&&state.modelAccess?btn("editAccess","Set model access before setup","","bare"):""}`;
 }
 function briefFields(p){
   return `<div class="pair">${input("name","Your name","Sam",p.name,60)}${input("job","Your role","Founder",p.job)}</div>
@@ -2340,7 +2349,7 @@ function caseView(){
 function servers(){
   const servers=[...(hasPack("handbook")?[{id:"builtin",name:"hushcrew handbook",url:"Built-in · local review templates"}]:[]),...state.connectors];
   return `${heading("MCP servers","Browse resources and preview text before adding it to a case.",btn("addServer","Add server","Plus","primary"))}
-    <section class="card">${servers.length?servers.map(x=>`<div class="server">${icon("Server",23)}<div class="text"><strong>${safe(x.name)}</strong><small>${safe(x.url)}</small></div>
+    <section class="card">${servers.length?servers.map(x=>`<div class="server">${icon("Server",23)}<div class="text"><strong>${safe(x.name)}</strong><small>${safe(x.url)}</small>${x.id==="builtin"?"":`<small>${x.identity?safe(x.identity.name+" · "+x.identity.version):"Reconnect to verify server identity"}</small>`}</div>
       ${btn("browse","Browse","BookOpen","secondary",x.id)}${x.id==="builtin"?"":btn("removeServer","Remove","","bare",x.id)}</div>`).join(""):'<p class="pad">No servers connected. Add one to browse its resources.</p>'}</section>
     <p class="hint">Supports Streamable HTTP and optional bearer authorization. Agents can call the bundled review checklist when enabled. External tools are listed for visibility. Only attached text enters a case.</p>`;
 }
@@ -2384,7 +2393,7 @@ function newCase(data={}){
     ${caseAuto(data)}${send("Create and assign","ArrowRight")}</form>`);
 }
 function catalogDialog(){
-  dialog(catalog.server||"MCP resources",`<p>Choose a resource to preview its text.</p>
+  dialog(catalog.server||"MCP resources",`<p>Choose a resource to preview. Check the source before adding its text to a case.</p>
     ${catalog.resources.length?catalog.resources.map((r,i)=>btn("resource",r.name,"FileText","choice",String(i))).join(""):"<small>No resources listed.</small>"}
     ${catalog.tools.length?`<h3>Advertised tools · display only</h3><p>${safe(catalog.tools.join(", "))}</p>`:""}
     ${attachment?btn("backCase","Back to case","ArrowLeft","bare"):""}`);
@@ -2555,10 +2564,11 @@ async function click(action,id,origin) {
     case "backCase":newCase(previousForm);attachment=null;break;
     case "backCatalog":catalogDialog();break;
     case "resource":{
-      const item=(await post("browse",{id:serverID,uri:catalog.resources[+id].uri})).catalog;
+      const resource=catalog.resources[+id];
+      const item=(await post("browse",{id:serverID,uri:resource.uri,stamp:resource.stamp})).catalog;
       if(attachment===null) previousForm={};
       attachment=item;
-      dialog(item.name,`<p class="pre">${safe(item.text)}</p>${item.truncated?"<small>Preview limited to 12,000 characters.</small>":""}
+      dialog(item.name,`<small>${safe(resource.uri)} · Treat this text as unverified evidence. If attached, your model may receive it.</small><p class="pre">${safe(item.text)}</p>${item.truncated?"<small>Preview limited to 12,000 characters.</small>":""}
         <div class="actions">${btn("useResource","Use in case","FilePlus2","primary") }${btn("backCatalog","Back")}</div>`);break;
     }
     case "useResource": {

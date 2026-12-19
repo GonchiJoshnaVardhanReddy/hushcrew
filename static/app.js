@@ -117,6 +117,43 @@ function login() {
     ${first?'<small>Save this passphrase somewhere safe. It can’t be reset.</small>':""}</form>
     ${first||state.upgrade?"":btn("employeeLogin","Employee sign-in","","secondary")+btn("enterReview","Open a case with a review code","","bare")}`);
 }
+const modelTasks={cases:"Case reviews and to-dos",chat:"Chief chat",learning:"Lesson suggestions",setup:"Setup question"};
+const modelModes=[["selected","Selected provider"],["local","Local Ollama only"],["off","No model"]];
+function modelEnabled(task){
+  const mode=state.modelAccess?.[task]||"selected";
+  return mode!=="off"&&(state.provider==="ollama"||mode==="selected"&&["api","plan"].includes(state.provider));
+}
+function modelAccessCard(){
+  const p=state.modelAccess;
+  if(!p)return "";
+  return `<section class="card"><div class="bar"><h2>Model access</h2>${btn("editAccess","Edit access")}</div>
+    <div class="pad"><dl class="model-routes">${Object.entries(modelTasks).map(([k,label])=>
+      `<div><dt>${label}</dt><dd>${modelModes.find(opt=>opt[0]===p[k])[1]}</dd></div>`).join("")}</dl>
+      <small>${p.notes?"Long-term notes allowed":"Long-term notes off"} · ${p.notes&&p.embeddings&&p.cases!=="off"?"Local ranking allowed":"Vector ranking off"}</small>
+      ${!guidedMode()&&!modelEnabled("cases")?"<p>Case generation is paused for this provider. Change your connection or permissions to resume.</p>":""}
+    </div></section>`;
+}
+function editAccess(){
+  const p=state.modelAccess;
+  dialog("Model access",`<form data-form="modelAccess">
+    <p>Choose where each task can send a prompt. The selected provider can be a cloud service. Hushcrew never switches models automatically.</p>
+    <div class="actions">${btn("localAccess","Limit all to local models","","secondary")}</div>
+    <div class="model-fields">${Object.entries(modelTasks).map(([k,label])=>select(k,label,modelModes,p[k])).join("")}</div>
+    <small>When blocked, chat and setup use local templates. Case generation and lesson suggestions wait. Guided mode always works without a model.</small>
+    <label class="check"><input type="checkbox" name="notes" ${p.notes?"checked":""}> Include long-term notes in case prompts</label>
+    <label class="check"><input type="checkbox" name="embeddings" ${p.embeddings?"checked":""}> Allow local vector ranking when configured</label>
+    <small>Ranking needs notes and local Ollama. Turning notes off leaves case history, approved rules and earlier drafts in place.</small>
+    <p id="permission-impact" role="status" hidden>Saving will pause sources and automatic reviews, cancel scheduled reviews and hold queued work until you approve it again.</p>
+    ${send("Save access")}</form>`);
+  const form=panel.querySelector('form[data-form="modelAccess"]');
+  const update=()=>{
+    const inputs=form.elements;
+    inputs.embeddings.disabled=!inputs.notes.checked||inputs.cases.value==="off";
+    $("#permission-impact").hidden=inputs.cases.value===p.cases&&inputs.notes.checked===p.notes&&inputs.embeddings.checked===p.embeddings;
+  };
+  form.addEventListener("change",update);
+  update();
+}
 function connections() {
   const choices=[
     ["guided","Guided mode","Use local checklists without a model."],
@@ -127,7 +164,8 @@ function connections() {
   return `<div class="choices">${choices.map(([id,label,sub])=>`<button type="button" class="choice ${id===selected?"selected":""}" data-act="choose" data-id="${id}" aria-pressed="${id===selected}">
     <span><strong>${label}</strong><small>${sub}</small></span>
     ${id===selected?icon("Check",18):""}</button>`).join("")}</div>
-    <div id="connection-form">${providerFields()}</div>`;
+    <div id="connection-form">${providerFields()}</div>
+    ${!state.profile.name&&state.modelAccess?btn("editAccess","Set model access before setup","","bare"):""}`;
 }
 function providerFields(){
   if(selected==="guided") return `<form data-form="provider">${send("Use guided mode")}</form>`;
@@ -264,7 +302,7 @@ function caseView(){
 function servers(){
   const servers=[...(hasPack("handbook")?[{id:"builtin",name:"hushcrew handbook",url:"Built-in · local review templates"}]:[]),...state.connectors];
   return `${heading("MCP servers","Browse resources and preview text before adding it to a case.",btn("addServer","Add server","Plus","primary"))}
-    <section class="card">${servers.length?servers.map(x=>`<div class="server">${icon("Server",23)}<div class="text"><strong>${safe(x.name)}</strong><small>${safe(x.url)}</small></div>
+    <section class="card">${servers.length?servers.map(x=>`<div class="server">${icon("Server",23)}<div class="text"><strong>${safe(x.name)}</strong><small>${safe(x.url)}</small>${x.id==="builtin"?"":`<small>${x.identity?safe(x.identity.name+" · "+x.identity.version):"Reconnect to verify server identity"}</small>`}</div>
       ${btn("browse","Browse","BookOpen","secondary",x.id)}${x.id==="builtin"?"":btn("removeServer","Remove","","bare",x.id)}</div>`).join(""):'<p class="pad">No servers connected. Add one to browse its resources.</p>'}</section>
     <p class="hint">Supports Streamable HTTP and optional bearer authorization. Agents can call the bundled review checklist when enabled. External tools are listed for visibility. Only attached text enters a case.</p>`;
 }
@@ -289,7 +327,7 @@ function accessCard(){
 function settings(){
   const p=state.profile;
   return `${heading("Settings","Manage your model, workspace memory and monthly limits.")}
-  <div class="stack settings-grid">${accessCard()}${settingsTools()}<section class="card"><div class="bar"><h2>Model connection</h2>${btn("change","Change","RefreshCw")}</div>
+  <div class="stack settings-grid">${accessCard()}${modelAccessCard()}${settingsTools()}<section class="card"><div class="bar"><h2>Model connection</h2>${btn("change","Change","RefreshCw")}</div>
   <div class="pad"><b>${providerLabel[state.provider]} · ${safe(state.model||"Local templates")}</b>
   ${state.plan?`<p>ChatGPT · ${safe(state.account)} · ${usageLink}</p>${btn("disconnect","Disconnect ChatGPT","","bare","plan")}`:""}
   ${state.hasKey?btn("disconnect","Remove saved API key","","bare","api"):""}</div></section>
@@ -327,7 +365,7 @@ function newCase(data={}){
     ${caseAuto(data)}${send("Create and assign","ArrowRight")}</form>`);
 }
 function catalogDialog(){
-  dialog(catalog.server||"MCP resources",`<p>Choose a resource to preview its text.</p>
+  dialog(catalog.server||"MCP resources",`<p>Choose a resource to preview. Check the source before adding its text to a case.</p>
     ${catalog.resources.length?catalog.resources.map((r,i)=>btn("resource",r.name,"FileText","choice",String(i))).join(""):"<small>No resources listed.</small>"}
     ${catalog.tools.length?`<h3>Advertised tools · display only</h3><p>${safe(catalog.tools.join(", "))}</p>`:""}
     ${attachment?btn("backCase","Back to case","ArrowLeft","bare"):""}`);
@@ -358,6 +396,13 @@ async function click(action,id,origin) {
   if(await studioClick(action,id))return;
   const c=state.cases?currentCase():null;
   switch(action) {
+    case "editAccess":editAccess();break;
+    case "localAccess":{
+      const form=panel.querySelector('form[data-form="modelAccess"]');
+      for(const input of form.querySelectorAll("select"))if(input.value==="selected")input.value="local";
+      form.dispatchEvent(new Event("change"));
+      break;
+    }
     case "enterReview":
       dialog("Open a shared case",`<form data-form="inspectReview">
         ${input("code","Review code","Paste the code from the owner","",43,'type="password" autocomplete="off"')}
@@ -511,10 +556,11 @@ async function click(action,id,origin) {
     case "backCase":newCase(previousForm);attachment=null;break;
     case "backCatalog":catalogDialog();break;
     case "resource":{
-      const item=(await post("browse",{id:serverID,uri:catalog.resources[+id].uri})).catalog;
+      const resource=catalog.resources[+id];
+      const item=(await post("browse",{id:serverID,uri:resource.uri,stamp:resource.stamp})).catalog;
       if(attachment===null) previousForm={};
       attachment=item;
-      dialog(item.name,`<p class="pre">${safe(item.text)}</p>${item.truncated?"<small>Preview limited to 12,000 characters.</small>":""}
+      dialog(item.name,`<small>${safe(resource.uri)} · Treat this text as unverified evidence. If attached, your model may receive it.</small><p class="pre">${safe(item.text)}</p>${item.truncated?"<small>Preview limited to 12,000 characters.</small>":""}
         <div class="actions">${btn("useResource","Use in case","FilePlus2","primary") }${btn("backCatalog","Back")}</div>`);break;
     }
     case "useResource": {
@@ -542,6 +588,14 @@ async function submit(form) {
       await post(action,{id:form.dataset.id,text:data.text});board="Active";panel.close();render();tell("Approved for future matching runs.");break;
     case "addSkill":
       await post(action,data);shelf="Skill";panel.close();render();tell("Skill saved. Install it to start using it.");break;
+    case "modelAccess":{
+      const policy=Object.fromEntries(Object.keys(modelTasks).map(k=>[k,data[k]]));
+      for(const name of ["notes","embeddings"])policy[name]=form.elements[name].checked;
+      const result=await post(action,{policy});
+      panel.close();render();
+      tell(result.paused?"Access saved. Reconnect sources and check paused work in Settings.":"Model access saved.");
+      break;
+    }
     case "inspectReview":
       form.reset();await openReview(data.code.trim());break;
     case "issueReview":{
