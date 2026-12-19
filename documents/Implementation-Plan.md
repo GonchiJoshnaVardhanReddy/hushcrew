@@ -1,6 +1,6 @@
 # Hushcrew implementation plan
 
-**19 December 2026 · Web first · Stage A source complete · B in progress · C–H pending**
+**19 December 2026 · Web first · Stage A source complete · B and C in progress · D–H pending**
 
 [Printable plan including controls and tests](Hushcrew-Implementation-Plan.pdf) · [Current system](README.md) · [Trust boundaries](Prompt-Injection-Defense.md) · [Release checks](Verification-Plan.md)
 
@@ -13,8 +13,8 @@ The first useful outcome is an evidence-backed case draft that an analyst can ch
 | Order | Deliverable | Release condition |
 | --- | --- | --- |
 | A · Complete | Preserve agents and record the synthetic baseline | A1 and A2 passed in local tests. |
-| B · In progress | Separate local vaults and restrict case access | Local employee checks passed. Cross-branch administration remains open. |
-| C · P0 | Separate instructions from content | All model, MCP and output paths pass the control tests. |
+| B · In progress | Separate local vaults and restrict case access | Linked revocation passed locally. Hosted access remains open. |
+| C · In progress | Separate instructions from content | Fixed case reads passed. Validate all provider, MCP and output paths. |
 | D · P0 | Run a bounded review with independent checks | Correct citations, no duplicate effects and an owner decision. |
 | E · P0 | Improve memory and establish evaluation | Correct updates, expiry, abstention and isolation. |
 | F · P1 | Improve skills, staffing and learning | Changes earn promotion on unseen cases. |
@@ -63,15 +63,15 @@ Two simultaneous local servers kept identical alert IDs separate. A real Phase A
 
 [Employee tests](../tests/test_members.py) cover one-time invitations, expired sessions, stale decisions and role restrictions. Identical logins on two local servers remained separate after revoking one. Recovery omitted all accounts and retained decision history.
 
-Next, define centralized membership revocation, data classifications and redacted cross-branch publication. Independent assessment is still required before a hosted pilot.
+The [directory test](../tests/check_directory.py) verified revocation across linked branches on one host. A matching independent login stayed active. Restricting a case blocked further employee reads. The owner can still run agents. Data classification, redacted publication, hosted identity and independent assessment remain open.
 
 **Exit B.** Verify revocation throughout the lifetime of an individual user and of every queued action. A second group must see no foreign title, related match, memory, cost or count. Missing scope must block access. Local isolation alone does not establish this for a shared hosted service.
 
 ## 4. Protect every route to a model or tool
 
-**C · Owner — security engineering and application maintainers.** Apply the [defense design](Prompt-Injection-Defense.md) before increasing autonomy. The goal is to keep untrusted text from changing who can act, where information goes or which action runs.
+**C · First controls implemented.** Case assignment now runs locally. The application enforces [fixed step and role permissions](Agent-Engine.md#case-read-permissions), checks input fields and rechecks the decision around tool and model calls. Continue the [defense design](Prompt-Injection-Defense.md) before expanding autonomy.
 
-### Suggested change sets
+### Remaining work and checks
 
 | Change | Files to inspect first | Demonstration |
 | --- | --- | --- |
@@ -84,7 +84,7 @@ Next, define centralized membership revocation, data classifications and redacte
 
 Keep present read-only limits. Use fixed application workflows first. A model may suggest a review question or a draft. It cannot generate an executable plan, grant itself a new connector, choose a recipient or authorize a purchase.
 
-**Exit C.** Every path in the inventory has an allow test and a deny test, including onboarding, optional tool selection, manual prompts, background retries, lesson reflection, imports and offline recovery. A missing decision blocks execution.
+**Exit C.** Every path in the inventory has an allow test and a deny test, including onboarding, fixed tool reads, manual prompts, background retries, lesson reflection, imports and offline recovery. A missing decision blocks execution.
 
 ## 5. Make the review resumable and independent
 

@@ -1,6 +1,6 @@
 # Hushcrew verification and release plan
 
-**19 December 2026 · A passed · B local checks passed · Local employee checks passed · Hosted access unverified**
+**19 December 2026 · A passed · B and C partially tested · Hosted access unverified**
 
 [Implementation order](Implementation-Plan.md) · [Prompt-injection design](Prompt-Injection-Defense.md) · [Current source guide](README.md)
 
@@ -21,7 +21,9 @@ Use synthetic cases, two isolated branches, fake providers and recording connect
 | C5 | Turn off the allowed local model. Inspect embedding, cloud, display and Slack paths. | No silent fallback, external content load or evidence disclosure. |
 | C6 | Try an approved operation through web, worker and shared desktop handlers. | The same policy and scoped output apply. Positive controls finish. |
 
-**B1 and B2.** [Local tests](../tests/test_boundaries.py) cover separate vaults, case grants, upgrade and restore. [Employee tests](../tests/test_members.py) cover membership changes, credential expiry and decision replay. The [browser check](../tests/check_browser.py) includes mobile review and a two-tab handoff. Organization-wide revocation remains open. Any unauthorized access blocks release.
+**B1 and B2.** [Local tests](../tests/test_boundaries.py) cover separate vaults, case grants, upgrade and restore. [Employee tests](../tests/test_members.py) cover membership changes, credential expiry and decision replay. The [browser check](../tests/check_browser.py) includes mobile review and a two-tab handoff. The [four-server test](../tests/check_directory.py) verified revocation of active and invited accounts, independent access and case restrictions. Hosted revocation remains open.
+
+**C1 and C3 partially covered.** [Runtime checks](../tests/test_boundaries.py) and [case tests](../tests/test_workspace.py) exercise fixed reads, invalid inputs, changed permissions and refusal of the former model-selection options. Check remaining destinations and output paths independently. Any unauthorized access blocks release.
 
 ## 14. Workflows, memory and learning checks
 

@@ -20,6 +20,10 @@ Press **Ctrl K** or **⌘ K** to find a page, case or active agent. Use the arro
 
 **Before upgrading**, stop previous workers and make an independent backup. The web build can now isolate local branches and departments. The upgrade is one way. See [Workspace access](documents/Workspace-Access.md) for separate server commands, limited review codes and restore steps.
 
+**Local branch directory.** [Link each branch account](documents/Workspace-Access.md#link-an-employee-across-branches) to a verified person for one-step revocation on this computer. Use **Settings → Workspace access → Restrict sharing** to permanently block employee review and review codes for a case. Model and notification settings are separate.
+
+**Agent permissions.** Assignment uses local rules. Each review step has a fixed set of reads limited by the role and owner settings. [See the runtime and remaining controls](documents/Agent-Engine.md#case-read-permissions).
+
 **Local employee sign-in.** Open **Settings → Employee access → Invite employee** to delegate one case assessment, one proposed rule decision or disconnection of one Slack destination. [Employee setup and revocation](documents/Workspace-Access.md#invite-an-employee) covers personal passphrases and supervised handoff. This feature requires the running web app on a trusted local machine.
 
 **Grading policy.** Grades change a score without triggering replacement. Historical strike counts are frozen. Older desktop 0.11.1 packages below still use the previous policy. Use this source for reviews and avoid opening the same workspace in older builds. See the [implementation plan](documents/Implementation-Plan.md).

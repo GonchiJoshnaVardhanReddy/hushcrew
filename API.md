@@ -23,6 +23,10 @@ Employee requests use the same local origin and JSON header checks. The server d
 | `inviteMember` | Owner with `rev` sends `handle`, `role` and `target`. The target is a case ID for `reviewer`, pending rule ID for `learning` or `slack` for `delivery`. Returns `invite` once. |
 | `assignMember` | Owner sends `rev`, account `id`, current `grant`, new `role` and `target`. A new grant ends previous sessions. |
 | `revokeMember` | Owner sends `id` and current `grant`. Revocation checks that exact pair even if other writes advanced the revision. It cannot remove a replacement account by name. |
+| `requestLink` | Branch owner sends `rev`, account `id` and current `grant`. Disables the local grant immediately. Returns `linkRequest` once, valid for 30 minutes. |
+| `approveLink` | Private owner sends `rev`, `linkRequest` and either the existing person’s `id` or a unique new `name` of up to 64 characters. The server verifies the current branch request. |
+| `revokePerson` | Private owner sends `rev` and directory person `id`. Permanently blocks all approved links for that person, including unused invitations. |
+| `restrictSharing` | Owner sends `rev` and case `id`. Sets `sharing` to `Owner` permanently. Missing `sharing` defaults to `Delegatable`. Case codes, employee review and delegation of pending proposals sourced from this case are blocked. Agent and delivery permissions are unchanged. |
 | `teamDesk` | Owner hands off the web server for up to one hour. Clears owner access and pending browser consent. |
 | `memberEnroll` | Send only `handle`, `invite` and `password` within 30 minutes. The one-time invitation is consumed on successful save. |
 | `memberLogin` | Send only `handle` and `password` while team access is open. Authentication returns the employee view and an HttpOnly, SameSite Strict cookie. |
@@ -31,6 +35,8 @@ Employee requests use the same local origin and JSON header checks. The server d
 | `memberRule` | Assigned approver sends `grant` and `decision` of `Approve` or `Reject`. The application supplies the bound proposal. Caller text is forbidden. |
 | `memberDisconnect` | Assigned operator sends only `grant`. Disconnects the assigned Slack connection without exposing its URL. |
 | `memberLogout` | Ends only the calling employee’s session. |
+
+The private owner sees `teamAccess.directory`, an array of people with `id`, `name`, `revoked` and `links`. Each link includes `branch`, `department`, `handle` and `at`. Branch owners receive a null directory. Each `teamAccess.accounts` entry includes a `directory` status of `Local`, `Pending`, `Linked`, `Revoked` or `Unavailable`. Only local and currently linked accounts can authenticate. Keep requests and invitations out of logs.
 
 The employee state contains only `member` with handle, role, grant, location, completion and the filtered task. A completed or invalidated item has a null task. Sessions are kept in process for 15 idle minutes and at most one hour. Only salted scrypt verifiers (N = 32768, r = 8, p = 3) are stored inside the encrypted vault. Eight failed attempts in one minute block further employee authentication in that workspace session temporarily with HTTP 429. The owner has a separate limiter. Replacing an assignment, revoking membership, owner lock or a new owner session invalidates affected tickets.
 
@@ -69,7 +75,7 @@ Send `continuous` with a boolean `enabled`. Enabling also selects automatic revi
 
 `create` accepts optional booleans `auto` and `fromChief`. Omit `auto` to use the persisted default. The Delegate UI sends both as true and uses local routing. The server first saves the new assignment, then runs the existing checkpointed team review. A partial result returns the saved `case` and `paused: true`. Inspect the latest case and run history, then call `teamReview` with its ID to resume. Avoid replaying `create` for the same record. A successful review has no automatic grade, human signature or external action.
 
-`state.studio` stores the onboarding and review preferences. `agent.persona` stores versioned voice, suit index, SOUL.md and USER.md as strings in the vault. Subsequent case runs include `agentName` and `identityVersion`. Prior identity text is not archived as a version history. Name, voice and role can appear in run instructions. The contents of the two Markdown fields are included as unprivileged text in connected case context, chief chat and the chief’s model-generated onboarding question. They are excluded from the lesson editor and tool selection call. Guided mode uses fixed style wording and no free-form Markdown inference.
+`state.studio` stores the onboarding and review preferences. `agent.persona` stores versioned voice, suit index, SOUL.md and USER.md as strings in the vault. Subsequent case runs include `agentName` and `identityVersion`. Prior identity text is not archived as a version history. Case runs use the selected voice preset and role in instructions. The display name travels as context in `preferences.displayName`. New runs record `evidenceVersion` and `readPolicy` (`fixed-v1`). The contents of the two Markdown fields are included as unprivileged text in connected case context, chief chat and the chief’s model-generated onboarding question. They are excluded from the lesson editor. Guided mode uses fixed style wording and no free-form Markdown inference.
 
 
 ## Setup and account commands
@@ -110,13 +116,13 @@ The model context is built on each run. Working entries are the last eight per c
 
 | Command | Fields and behavior |
 | --- | --- |
-| create | `title` (130), `owner` (100), `group`, `priority`, `source` (250), `notes` (12000), optional boolean `smart` for model routing. |
+| create | `title` (130), `owner` (100), `group`, `priority`, `source` (250), `notes` (12000). Assignment runs locally. `smart: true` is rejected. |
 | assign | `role` within the case workflow. Owner override has no grade. |
 | amend | `owner` and `note` (3000), subject to combined size. Advances the evidence revision. |
-| draft | Produces a brief. Grade the last draft first. Optional `plan` can request enabled-tool selection when using a model. |
+| draft | Produces a brief. Grade the last draft first. The application selects permitted reads. `plan: true` is rejected. |
 | peer | Requests a second opinion on the latest current draft. A draft has at most one peer opinion. |
 | teamReview | Runs or resumes a brief, second opinion and chief handoff. Completed stages are checkpointed. |
-| ask | `to` equal to `chief` or `agent`, `question` (800) and optional `plan`. Selection may add one model request. |
+| ask | `to` equal to `chief` or `agent`, `question` (800). Reads are fixed by step and role. `plan: true` is rejected. |
 | task | `title` (160), `owner` (100), `due`. |
 | toggleTask | `task` ID. Changes open to done or done to open. Avoid blind retries. |
 | review | `kind` naming an output collection, `item` ID, `verdict` in `correct`, `escalate`, `blocked`, `error` and `reason` (400). Optionally set `saveLesson` and `lesson` (600). Each item accepts one grade. |
@@ -126,7 +132,7 @@ The model context is built on each run. Working entries are the last eight per c
 Example payload for `create`, with an illustrative revision
 
 ```json
-{"rev":12,"group":"Access review","title":"Check approval records","priority":"Normal","owner":"Sample owner","source":"Register A","notes":"One approval date is missing.","smart":false}
+{"rev":12,"group":"Access review","title":"Check approval records","priority":"Normal","owner":"Sample owner","source":"Register A","notes":"One approval date is missing."}
 ```
 
 ## Learning and extensions

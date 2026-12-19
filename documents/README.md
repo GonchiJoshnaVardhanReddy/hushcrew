@@ -1,6 +1,6 @@
 # Hushcrew by RahaSec
 
-**Web source guide · 19 December 2026 · [48febaf](https://github.com/GonchiJoshnaVardhanReddy/hushcrew/tree/48febafb8f507475aa173c71c4e932f5bafd4b55)**
+**Web source guide · 19 December 2026 · [0248533](https://github.com/GonchiJoshnaVardhanReddy/hushcrew/tree/02485335002fe05a4dc2789ace3a99a603f88d41)**
 
 [Current technical guide PDF](Hushcrew-Technical-Guide.pdf) · [Agent engine](Agent-Engine.md) · [Implementation plan PDF](Hushcrew-Implementation-Plan.pdf)
 
@@ -10,10 +10,10 @@
 | --- | --- |
 | What can I run today? | [Current agent engine](Agent-Engine.md), followed by sections 1–19 below. |
 | What changes are planned? | [Implementation order and ownership](Implementation-Plan.md) |
-| How will prompt injection be handled? | [Proposed trust and data controls](Prompt-Injection-Defense.md) |
+| How will prompt injection be handled? | [Current and planned trust controls](Prompt-Injection-Defense.md) |
 | What must pass before a pilot? | [Verification, rollback and research](Verification-Plan.md) |
 
-**Phase B is in progress.** Local vaults now separate branches and departments. [Read the workspace and upgrade guide](Workspace-Access.md) before opening older data. Employees can now sign in locally for one assigned decision. Company-wide identity and Phase C defenses remain pending.
+**Phases B and C are in progress.** The private owner can revoke linked accounts across branches on this computer. Case owners can disable employee sharing. Agent reads follow fixed rules. [Check workspace and upgrade steps](Workspace-Access.md) before opening older data.
 
 The web source adds numbered evidence, better recall, optional local embeddings, dependent follow-ups, scheduled reviews and an API allowance. Desktop 0.11.1 is an earlier packaged preview with the old firing policy. Stop its workers and use only the updated source for this workspace.
 
@@ -61,7 +61,7 @@ Start in Guided mode with a fictional record. Name the chief, finish the workspa
 Keep the existing alert source and on-call service active. Hushcrew sees only the data they supply. It cannot establish that an endpoint is healthy, make production changes, or confirm that an incident is resolved on its own.
 
 > **Deployment boundary**<br>
-> Each local vault has one owner and ten role profiles. Branches run separately. The owner can grant employees limited access to one item. Company-wide identity remains future work. The 45 proposed job titles are a catalogue idea.
+> Each local vault has one owner and ten role profiles. Branches run separately. The owner can grant employees limited access to one item. Directory links cover local revocation only. The 45 proposed job titles are a catalogue idea.
 
 **Source files**<br>
 [README.md](../README.md) · [HELP.md](../HELP.md) · [OPERATIONS.md](../OPERATIONS.md)
@@ -264,7 +264,7 @@ A role defines a job and the allowed tools. An appointment is one named agent fi
 
 Local routing clamps each active score to the range −5 through +3, then subtracts the role’s zero-based position in the workflow. A vacant role starts at zero before that subtraction. The highest rank wins, with list order breaking ties.
 
-An access reviewer with score −2 ranks below a governance analyst with score 0, whose rank is −1. For feed alerts, High selects L2 and Urgent selects L3. A model-assisted manual assignment must return an eligible role or the local fallback applies.
+An access reviewer with score −2 ranks below a governance analyst with score 0, whose rank is −1. For feed alerts, High selects L2 and Urgent selects L3. Manual cases use local routing. The owner can select a different eligible role. Assignment uses no model request.
 
 ### Who checks the specialist?
 
@@ -307,7 +307,7 @@ For model briefs, peer checks, handoffs and case answers, each [E1]-style label 
 
 ### What the application controls
 
-The server selects the eligible role, provider and tool arguments. Optional tool planning can request up to three enabled IDs. The runtime rejects an invalid selection. Guided mode uses local templates. A connected provider generates text subject to request limits.
+The server limits each step to [fixed reads](Agent-Engine.md#case-read-permissions) allowed for that role and enabled by the owner. A to-do plan can read only record details and open tasks through tools. Names and personal instructions travel as context. The runtime checks the evidence revision, role, model and permissions again before using results.
 
 > **Inspect the record**<br>
 > Agent runs shows stage, author, provider, model, tool activity and status. A completed run means text was produced. It does not prove the text is correct.
@@ -548,7 +548,7 @@ Choose a model connection during setup or in Settings. A per-agent model overrid
 
 The initial limits are 100 model requests per workspace and 40 per role per UTC month. Requests are reserved and saved before inference. Failed attempts can consume the limit. Reported tokens are tracked separately. The optional API allowance reserves fixed US cents per attempt. For example, 100 cents with a 5-cent reservation permits 20 attempts under this control. This is an internal estimate. Invoice amounts may differ.
 
-A normal connected team review uses up to three requests for draft, peer check and handoff. With four requests available, a correction can consume the last one while drafting. The next step pauses. Check both caps before resuming. Optional model routing, task suggestions and tool planning can consume additional requests.
+A normal connected team review uses up to three requests for draft, peer check and handoff. With four requests available, a correction can consume the last one while drafting. The next step pauses. Check both caps before resuming. Task suggestions can consume an additional request. Routing and read selection run locally.
 
 > **What may leave the device**<br>
 > A selected cloud provider can receive the workspace profile, case notes, reviewer preferences, recalled notes, selected tool results and earlier drafts. Keep sensitive material out of unapproved connections.
@@ -571,6 +571,10 @@ The web app separates owner sessions from employee assignments. The web interfac
 | POST /api/continuous | Uses a boolean enabled value. Enrollment applies to future owner cases. |
 | POST /api/background | Starts or stops monitoring. Starting requires a connected source or continuous review. |
 | POST /api/scheduleReview | Supply case id and at in Unix seconds or cancel set to true. Requires the current revision. |
+| POST /api/requestLink | The branch owner suspends access and issues a request for the private owner. |
+| POST /api/approveLink | The private owner binds the account to a directory person. |
+| POST /api/revokePerson | Blocks all approved links for one person on this installation. |
+| POST /api/restrictSharing | Permanently blocks case codes and employee delegation for this case. |
 | POST /api/memberEnroll | Redeem one invitation. The employee session gives access to a single assignment. |
 | POST /api/inspectReview | A valid code returns five evidence fields plus recipient label and expiry. It grants no session. |
 | POST /api/lock | Clears the owner and employee sessions. The background worker has its own authorization. |
@@ -614,7 +618,7 @@ flowchart TD
 
 ### What comes back
 
-Cases, agents, notes, rules, usage and queues survive. Recovery preserves decision history and removes employee accounts, invitations, service credentials, review grants, schedules and monitoring permissions. The restored vault starts in Guided mode. Use the same branch and department. Older unscoped exports restore only into the private location.
+Cases, agents, notes, rules, usage and queues survive. Recovery preserves decision history and removes directory links, employee accounts, invitations, service credentials, review grants, schedules and monitoring permissions. The restored vault starts in Guided mode. Use the same branch and department. Older unscoped exports restore only into the private location.
 
 ### Restore drill
 
@@ -662,7 +666,7 @@ python watch.py --health --metrics /path/to/collector/hushcrew.prom
 
 ## 19. Verification and release limits
 
-Linux checks recorded 108 Python passes and one Windows-only skip with and without the Rust extension. Browser, JavaScript, TypeScript, two-server isolation and Phase A upgrade checks passed. The memory fixture still matches 56 expected sets across eight repeated patterns. Live model accuracy remains unmeasured.
+Linux checks recorded 116 Python passes and one Windows-only skip with and without the Rust extension. Browser, JavaScript, TypeScript, four-server directory, isolation and Phase A upgrade checks passed. The memory fixture still matches 56 expected sets across eight repeated patterns. Live model accuracy remains unmeasured.
 
 ### Historical desktop checks
 

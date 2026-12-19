@@ -4,7 +4,7 @@
 
 ## Choose a workspace
 
-Each branch and department gets its own local Hushcrew process, encrypted vault, owner passphrase, agents, history, usage limits, alert folders, recovery copies, worker locks and health counters. A branch owner can read the entire contents of that one workspace. Employees sign in to one assigned task. A separate review code can open a single evidence copy. There is no shared company directory.
+Each branch and department gets its own local Hushcrew process, encrypted vault, owner passphrase, agents, history, usage limits, alert folders, recovery copies, worker locks and health counters. A branch owner can read the entire contents of that one workspace. Employees sign in to one assigned task. A separate review code can open a single evidence copy. The private workspace owner can manage revocation across explicitly linked branch accounts on this computer.
 
 Install the web requirements in a Python 3.12 virtual environment. For an existing private workspace use `python start.py --web`. To try two independent groups, open two terminals in the source folder.
 
@@ -22,7 +22,7 @@ A named workspace lives under `spaces/b-<branch>/d-<department>` inside `HUSHCRE
 Start with a fictional case on a trusted local computer. Browser tabs in the same profile share the session. Use separate profiles for simultaneous users. Never give an employee the owner passphrase or access to the owner’s browser profile, password manager or OS account.
 
 1. As owner, open **Settings → Employee access → Invite employee**. Choose a unique login and one assignment. Review the evidence or exact proposal before sharing. Invited and completed accounts still count toward the limit of 100 accounts.
-2. Give the intended person their login and one-time invitation through a trusted private channel. The invitation expires after 30 minutes. Anyone with both values and local server access could claim it first. The app does not verify the recipient’s employment.
+2. If the account needs a [directory link](#link-an-employee-across-branches), complete the link before sending the invitation. Give the intended person their login and one-time invitation through a trusted private channel. The invitation expires after 30 minutes. Anyone with both values and local server access could claim it first. The app does not verify the recipient’s employment.
 3. For a supervised handoff, choose **Switch to team sign-in**. This ends the owner browser session and allows employee sign-in on this server for up to one hour. Use a separate browser profile for the employee. Alternatively, keep the owner session open in a private profile during the review.
 4. The employee chooses **Employee sign-in → Use a one-time invitation**, enters the login and invitation, and chooses a personal passphrase of 15–256 characters. Later sign-ins need just that login and passphrase while team access is open. Sign out when finished.
 5. The owner chooses **Refresh access** to see new activations or **Recent decisions** to read the newest 50 results. Choose **Reassign** to replace an active employee’s assignment. A new sign-in is required. If an invitation expires, a passphrase is lost or a recipient changes, revoke the account and invite again.
@@ -39,7 +39,7 @@ The owner alone manages accounts, sources, credentials, monitoring, budgets, age
 flowchart TD
     A["Employee request"] --> B{"Open workspace and valid session?"}
     B -->|No| X["Deny access"]
-    B -->|Yes| C{"Current membership and grant?"}
+    B -->|Yes| C{"Valid grant and any required directory link?"}
     C -->|No| X
     C -->|Yes| D{"Assigned item unchanged?"}
     D -->|No| E["Hide item and require reassignment"]
@@ -57,7 +57,48 @@ flowchart TD
 
 Assignment changes require new permission. Editing evidence, revising a pending procedure or reconnecting Slack makes the previous item unavailable. Reusing a login after revocation creates a new account ID. Recovery exports retain recorded decisions and private reviewer notes. They omit invitations, account credentials, current grants and sessions. Reissue accounts after a restore. Revoke separate evidence codes independently.
 
-Accounts are local to one workspace. A person in several departments must be removed in each one. This release has no organization-wide directory, SSO, MFA or remote employee portal. Keep the web server on loopback and use only trusted local hosts.
+## Link an employee across branches
+
+Use this when the same person reviews work in several departments. Each login keeps its own passphrase and assignment. A link lets the private owner stop those logins together. It gives nobody access to another branch’s cases.
+
+### Set up once on one trusted computer
+
+Stop previous workers and clients. Keep protected backups. Start every server and worker from the same updated build. Point `HUSHCREW_DIR` to the same absolute base folder in every process. For an existing installation use its current folder, including any legacy location. Leave `HUSHCREW_BRANCH` and `HUSHCREW_DEPARTMENT` unset for the private server. Keep the servers on loopback.
+
+Start `python start.py --web --port 8741` and finish setup as the private owner. Start the branches on separate ports using the commands above and complete their setup. The private owner manages links. The branch owners manage their own invitations, assignments and local revocations.
+
+### Approve one link per account
+
+1. **Branch owner** — In **Settings → Employee access**, choose **Link account → Create branch request** for an existing employee or pending invitation. Creating the request immediately ends access and replaces the grant. Copy the request now and give it privately to the directory owner. It contains the branch, department and login.
+2. **Private owner** — In **Settings → Branch directory → Approve link**, paste the request. Confirm the account details and the person’s identity with the branch owner through a separate trusted channel. Select an existing person or enter a unique label, confirm the check and approve.
+3. **Branch owner** — Refresh access and check for **Linked**. Existing employees sign back in. New employees use their original invitation. The single-use request and the employee invitation each expire 30 minutes after their own creation. Approval does not restart the invitation clock. If either is lost or expires before use, revoke the branch account and invite again.
+4. **Other branches** — Repeat these steps for each account. Select the same directory entry for that person. Identical names or passwords never connect accounts automatically.
+
+### End access
+
+In the private workspace select **Settings → Branch directory → Revoke all links → Confirm revocation**. After the save, all approved links for that person permanently stop working. This covers open sessions on the next request and invitations that have yet to be claimed. Refresh the branch view to see the change. The branch owner can remove the disabled accounts to free their slots. To correct a mistaken link, revoke the individual account locally and start with a fresh invitation.
+
+Accounts without a link, including private workspace employees, require separate local revocation. Review codes, owner sessions and existing owner jobs have separate permissions. Check for any independent accounts or pending requests during offboarding. No action can recall previously viewed information or completed work.
+
+| Branch status | What to do |
+| --- | --- |
+| Local | Manage in the branch. No directory decision applies. |
+| Pending | Access is blocked. Verify the one-time request with the private owner. |
+| Linked | Normal local assignment and session checks apply. |
+| Revoked | Keep blocked. Remove the local account when appropriate. |
+| Unavailable | Keep blocked. Check the private workspace path, file access and version before trying again. |
+
+### How the check works
+
+The [directory service](../staff_directory.py) stores names and the list of links inside the private encrypted vault. The branch SQLite table `staff_requests` stores request fingerprints. The private table `staff_links` contains fingerprints and an enabled flag. The private owner sees account labels, branch, department, login and link times. The directory does not include case text. Protect the files and operating system account against modification.
+
+A branch checks the private vault identity and current decision on each protected operation. It holds the directory read transaction through a branch decision so a revocation cannot finish midway through that save. Keep the default SQLite DELETE journal mode. A missing or replaced directory blocks linked accounts. The private owner can sign out after approval. This setup provides no remote login, single sign-on or multi-factor authentication.
+
+## Restrict evidence sharing for a case
+
+Choose **Settings → Workspace access → Restrict sharing**. Confirm the case and choose **Disable evidence sharing**. This one-way change invalidates its review codes and blocks employee access to the evidence and pending proposals sourced from the case. An already signed-in employee loses the item on the next read. Other assignments stay available.
+
+The owner can still open the case. This control leaves agent work, model requests, notifications and previously approved procedures in place. Review those settings separately before adding sensitive material. A person may retain a copy seen before the change.
 
 ## Share a read-only evidence copy
 
@@ -104,15 +145,17 @@ If an upgrade fails, keep the old files intact, keep the old worker stopped and 
 
 Use a fresh directory and the same branch and department, or the default private location for an older unscoped copy. Restore the encrypted `.hcrew` export and compare case numbers, source records and task counts. Restores use Guided mode, without connections, review codes, active worker credentials or scheduled jobs. Reconnect approved sources and models. After reconciling the backlog, choose **Settings → Workspace access → Approve matching queued records**. Only entries matching the original source and model settings can be released. Start monitoring separately.
 
-Use the recovery export for transfers. A raw database copy can retain historical authorizations. The application cannot enforce a later revocation on an independently copied database. Protect every copy and the underlying OS account. Input JSON exports and health counters are stored outside the vault.
+Recovery exports omit directory people and links. Recreate accounts and verify every new link after restoring. Restoring only the private vault can leave older branch links unavailable. Revoke those local accounts and reissue them. Use the recovery export for transfers. A raw database copy can retain historical authorizations. The application cannot enforce a later revocation on an independently copied database. Protect every copy and the underlying OS account. Input JSON exports and health counters are stored outside the vault.
 
 ## Verification and remaining work
 
 Two simultaneous local processes were tested with identical synthetic credentials and alert IDs. Their cases, inboxes and review grants remained separate. An upgrade from the Phase A source and a separate restore preserved the case, four run records, the original appointment and a linked lesson. The automated tests include invalid names, missing scope, blocked migration, wrong-location restore, code expiry, revocation, evidence edits and replay after restore.
 
-This is a local deployment for a trusted OS account. Anyone controlling that account can access files and processes. Keep the service on loopback. Organization-wide membership revocation, cross-branch publication and an independent security assessment remain open. The review code grants read-only access to evidence and carries no authority over agent work.
+This is a local deployment for a trusted OS account. Anyone controlling that account can access files and processes. Keep the service on loopback. Hosted identity management, cross-branch publication and an independent security assessment remain open. The review code grants read-only access to evidence and carries no authority over agent work.
 
 The same employee login and passphrase were tested on two local branches. Invitations were rejected outside their source branch. Revoking one account kept the other branch available. The browser test covered enrollment, review, reassignment, revocation and clearing another owner tab during handoff.
+
+The [four-server browser test](../tests/check_directory.py) covers revocation of a signed-in employee and an unused invitation, a same-name independent login, restricted evidence and a narrow mobile view. Run `python tests/check_directory.py` with Playwright and a local Chromium binary specified by `CHROME`.
 
 Review [employee tests](../tests/test_members.py), [browser checks](../tests/check_browser.py) and [membership code](../members.py). Technical references include the OWASP [authorization](https://cheatsheetseries.owasp.org/cheatsheets/Authorization_Cheat_Sheet.html) and [password storage](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html) guides.
 

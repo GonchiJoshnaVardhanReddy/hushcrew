@@ -1,6 +1,6 @@
 # Hushcrew agent engine
 
-**Current web source · [48febaf](https://github.com/GonchiJoshnaVardhanReddy/hushcrew/tree/48febafb8f507475aa173c71c4e932f5bafd4b55) · 19 December 2026**
+**Current web source · [0248533](https://github.com/GonchiJoshnaVardhanReddy/hushcrew/tree/02485335002fe05a4dc2789ace3a99a603f88d41) · 19 December 2026**
 
 [Current technical guide](README.md) · [Next implementation stages](Implementation-Plan.md) · [Proposed defenses](Prompt-Injection-Defense.md) · [Proposed tests](Verification-Plan.md)
 
@@ -8,10 +8,10 @@
 
 | Area | Current web branch | Planned change |
 | --- | --- | --- |
-| Roles | Ten defined roles and seven workflows per local vault | Unify local employee permissions across authorized departments. |
+| Roles | Ten defined roles and seven workflows per local vault | Verify hosted identity and end-to-end access boundaries. |
 | Grading | Grades affect points. Automatic firing is disabled. Earlier counts stay frozen. | Evaluate performance separately from staffing decisions. |
 | Verification | Peer sees the draft. Reference validation checks labels. | Check original sources independently before comparing conclusions. |
-| Tool use | Role-specific local reads and selected MCP text resources | Enforce a separate application decision for each authorized data flow. |
+| Tool use | Fixed role and step reads, manual access to selected MCP text resources | Enforce a separate application decision for each authorized data flow. |
 | Feedback | The owner or an assigned learning approver can approve pending procedures | Compare proposed changes on held-out cases before approval. |
 
 Grading preserves agents in the current web source. Older desktop packages still apply the previous rule. A failed review job is held after three attempts. This retry policy is separate from agent grades.
@@ -21,6 +21,25 @@ Grading preserves agents in the current web source. Older desktop packages still
 The server selects one private vault or one branch and department at launch. The owner session is bound to that workspace. Case actions, agent runs, memories, queued work and follow-ups are checked against the vault or their source case. The new review code opens an encrypted copy with only five fields. It cannot invoke an agent. [See setup, upgrade, recovery and access limits](Workspace-Access.md).
 
 Local employees receive a separate view of one task. Reviewers return private notes without changing agent memory. Learning approvers can approve or reject the unchanged proposal selected by the owner. Notification operators may disconnect one assigned Slack connection. [Employee permissions](../members.py) never dispatch an owner command or start a model run.
+
+The [branch directory](Workspace-Access.md#link-an-employee-across-branches) links logins for shared revocation on a single computer. Branches keep their own assignments. Restricting a case invalidates employee access to it and its pending rule proposals, along with evidence codes. This switch leaves model processing, automation and notifications unchanged.
+
+## Case read permissions
+
+The application chooses the assignment locally. The owner can override it with an eligible role. The model drafts an answer after the application has chosen the permitted reads. The table sets the maximum for each step. A read runs only if the role is eligible and the owner enabled it. The checklist also requires the installed handbook.
+
+| Step | Possible tool reads, in order |
+| --- | --- |
+| Assignment | None. No provider call. |
+| Brief | Record summary, dates, sign-off history, open tasks, checklist |
+| Second opinion | Record summary, dates, sign-off history, checklist |
+| Chief handoff | Record summary, sign-off history, open tasks, team capacity |
+| Case question | Record summary, dates, sign-off history, open tasks, checklist, team capacity |
+| Plan to-dos | Record summary, open tasks |
+
+[The case runtime](../runtime.py) validates the step, agent, workflow and expected input keys before retrieval. A frozen step holds the workspace, case, evidence revision, appointment, role, operation, policy version, provider, model and read list. It checks that decision again after embedding retrieval and around tool reads and model generation. A changed decision stops the step. New run records include `readPolicy` set to `fixed-v1` and `evidenceVersion`. Historical runs retain the policy that ran at the time.
+
+For example, a message in evidence cannot add a capacity read to a brief or switch the assigned reviewer. The model can still misinterpret the message. These limits cover tool reads only. The prompt can include evidence, profile, earlier drafts, memory and preferences such as the display name, SOUL.md and USER.md. Review model destinations separately. [Remaining prompt-injection controls](Prompt-Injection-Defense.md) include data classification and output checks across all paths.
 
 ## What runs the team?
 
@@ -103,7 +122,7 @@ Run `python tests/benchmark_agent.py` from the repository root. It uses temporar
 
 These timings exclude encryption, disk access and model inference. They apply only to the measured operations. Re-run on target hardware before making a capacity estimate. The synthetic tests compare numerical results and ranking against a separate calculation.
 
-From `native/recall`, run `cargo fmt --check`, `cargo test --locked` and `cargo clippy --locked --all-targets -- -Dwarnings`. At the project root, run the Python suite with and without the extension. The Phase B local build passed 108 tests per configuration on Linux with one Windows-only skip. All three Rust tests passed. The earlier 0.11.1 packages do not include these changes.
+From `native/recall`, run `cargo fmt --check`, `cargo test --locked` and `cargo clippy --locked --all-targets -- -Dwarnings`. At the project root, run the Python suite with and without the extension. This local web build passed 116 tests per configuration on Linux with one Windows-only skip. All three Rust tests passed. The earlier 0.11.1 packages do not include these changes.
 
 ## Validation and limits
 

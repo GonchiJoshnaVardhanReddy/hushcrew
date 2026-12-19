@@ -1,6 +1,6 @@
 # Prompt-injection defense by design
 
-**Proposed control design · 15 December 2026 · No enforcement added in this revision**
+**19 December 2026 · Fixed case reads implemented · Wider data and output checks planned**
 
 [Implementation order](Implementation-Plan.md) · [Acceptance tests](Verification-Plan.md) · [Current review engine](Agent-Engine.md)
 
@@ -36,9 +36,11 @@ flowchart TD
 
 ## 10. Make the application enforce each decision
 
-**Task authority.** Bind an opaque task ID to an authenticated actor or delegated worker, scope, purpose, case ID, evidence revision, allowed operation, source and destination IDs, policy version, expiry, maximum steps and spend. Only the application can issue or change it. Reject extra fields and unknown operations. Keep the grant, credentials and routing state outside the prompt.
+**Implemented for case runs.** [The runtime](../runtime.py) checks permitted steps and fields. Local code assigns roles and fixes the tool reads before generation. It rechecks the decision around each read and model call. Agent names are now context. This limits what a misled model can request. It cannot establish whether the answer is accurate.
 
-### Checks before every read, inference, write or delivery
+**Planned task authority.** Bind an opaque task ID to an authenticated actor or delegated worker, scope, purpose, case ID, evidence revision, allowed operation, source and destination IDs, policy version, expiry, maximum steps and spend. Only the application can issue or change it. Reject extra fields and unknown operations. Keep the grant, credentials and routing state outside the prompt.
+
+### Target checks for every operation
 
 1. Resolve the task from server state. Recheck actor status, membership, current grant, workspace lock policy, job generation, deadline and evidence revision. A stale or missing value holds the task.
 2. Derive allowed operations from the intersection of workspace policy, role, task, destination and current authorization. Bind arguments to server-owned identifiers. An approved tool name alone never authorizes its parameters.
@@ -50,13 +52,13 @@ Rules belong in one shared application service, invoked by web, desktop and work
 
 ## 11. Inventory of paths to protect
 
-The current source has role policies, read-only tools, fixed arguments and prompt instructions. The following additional boundaries remain proposed. Audit direct provider calls as well as calls through the agent runtime.
+The first controls apply to case runs. The table tracks remaining checks, including provider calls outside the case runtime.
 
 | Path | Required rule |
 | --- | --- |
 | Onboarding and chat · app.py, bridge.py | Use a fixed purpose and a scoped recap. Treat questions, persona text, names and past messages as content. An answer cannot set permissions. |
 | Assignment and task planning · app.py, planning.py | Derive eligible roles and tasks from approved workflow metadata. Model output may suggest a label for review. It cannot change scope, priority authority or prerequisites. |
-| Drafts and tools · runtime.py | Replace model-driven execution choices with a fixed per-step read list. Separate draft generation from any effect. Never give the reader credentials, a shell, remote tools or an unrestricted network client. |
+| Drafts and tools · runtime.py | Verify fixed reads across all paths. Separate draft generation from any effect. Never give the reader credentials, a shell, remote tools or an unrestricted network client. |
 | Providers and embeddings · providers.py, memory.py | Filter before constructing payloads, including model selection and embedding requests. Bind provider, endpoint and permitted data class. No automatic cloud fallback. |
 | MCP and plugins · connectors.py, handbook.py | Keep remote access at selected, listed text resources. Pin approved endpoint, version and schema. Separate per-connection credentials. Recheck identity and destinations. A catalogue entry grants nothing. |
 | Skills and memory · academy.py, intelligence.py | Imported instructions, quotations, digests and derived lessons keep their origins. Owner approval only grants the documented use. Restoring a skill requires current policy. |
