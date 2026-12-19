@@ -1,6 +1,8 @@
 # Workspace access
 
-**Phase B · Local web build · 19 December 2026**
+**Phase B · Web source · 19 December 2026**
+
+[Case levels, branch checklists and optional signed identity](Access-Controls.md) add controls to the local accounts below. Active sharing requires Standard protection. With a signed proxy, bearer review codes are disabled and owner and employee logins require the matching signed identity.
 
 ## Choose a workspace
 
@@ -96,9 +98,9 @@ A branch checks the private vault identity and current decision on each protecte
 
 ## Restrict evidence sharing for a case
 
-Choose **Settings → Workspace access → Restrict sharing**. Confirm the case and choose **Disable evidence sharing**. This one-way change invalidates its review codes and blocks employee access to the evidence and pending proposals sourced from the case. An already signed-in employee loses the item on the next read. Other assignments stay available.
+Choose **Settings → Workspace access → Restrict sharing**. Confirm the case and choose **Disable evidence sharing**. This one-way change invalidates review codes and branch checklists, stops exports and blocks employee access to this evidence and linked proposals. It follows saved links to cases that used this guidance. An already signed-in employee loses the item on the next read. Other assignments stay available.
 
-The owner can still open the case. This control leaves agent work, model requests, notifications and previously approved procedures in place. Review those settings separately before adding sensitive material. A person may retain a copy seen before the change.
+The owner can still open the case. This control leaves agent work, model requests and notifications in place. It stops cross-case reuse of linked notes and procedures. Review those settings separately before adding sensitive material. A person may retain a copy seen before the change.
 
 ## Share a read-only evidence copy
 
@@ -151,11 +153,11 @@ Recovery exports omit directory people and links. Recreate accounts and verify e
 
 Two simultaneous local processes were tested with identical synthetic credentials and alert IDs. Their cases, inboxes and review grants remained separate. An upgrade from the Phase A source and a separate restore preserved the case, four run records, the original appointment and a linked lesson. The automated tests include invalid names, missing scope, blocked migration, wrong-location restore, code expiry, revocation, evidence edits and replay after restore.
 
-This is a local deployment for a trusted OS account. Anyone controlling that account can access files and processes. Keep the service on loopback. Hosted identity management, cross-branch publication and an independent security assessment remain open. The review code grants read-only access to evidence and carries no authority over agent work.
+This is a local deployment for a trusted OS account. Anyone controlling that account can access files and processes. Keep the service on loopback. The optional identity proxy and cross-branch checklist sharing were tested locally. Production identity synchronization and an independent security assessment remain open. The review code grants read-only access to evidence and carries no authority over agent work.
 
 The same employee login and passphrase were tested on two local branches. Invitations were rejected outside their source branch. Revoking one account kept the other branch available. The browser test covered enrollment, review, reassignment, revocation and clearing another owner tab during handoff.
 
-The [four-server browser test](../tests/check_directory.py) covers revocation of a signed-in employee and an unused invitation, a same-name independent login, restricted evidence and a narrow mobile view. Run `python tests/check_directory.py` with Playwright and a local Chromium binary specified by `CHROME`.
+The [four-server browser test](../tests/check_directory.py) covers revocation of a signed-in employee and an unused invitation, a same-name independent login, destination-bound checklist sharing and revocation, sealed evidence and a narrow mobile view. Run `python tests/check_directory.py` with Playwright and a local Chromium binary specified by `CHROME`.
 
 Review [employee tests](../tests/test_members.py), [browser checks](../tests/check_browser.py) and [membership code](../members.py). Technical references include the OWASP [authorization](https://cheatsheetseries.owasp.org/cheatsheets/Authorization_Cheat_Sheet.html) and [password storage](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html) guides.
 

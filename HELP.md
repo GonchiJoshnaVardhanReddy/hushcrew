@@ -1,4 +1,10 @@
 hushcrew by rahasec
+Web update · For previous desktop instructions see below
+
+Choose **Settings → Case protection** before importing alerts. Standard follows workspace permissions. Local permits local Ollama or Guided. Sealed uses Guided only. In a case, **Tighten protection** also restricts cases that relied on its saved notes or procedures. This cannot be reversed. Review the confirmation before changing access, connecting a service or closing a case. If a Slack delivery is uncertain, check the channel before allowing another attempt.
+
+[Step-by-step web guide](documents/Access-Controls.md)
+
 Desktop 0.11.0  /  Local security desk
 
 Get started

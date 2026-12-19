@@ -55,9 +55,9 @@ The next sign-in can restart monitoring. Check the heartbeat after login. Window
 ## Optional Slack summaries
 
 1. Create an [incoming webhook](https://docs.slack.dev/messaging/sending-messages-using-incoming-webhooks/) for an approved channel. Treat its URL as a secret.
-2. In Integrations open Slack and enter the URL. It is kept in the encrypted workspace. Start monitoring. Only new, open, non-sample feed cases qualify. Connecting again resets that cutoff.
+2. In Integrations open Slack and enter the URL. It is kept in the encrypted workspace. Start monitoring. Only new, open, non-sample Standard feed cases qualify. Connecting again resets that cutoff.
 3. Test with a fictional urgent event in a staging feed. Expect a case number and a status label for an unacknowledged urgent alert, overdue acknowledgment or held review. Messages omit the alert title, evidence, names and model output. Compare the number with the local inbox. Acknowledgment in Hushcrew stops further acknowledgment reminders.
-4. A batch contains up to 20 updates. Failures trigger backoff. After four failed attempts check the channel and retry held updates in Integrations. A timeout or crash after delivery can duplicate a message. Closed cases drop out. Disconnect to remove the URL and stop retries. Revoke the webhook at Slack if it was exposed.
+4. A batch contains up to 20 updates. A 429 response triggers backoff. Four rate limits hold the batch. An ambiguous response or crash leaves an unconfirmed delivery. Check the case numbers and labels in Slack. Select **Already delivered** or **Allow retry** in Integrations. Retrying an accepted message may duplicate it. Closed cases drop out. Disconnect to remove the URL and stop retries. Revoke the webhook at Slack if it was exposed.
 
 In the textfile metrics, `hushcrew_deliverypending` counts waiting updates and `hushcrew_deliveryerror` signals delivery trouble. Monitor these separately from Slack.
 
@@ -123,3 +123,7 @@ Run `python tests/rehearse.py` from a source checkout with the engine dependenci
 ## Before any production use
 
 This is a controlled pilot. Validate the real source and model with approved data, independent notification delivery, missed-event reconciliation, sustained peak throughput, retention, restore times and failover. Obtain independent security and privacy review. This release lacks multi-user identity enforcement, high availability, immutable remote audit storage and unattended pre-login startup on Windows and macOS. The encrypted workspace is rewritten on each checkpoint. Establish workload limits before deployment.
+
+## Restricted cases and identity service
+
+Follow the [operator guide](documents/Access-Controls.md) for a named workspace, the optional signed proxy policy, a revocation drill and delivery reconciliation. Restarting a service without its proxy environment selects local mode. Keep the listener on loopback and verify the service environment before starting. A changed owner identity needs fresh sign-in and worker authorization. Do not enroll a proxy-backed installation in Windows sign-in startup.

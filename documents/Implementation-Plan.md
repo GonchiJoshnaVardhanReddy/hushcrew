@@ -1,6 +1,6 @@
 # Hushcrew implementation plan
 
-**19 December 2026 · Web first · Stage A source complete · B and C in progress · D–H pending**
+**19 December 2026 · Web first · A complete · B and C implemented locally · Deployment checks open · D–H pending**
 
 [Printable plan including controls and tests](Hushcrew-Implementation-Plan.pdf) · [Current system](README.md) · [Trust boundaries](Prompt-Injection-Defense.md) · [Release checks](Verification-Plan.md)
 
@@ -13,8 +13,8 @@ The first useful outcome is an evidence-backed case draft that an analyst can ch
 | Order | Deliverable | Release condition |
 | --- | --- | --- |
 | A · Complete | Preserve agents and record the synthetic baseline | A1 and A2 passed in local tests. |
-| B · In progress | Separate local vaults and restrict case access | Linked revocation passed locally. Hosted access remains open. |
-| C · In progress | Separate instructions from content | Model and MCP checks passed locally. Track derived content and verify delivery. |
+| B · Implemented locally | Separate vaults, case levels, revocable sharing and signed identities | Test the real issuer, service boundaries and revocation. |
+| C · Implemented locally | Fixed workflows, provenance, confirmation and controlled output | Verify live staging routes and obtain independent review. |
 | D · P0 | Run a bounded review with independent checks | Correct citations, no duplicate effects and an owner decision. |
 | E · P0 | Improve memory and establish evaluation | Correct updates, expiry, abstention and isolation. |
 | F · P1 | Improve skills, staffing and learning | Changes earn promotion on unseen cases. |
@@ -63,17 +63,17 @@ Two simultaneous local servers kept identical alert IDs separate. A real Phase A
 
 [Employee tests](../tests/test_members.py) cover one-time invitations, expired sessions, stale decisions and role restrictions. Identical logins on two local servers remained separate after revoking one. Recovery omitted all accounts and retained decision history.
 
-The [directory test](../tests/check_directory.py) verified revocation across linked branches on one host. A matching independent login stayed active. Restricting a case blocked further employee reads. The owner can still run agents. Data classification, redacted publication, hosted identity and independent assessment remain open.
+The [directory test](../tests/check_directory.py) verified linked revocation, destination-specific checklist sharing and protected evidence. [Control tests](../tests/test_controls.py) cover signed test identities, rotated grants and case restrictions. The [operator guide](Access-Controls.md) lists deployment checks.
 
 **Exit B.** Verify revocation throughout the lifetime of an individual user and of every queued action. A second group must see no foreign title, related match, memory, cost or count. Missing scope must block access. Local isolation alone does not establish this for a shared hosted service.
 
 ## 4. Protect every route to a model or tool
 
-**C · In progress.** Case assignment uses local rules. [Step checks](Agent-Engine.md#case-read-permissions) limit tool reads. [Model access](Model-Access.md) restricts setup, chief chat, case review and lesson requests. The server checks field sets and bounds model replies. Changes to case permissions pause sources and require fresh approval for queued work.
+**C · Local controls implemented.** Assignment and permitted reads use application rules. The [runtime](Agent-Engine.md) binds case steps to evidence and policy. [Model access](Model-Access.md) limits setup, chat, reviews and lessons. Changes to case permissions hold queued work for reauthorization.
 
-MCP reads check the reported server version, current listing, returned URI and media type. Tests used local services and synthetic replies. The next step is to carry the original data permissions into derived notes, drafts and exports. Continue the [defense design](Prompt-Injection-Defense.md) before expanding autonomy.
+[Case controls](Access-Controls.md) follow dependencies after a note is deleted. MCP previews are single-use and expire. The server checks exports, rejects unknown passage numbers and requires action-specific confirmations. Slack holds uncertain deliveries for reconciliation.
 
-### Remaining work and checks
+### Checks to repeat in the deployment environment
 
 | Change | Files to inspect first | Demonstration |
 | --- | --- | --- |

@@ -1,6 +1,6 @@
 # Prompt-injection defense by design
 
-**19 December 2026 · Model and resource checks implemented · Derived-data controls pending**
+**19 December 2026 · Local checks passed · Live routes and independent review pending**
 
 [Implementation order](Implementation-Plan.md) · [Acceptance tests](Verification-Plan.md) · [Current review engine](Agent-Engine.md)
 
@@ -38,7 +38,7 @@ flowchart TD
 
 **Implemented for case runs.** [The runtime](../runtime.py) checks permitted steps and fields. Local code assigns roles and fixes the tool reads before generation. It rechecks the decision around each read and model call. Agent names are now context. This limits what a misled model can request. It cannot establish whether the answer is accurate.
 
-**Planned task authority.** Bind an opaque task ID to an authenticated actor or delegated worker, scope, purpose, case ID, evidence revision, allowed operation, source and destination IDs, policy version, expiry, maximum steps and spend. Only the application can issue or change it. Reject extra fields and unknown operations. Keep the grant, credentials and routing state outside the prompt.
+**Current authority.** A case run records actor, workspace, source links, case version, appointment, model, permitted reads and expiry. Each step checks permissions and spending. Worker jobs also bind the case and authorization. [Owner confirmations](../approvals.py) bind the full request to a session, workspace and revision for 90 seconds. Neither prompts nor drafts contain grants.
 
 ### Target checks for every operation
 
@@ -52,7 +52,7 @@ Rules belong in one shared application service, invoked by web, desktop and work
 
 ## 11. Inventory of paths to protect
 
-[Model access](Model-Access.md) now checks all four generation tasks. The server limits input fields and adapter credentials. Case policy also gates local embeddings. [MCP reads](../connectors.py) check server metadata, listing and returned text. The remaining checks cover indirect flows and delivery.
+[Model access](Model-Access.md) checks each generation purpose. [Case controls](Access-Controls.md) trace dependent records, limit sharing and filter exports. [Slack delivery](../notifications.py) saves a batch before sending. Recheck each path against the actual deployment.
 
 | Path | Required rule |
 | --- | --- |

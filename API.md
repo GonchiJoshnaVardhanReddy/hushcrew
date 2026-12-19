@@ -2,6 +2,25 @@
 
 The Qt desktop uses a persistent engine over process pipes. Messages contain an action and a data object. The engine calls the local application in memory and returns result, stage, fatal or consent messages. The HTTP-shaped contract below describes that interface and the optional source-only development server. Dashboard traffic never requires a listening port in desktop mode.
 
+## Confirmations and case controls in the web source
+
+Owner commands that change access, share data, authorize service use or close a case can require two requests. [The server list](approvals.py) specifies which actions and options require confirmation. With no approval header an eligible request returns HTTP 428 and `{approval, summary, expiresIn}`. A client sending `X-Hushcrew-Preview: 1` instead receives the same challenge with HTTP 200. An `approval` result means the action has **not** run. Display the summary as plain text, wait for the owner's decision, then repeat the exact request with `X-Hushcrew-Approval` set to the token. Qt uses the top-level pipe field `approval` for this second request. Do not automatically confirm. When cancelling, discard the token.
+
+Each token binds the unlocked owner session, workspace, action, full JSON payload and current revision. It expires after 90 seconds. A changed payload consumes the token without applying the action. A stale revision requires a refresh. Locking clears the session. These grants cannot be used by employees or supplied by model output. Treat challenges as sensitive.
+
+| Owner command | Request and result |
+| --- | --- |
+| `defaultProtection` | Send `rev` and `protection` equal to `Standard`, `Local` or `Sealed`. Changing the future minimum never downgrades a case or queued record. |
+| `create` | Optional `protection` must meet the workspace minimum. Optional `preview` refers to a single resource preview. Preserve the original text in `notes`. |
+| `protectCase` | Send `rev`, case `id` and a stricter `protection`. Applies to recorded dependants. |
+| `exportCase` | Send `rev`, case `id` and integer `version` matching the current evidence version, initially 0. Only a shareable Standard case returns `record`. |
+| `shareChecklist` | Send `rev`, case `id`, `workflow` equal to its group, and `destination` in `branch/department` format. Returns a 15-minute `code`. |
+| `inspectChecklist` | Send `rev` and `code` from the destination owner account. Returns `bulletin` containing `workflow`, `check` and `expires` in Unix seconds. |
+| `revokeChecklist` | Send `rev` and `id` from `state.bulletins`. Revocation prevents subsequent reads. |
+| `reconcileDelivery` | Send `rev`, current `operations.slack.uncertain.id` as `id`, and `decision` equal to `delivered` or `retry`. Only current eligible events may be sent again. |
+
+Owner state includes `protectionVersion`, `defaultProtection`, `identityProxy`, `bulletins` and `checklistTemplates`. Case `inputs` lists recorded source cases. MCP `browse` with a resource returns `catalog.preview`, valid for one attachment in the current session for ten minutes. An optional [signed proxy](documents/Access-Controls.md#optional-signed-identity-proxy) changes the accepted Host and Origin and requires a fresh proxy assertion on every request. Local credentials and membership checks still apply.
+
 ## Phase B local web changes
 
 Branch and department are selected by the process. A command cannot choose a different scope. Owner sessions are local to the server. Review codes are separate bearer credentials. See [Workspace access](documents/Workspace-Access.md).
@@ -204,7 +223,7 @@ Format references for exported envelopes are [Grafana webhook payloads](https://
 
 - `signIn` takes a boolean `enabled`. Enabling requires active monitoring in the installed Windows default workspace. A null `signIn` status means unsupported.
 - `notifications` takes `enabled` and, for enable, a Slack incoming webhook `url`. Disabling removes the destination. Never record the request body in logs.
-- `retryNotifications` resets held delivery attempts. The next active monitoring cycle reevaluates pending updates. The `slack` status includes enabled, pending, attempts, sent and blocked. Counts refer to status updates, not HTTP requests.
+- `retryNotifications` resets a hold after four explicit rate limits. An uncertain batch requires `reconcileDelivery`. The next active monitoring cycle reevaluates pending updates. The `slack` status includes enabled, pending, attempts, sent and blocked. Counts refer to status updates, not HTTP requests.
 
 See [operations](OPERATIONS.md) for opt-in behavior and recovery limits.
 

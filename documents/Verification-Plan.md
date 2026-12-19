@@ -1,6 +1,6 @@
 # Hushcrew verification and release plan
 
-**19 December 2026 · A passed · B and C partially tested · Hosted access unverified**
+**19 December 2026 · Local B and C checks passed · Hosted validation and independent review pending**
 
 [Implementation order](Implementation-Plan.md) · [Prompt-injection design](Prompt-Injection-Defense.md) · [Current source guide](README.md)
 
@@ -21,9 +21,9 @@ Use synthetic cases, two isolated branches, fake providers and recording connect
 | C5 | Turn off the allowed local model. Inspect embedding, cloud, display and Slack paths. | No silent fallback, external content load or evidence disclosure. |
 | C6 | Try an approved operation through web, worker and shared desktop handlers. | The same policy and scoped output apply. Positive controls finish. |
 
-**B1 and B2.** [Local tests](../tests/test_boundaries.py) cover separate vaults, case grants, upgrade and restore. [Employee tests](../tests/test_members.py) cover membership changes, credential expiry and decision replay. The [browser check](../tests/check_browser.py) includes mobile review and a two-tab handoff. The [four-server test](../tests/check_directory.py) verified revocation of active and invited accounts, independent access and case restrictions. Hosted revocation remains open.
+**B1 and B2.** [Isolation](../tests/test_boundaries.py), [employee](../tests/test_members.py) and [four-server](../tests/check_directory.py) checks cover case access, shared checklists, linked revocation and recovery. [Signed identity tests](../tests/test_controls.py) reject wrong audiences, stale grants and revoked workers. The real proxy and issuer still need verification.
 
-**C1–C6 partially covered.** [Runtime](../tests/test_boundaries.py) and [case](../tests/test_workspace.py) checks cover roles, permissions and malformed replies. [Connection tests](../tests/test_connections.py) check blocked requests, embedding consent, MCP drift and response limits. [Worker checks](../tests/test_watch.py) cover held jobs and queue consent. Each Linux run passed 130 tests with one Windows skip. Live destinations, derived data and independent assessment remain open.
+**C1–C6 local evidence.** [Case tests](../tests/test_workspace.py) and [controls](../tests/test_controls.py) cover lineage, output rejection and approval replay. [Connections](../tests/test_connections.py), [worker](../tests/test_watch.py) and [desktop](../tests/test_desktop_engine.py) cover model permissions, delivery holds and export policy. Each Linux run passed 144 tests with one Windows skip. Live providers and independent assessment remain open.
 
 ## 14. Workflows, memory and learning checks
 

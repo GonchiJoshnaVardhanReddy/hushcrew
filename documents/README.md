@@ -1,6 +1,6 @@
 # Hushcrew by RahaSec
 
-**Web source guide · 19 December 2026 · [d4618d7](https://github.com/GonchiJoshnaVardhanReddy/hushcrew/tree/d4618d7f34661d0181cee64c57e319f36f94c176)**
+**Web source guide · 19 December 2026 · [b5ebd34](https://github.com/GonchiJoshnaVardhanReddy/hushcrew/tree/b5ebd34374223cba78ffa21db587418974e5f7d7)**
 
 [Current technical guide PDF](Hushcrew-Technical-Guide.pdf) · [Agent engine](Agent-Engine.md) · [Implementation plan PDF](Hushcrew-Implementation-Plan.pdf)
 
@@ -14,7 +14,7 @@
 | How will prompt injection be handled? | [Current and planned trust controls](Prompt-Injection-Defense.md) |
 | What must pass before a pilot? | [Verification, rollback and research](Verification-Plan.md) |
 
-**Phases B and C are in progress.** The private owner can revoke linked accounts across branches on this computer. Case owners can disable employee sharing. Agent reads follow fixed rules. Set model permissions separately for cases, chat, onboarding and lessons. [Check workspace and upgrade steps](Workspace-Access.md) before opening older data.
+**Phase B and C controls passed local checks.** [Case protection and operator guide](Access-Controls.md) covers the three case levels, signed proxy, revocation, branch checklists, confirmations and Slack recovery. Live identity, provider and independent assessments remain open. [Back up before upgrading](Workspace-Access.md).
 
 The web source adds numbered evidence, better recall, optional local embeddings, dependent follow-ups, scheduled reviews and an API allowance. Desktop 0.11.1 is an earlier packaged preview with the old firing policy. Stop its workers and use only the updated source for this workspace.
 
@@ -304,7 +304,7 @@ flowchart TD
 
 The runtime combines defensive rules, role duties, review focus, format, voice and the current task. It supplies the source, case notes, owner, plan, working context and approved guidance separately. A peer receives the draft. The chief receives both opinions. A separate first read is planned.
 
-For model briefs, peer checks, handoffs and case answers, each [E1]-style label references a 360-character passage. Agent runs store cited extracts and an evidence hash. A matching label can still support the wrong claim. Review the original text.
+For model briefs, peer checks, handoffs and case answers, each [E1]-style label references a 360-character passage. Unknown passage numbers block the draft. Accepted runs store cited extracts and an evidence hash. A matching label can still support the wrong claim. Review the original text.
 
 ### What the application controls
 
@@ -411,7 +411,7 @@ Write one complete file and rename it to end in .json. The local file limit is 6
 Connect an approved incoming webhook in Integrations. Monitoring sends case numbers and status labels for qualifying future feed cases. Urgent, overdue or held events qualify. Sample cases, titles, evidence and customer names are excluded from the generated message.
 
 > **Delivery semantics**<br>
-> A summary batches up to 20 status changes. After four failed attempts, review the connection and retry held updates. A timeout after receipt may duplicate a message. Maintain independent paging.
+> Each batch holds up to 20 updates from eligible Standard cases. Four rate limits hold delivery. Check unconfirmed batches in Slack before allowing a retry. A mistaken retry can duplicate a message. Maintain independent paging.
 
 **Source files**<br>
 [alerts.py](../alerts.py) · [watch.py](../watch.py) · [notifications.py](../notifications.py)
@@ -571,6 +571,8 @@ The web app separates owner sessions from employee assignments. The web interfac
 | GET /api/live | Owner only. Returns the current in-process stage. Worker health and case status are separate. |
 | POST /api/unlock | Creates or opens the local workspace. The passphrase must contain 10 to 512 characters. A recovery import requires a new workspace. |
 | POST /api/create | Takes a title, workflow group, priority, owner, source, notes and review options. Returns the case ID and updated state. |
+| POST /api/protectCase | Confirms a stricter level for a case and dependent records. |
+| POST /api/exportCase | Returns selected evidence only after fresh access and version checks. |
 | POST /api/continuous | Uses a boolean enabled value. Enrollment applies to future owner cases. |
 | POST /api/background | Starts or stops monitoring. Starting requires a connected source or continuous review. |
 | POST /api/scheduleReview | Supply case id and at in Unix seconds or cancel set to true. Requires the current revision. |
@@ -589,7 +591,7 @@ For ordinary owner changes, send the current rev. Employee decisions require a v
 If another process has advanced the revision, reload and recheck the intended change. A model request may have committed a reservation or draft already. Inspect the case and runs before repeating an operation.
 
 > **Integration choice**<br>
-> Use a supported alert export or the PagerDuty connector for intake. The internal command interface is designed for the local clients.
+> Use a supported alert export or the PagerDuty connector for intake. Sensitive commands require an exact one-use confirmation within 90 seconds. See the internal contract for details.
 
 **Source files**<br>
 [API.md](../API.md) · [app.py](../app.py) · [engine.py](../engine.py) · [domain.py](../domain.py)
@@ -669,7 +671,7 @@ python watch.py --health --metrics /path/to/collector/hushcrew.prom
 
 ## 19. Verification and release limits
 
-Linux checks recorded 130 Python passes and one Windows-only skip with and without the Rust extension. Browser, JavaScript, TypeScript, four-server directory, isolation and Phase A upgrade checks passed. The memory fixture still matches 56 expected sets across eight repeated patterns. Live model accuracy remains unmeasured.
+Linux passed 144 tests with one Windows-only skip in each of two runs, with and without the Rust extension. Browser, TypeScript, four-server sharing, signed test identities and desktop pipe tests passed. Memory matched 56 expected sets. A rehearsal restored 60 distinct alerts with 10 duplicates suppressed. Live model accuracy remains unmeasured.
 
 ### Historical desktop checks
 

@@ -1,6 +1,6 @@
 # Hushcrew agent engine
 
-**Current web source · [d4618d7](https://github.com/GonchiJoshnaVardhanReddy/hushcrew/tree/d4618d7f34661d0181cee64c57e319f36f94c176) · 19 December 2026**
+**Current web source · [b5ebd34](https://github.com/GonchiJoshnaVardhanReddy/hushcrew/tree/b5ebd34374223cba78ffa21db587418974e5f7d7) · 19 December 2026**
 
 [Current technical guide](README.md) · [Next implementation stages](Implementation-Plan.md) · [Proposed defenses](Prompt-Injection-Defense.md) · [Proposed tests](Verification-Plan.md)
 
@@ -39,7 +39,7 @@ The application chooses the assignment locally. The owner can override it with a
 
 [The case runtime](../runtime.py) validates the step, agent, workflow and expected input keys before retrieval. A frozen step holds the workspace, case, evidence revision, appointment, role, operation, policy version, provider, model and read list. It checks that decision again after embedding retrieval and around tool reads and model generation. A changed decision stops the step. New run records include `readPolicy` set to `fixed-v1` and `evidenceVersion`. Historical runs retain the policy that ran at the time.
 
-For example, a message in evidence cannot add a capacity read to a brief or switch the assigned reviewer. The model can still misinterpret the message. These limits cover tool reads only. The prompt can include evidence, profile, earlier drafts, memory and preferences such as the display name, SOUL.md and USER.md. Review model destinations separately. [Remaining prompt-injection controls](Prompt-Injection-Defense.md) include data classification and output checks across all paths.
+For example, a message in evidence cannot add a capacity read to a brief or switch the assigned reviewer. The model can still misinterpret it. [Case protection](Access-Controls.md) limits providers and reuse. A step records the actor, deadline, case, evidence version, model and source case IDs. Unknown citations and malformed task lists fail the run. Owner-only releases require separate application actions.
 
 ## Provider and memory permissions
 
@@ -92,7 +92,7 @@ This is a typical review path. The owner can request individual steps. The sched
 From the extracted source directory, use a Python 3.12 virtual environment. Run `python -m pip install -r requirements.txt` and then `python start.py --web`. Open [the workspace](http://127.0.0.1:8741/). The offline HTML preview only simulates actions.
 
 1. Create a manual case with fictional evidence. Assign it and start monitoring. Before work starts, schedule a first review within 90 days. Keep the service running and monitoring enabled. You can cancel before execution. Changing the monitoring session, provider binding, assignment or evidence can invalidate a queued review.
-2. Inspect Agent runs. Model-generated briefs, second opinions, handoffs and case answers are asked to cite labels such as `[E1]`. Each label points to a 360-character section of the evidence for that run. The run stores the evidence hash and cited extracts. Missing or unknown labels are flagged. Read each cited passage to confirm the claim actually follows from it.
+2. Inspect Agent runs. Model-generated briefs, second opinions, handoffs and case answers are asked to cite labels such as `[E1]`. Each label points to a 360-character section of the evidence for that run. The run stores the evidence hash and cited extracts. A missing label leaves a coverage gap. An unknown label blocks the draft. Read each cited passage to confirm the claim actually follows from it.
 3. Add a follow-up named “Collect owner confirmation” and make “Record decision” depend on it. The second cannot be completed first. Reopen in reverse order. Monitoring records overdue tasks and expired risk acceptances in Activity using UTC dates. Similar titles in the same source and workflow can produce related-case suggestions. Cases remain separate.
 4. In the limits dialog, optionally reserve a fixed number of US cents per API attempt. A 100-cent monthly allowance at 5 cents per attempt permits 20 such reservations. Provider invoices depend on actual usage. This control does not reconcile invoices or cap charges outside Hushcrew.
 
@@ -138,4 +138,4 @@ Run `python evaluate_memory.py` to compare selectors. The previous version match
 
 Run `python -m unittest discover -s tests` for backend regression tests. Website checks use `npm test` and `python tests/check_browser.py` with browser dependencies installed. Provider mocks exercise error paths without live customer data.
 
-This is a local workspace. Remaining work includes live-provider evaluation, parallel worker recovery under load, hosted tenant isolation, enterprise identity and role controls, retention policies, external audit, billing reconciliation, deployment testing and a supervised pilot. Treat independent security assessment and production readiness as unverified.
+This is a local workspace. Remaining work includes live-provider evaluation, parallel worker recovery under load, hosted tenant isolation, validation with a real identity proxy, retention policies, external audit, billing reconciliation, deployment testing and a supervised pilot. Treat independent security assessment and production readiness as unverified.

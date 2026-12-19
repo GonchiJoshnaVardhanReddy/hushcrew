@@ -2,6 +2,8 @@
 
 A local security review workspace for a small team. Give your chief a record, an owner and a question. A specialist prepares a brief, a teammate checks it and the chief returns a handoff. You review the evidence and make the decision.
 
+**Web source update · 19 December 2026.** Set a case minimum in **Settings → Case protection**. Local permits Guided and local Ollama. Sealed permits Guided only. Both block evidence downloads, shared reviews and Slack. [Case levels, confirmations, branch checklists and signed identity setup](documents/Access-Controls.md).
+
 [Agent framework, memory and scheduling](documents/Agent-Engine.md)
 
 [Technical guide and workflow diagrams](documents/README.md) · [Download the PDF](documents/Hushcrew-Technical-Guide.pdf)

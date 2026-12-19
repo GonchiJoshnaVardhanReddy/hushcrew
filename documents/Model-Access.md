@@ -23,9 +23,9 @@ The default for each task is **Selected provider**, including for existing vault
 | Case reviews and to-dos | Case, profile, preferences, review plan, earlier work, applicable tools, guidance and permitted notes | Local assignment still works. Generation waits for the owner. |
 | Lesson suggestions | Workflow, step, owner feedback and the current proposal | Owner can still edit and decide manually. |
 
-**Selected provider** permits the configured provider and any approved model override for that role. **Local Ollama only** permits the local Ollama adapter. **No model** blocks generation for that task. Guided mode uses no generation service. A task permission covers the request in its row. Other tasks may use the same data. For example, disabling the setup question still allows a future case review to include the saved profile. Restrict all four rows to prevent cloud prompts from all four tasks.
+**Selected provider** permits the configured provider and any approved model override for that role. **Local Ollama only** permits the local Ollama adapter. **No model** blocks generation for that task. Guided mode uses no generation service. When setup is blocked for the current provider, chat and case prompts omit saved profile values. Evidence, preferences, owner names and manual text remain separate inputs. [Case protection](Access-Controls.md) can further restrict a review regardless of the selected provider. Restrict all four rows to prevent cloud prompts from all four tasks.
 
-The chief’s chat retains up to 50 turns locally. The model can receive matching chat turns from the last six thread entries. Delegated case titles, Guided replies and older entries without a connection marker are excluded. A change of provider, model, API key, chief override or chat permission starts a new context. Prior turns can remain visible in the app.
+The chief’s chat retains up to 50 turns locally. The model can receive matching chat turns from the last six thread entries. Delegated case titles, Guided replies and older entries without a connection marker are excluded. A change of provider, model, API key, chief override, profile, setup or chat permission starts a new context. Prior turns can remain visible in the app.
 
 **Long-term notes** controls retrieval of private agent notes for case prompts. Turning it off also skips vector ranking. Earlier drafts, case history, approved procedures, skill text and short-term context can already contain related information. Review these separately. This setting cannot recall content already sent.
 
@@ -52,7 +52,7 @@ flowchart TD
 
 The server selects the purpose internally. It checks case permissions before tools and memory retrieval. The model adapter receives the selected provider’s credential where needed, never the whole workspace. The outbound context is limited to 256 KiB of UTF-8 JSON before duplicate evidence text is removed. A request that reaches the reservation step can consume budget even if the answer fails validation.
 
-The generation adapters accept a maximum of 2 MiB of uncompressed response data. They reject malformed or incomplete replies, reported tool calls, invalid usage counts and disallowed control characters. Text limits are 300 characters for setup, 450 for a lesson and 6,000 for other replies. A proposed task list has additional title validation. Passing these checks cannot establish that a claim is true. Review source passages before acting.
+The generation adapters accept a maximum of 2 MiB of uncompressed response data. They reject malformed or incomplete replies, reported tool calls, invalid usage counts and disallowed control characters. Text limits are 300 characters for setup, 450 for a lesson and 6,000 for other replies. A proposed task list must contain one to three printable titles. Invalid lists and unknown passage numbers fail the run. Passing these checks cannot establish that a claim is true. Review source passages before acting.
 
 ## Resume work safely
 
@@ -69,7 +69,7 @@ These controls govern model prompts and local ranking. Provider sign-in and cata
 
 Remove and reconnect older custom servers in **MCP servers**. Verify the address, server name, version and bearer token with the operator. Reconnect after a server identity or protocol version change. The bundled handbook needs no migration.
 
-Hushcrew checks the configured address, server-reported name, software version and protocol version. A custom read must match the resource URI, name and media type seen during discovery. A changed listing requires a refresh. Hushcrew rejects unexpected response URIs, binary data, redirects and compressed replies. HTTP response bodies share a 2 MiB budget per browse session. Discovery shows up to 500 text or JSON resources over at most ten pages. A preview displays up to 12,000 characters.
+Hushcrew checks the configured address, server-reported name, software version and protocol version. A custom read must match the resource URI, name and media type seen during discovery. A changed listing requires a refresh. Hushcrew rejects unexpected response URIs, binary data, redirects and compressed replies. HTTP response bodies share a 2 MiB budget per browse session. Discovery shows up to 500 text or JSON resources over at most ten pages. A preview displays up to 12,000 characters. Attaching it requires a single-use, ten-minute ticket bound to the workspace, session, retrieved text and server identity.
 
 Server metadata is self-reported. A resource can change its contents while keeping its name and URI. Read the preview before using it in a case. Once attached, the text becomes case evidence and can go to the provider permitted for that case. External tools remain display-only.
 
@@ -77,4 +77,4 @@ Server metadata is self-reported. A resource can change its contents while keepi
 
 The [model policy](../model_policy.py), [provider adapters](../providers.py), [MCP client](../connectors.py) and [worker](../watch.py) share the local owner and workspace checks. See [provider and MCP tests](../tests/test_connections.py), [workspace tests](../tests/test_workspace.py), [worker tests](../tests/test_watch.py) and the [browser flow](../tests/check_browser.py).
 
-The synthetic tests used mock provider responses and local servers. Further work includes derived-data tracking across memory and exports, per-record data restrictions, proof that citations support claims, ambiguous delivery recovery and independent testing before a hosted pilot.
+The local tests used simulated provider responses and disposable servers. [Control tests](../tests/test_controls.py) cover protection after note deletion and export filtering. Worker tests cover uncertain delivery. Citation quality, deployment with real services and independent assessment remain open.
