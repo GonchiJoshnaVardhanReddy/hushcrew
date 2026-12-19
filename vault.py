@@ -11,6 +11,7 @@ from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 import boundaries
+import staff_directory
 from domain import initial, require, Problem
 from start import workspace_dir
 
@@ -138,6 +139,7 @@ def save(state, key):
     with closing(database()) as db, db:
         db.execute("BEGIN IMMEDIATE")
         boundaries.sync_reviews(db, snapshot)
+        staff_directory.publish(db, snapshot)
         result = db.execute("UPDATE vault SET payload=?,version=? WHERE id=1 AND version=? "
                             "AND substr(payload,1,?)=?",
                             (tag + seal(snapshot, key), prev+1, prev, len(tag), tag))

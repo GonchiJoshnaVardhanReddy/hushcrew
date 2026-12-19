@@ -49,6 +49,7 @@ def validate(state):
     for group in ("agents", "cases", "rules", "runs"):
         check(state, *state.get(group, ()))
     for case in state["cases"]:
+        require(case.get("sharing", "Delegatable") in ("Delegatable", "Owner"), DENIED)
         require(case["agent"] in agents and set(case.get("related", ())) <= cases, DENIED)
         for task in case.get("followups", ()):
             require(task.get("sourceCase") == case["id"], DENIED)
@@ -129,8 +130,20 @@ def migrate(state):
     log(state, "Private workspace upgraded", "Review source permissions before resuming monitoring.")
 
 
+def can_delegate(case):
+    return case.get("sharing", "Delegatable") == "Delegatable"
+
+
+def restrict_sharing(state, data):
+    case = pick(state["cases"], data.get("id"))
+    check(state, case)
+    require(can_delegate(case), "Evidence sharing is already disabled.")
+    case["sharing"] = "Owner"
+    log(state, "Evidence sharing disabled", f"SEC-{case['number']:03}")
+
+
 def active_reviews(state):
-    versions = {c["id"]: c.get("evidenceVersion", 0) for c in state["cases"]}
+    versions = {c["id"]: c.get("evidenceVersion", 0) for c in state["cases"] if can_delegate(c)}
     return [row for row in state["private"].get("reviews", ())
             if row["expires"] > time.time() and versions.get(row["case"]) == row["version"]]
 
@@ -143,6 +156,7 @@ def issue(state, data, tag):
     """Materialize only owner-selected evidence. The reader never receives a vault key."""
     case = pick(state["cases"], data.get("case"))
     check(state, case)
+    require(can_delegate(case), "Evidence sharing is disabled for this case.")
     name = field(data, "name", 60)
     hours = data.get("hours")
     require(type(hours) is int and 1 <= hours <= 24, "Choose 1 to 24 hours.")

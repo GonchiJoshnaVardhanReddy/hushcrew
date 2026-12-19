@@ -1,5 +1,5 @@
 """Bounded case reviews. Each run has a single identity, input record and tool scope."""
-import json
+from dataclasses import dataclass
 import re
 
 import boundaries
@@ -93,7 +93,7 @@ def instruction_for(kind):
                 "identify agreement, unresolved differences, missing decisions and the responsible human. "
                 "Do not grade either reviewer or mark the case complete.")
     if kind == "Assignment":
-        return "Select one reviewer for the case. Answer only with an eligible role ID."
+        return "Local assignment only. Use the configured workflow and review history."
     return ("Respond to the owner's defensive case question in at most 140 words. Use the supplied record, "
             "recent discussion and approved notes. Cite the source and report missing evidence.")
 
@@ -146,23 +146,91 @@ def begin(state, case, agent, kind, extra, scores=None):
     return context, prompt, run
 
 
-async def perform(state, key, case, agent, kind, infer, *, extra=None, plan=False, local=False):
-    """Use server-bound arguments only. A model can select a subset of the role's enabled tools."""
+# Only these application steps can initiate case reads. The order is fixed here.
+STEP_READS = {
+    "Assignment": (),
+    "Brief": ("record", "dates", "history", "tasks", "checklist"),
+    "Second opinion": ("record", "dates", "history", "checklist"),
+    "Chief handoff": ("record", "history", "tasks", "capacity"),
+    "Case question": ("record", "dates", "history", "tasks", "checklist", "capacity"),
+    "Plan to-dos": ("record", "tasks"),
+}
+
+
+STEP_FIELDS = {
+    "Assignment": {"recommendation"},
+    "Brief": set(),
+    "Second opinion": {"draftForReview"},
+    "Chief handoff": {"specialistBrief", "secondOpinion"},
+    "Case question": {"question"},
+    "Plan to-dos": set(),
+}
+
+
+@dataclass(frozen=True)
+class Step:
+    workspace: str
+    case: str
+    version: int
+    agent: str
+    role: str
+    kind: str
+    policy: int
+    provider: str
+    model: str
+    reads: tuple
+
+
+def authorize(state, case, agent, kind):
+    """Derive a single step from trusted records before any retrieval or model request."""
     boundaries.check(state, case, agent)
     role = agent["role"]
-    require(agent["active"], "Retired appointments cannot run.")
-    mode_local = local or state["provider"]=="guided"
-    enabled = state["policies"][role]["tools"]
+    require(kind in STEP_READS and agent["active"] and active(state, role) is agent,
+            "Unknown step or inactive appointment.")
+    if kind == "Assignment":
+        require(not any(c["id"] == case["id"] for c in state["cases"]), "Already assigned.")
+    else:
+        require(pick(state["cases"], case["id"]) is case and case["state"] not in CLOSED,
+                "This case is unavailable.")
+    if kind in ("Assignment", "Chief handoff", "Plan to-dos"):
+        permitted = role == "chief"
+    elif kind == "Second opinion":
+        permitted = (role in GROUPS[case["group"]] and case["work"]
+                     and case["work"][-1]["author"] != agent["id"])
+    else:
+        permitted = ((role in GROUPS[case["group"]] and agent["id"] == case["agent"])
+                     or (role == "chief" and kind == "Case question"))
+    require(permitted, "This appointment cannot perform the selected step.")
+    policy = state["policies"][role]
+    require(all(name in memory.ELIGIBLE[role] for name in policy["tools"]), "Invalid role permissions.")
+    reads = tuple(name for name in STEP_READS[kind] if name in policy["tools"])
+    require("checklist" not in reads or "handbook" in state["installed"], "Missing review handbook.")
+    return Step(boundaries.workspace(state), case["id"], case.get("evidenceVersion", 0),
+                agent["id"], role, kind, policy["version"], state["provider"],
+                memory.selected_model(state, agent), reads)
+
+
+async def perform(state, key, case, agent, kind, infer, *, extra=None):
+    step = authorize(state, case, agent, kind)
+    extra = {} if extra is None else extra
+    require(isinstance(extra, dict) and set(extra) == STEP_FIELDS[kind]
+            and all(isinstance(text, str) for text in extra.values()), "Invalid step input.")
+
+    def recheck():
+        require(step == authorize(state, case, agent, kind), "Step permissions or evidence changed.")
+
+    role = step.role
+    mode_local = kind == "Assignment" or step.provider == "guided"
     usage = month(state)
     if not mode_local:
-        cost = 2 if plan and enabled else 1
-        require(usage["runs"] + cost <= state["limit"] and
-                usage["roles"].get(role,0) + cost <= state["caps"][role],
-                f"This step needs {cost} available model request(s). Check monthly limits.")
+        require(usage["runs"] < state["limit"] and usage["roles"].get(role,0) < state["caps"][role],
+                "This step needs one model request. Check monthly limits.")
     scores = None
     if not mode_local:
-        scores = await memory.embedding_scores(state,agent,case,(extra or {}).get("question",""))
-    context, prompt, run = begin(state,case,agent,kind,extra or {},scores)
+        scores = await memory.embedding_scores(state,agent,case,extra.get("question",""))
+    recheck()
+    context, prompt, run = begin(state,case,agent,kind,extra,scores)
+    run.update(readPolicy="fixed-v1", evidenceVersion=step.version)
     run["retrieval"] = "Local vectors + terms" if scores is not None else "Related terms"
     live.update(agent=agent["name"],role=role,phase=kind,number=case.get("number"))
     if mode_local:
@@ -176,37 +244,16 @@ async def perform(state, key, case, agent, kind, infer, *, extra=None, plan=Fals
     start_tokens = usage["tokens"]
     start_runs = usage["runs"]
 
-    async def ask(instructions, payload):
-        try:
-            return await infer(state,key,role,instructions,payload)
-        finally:
-            run["calls"] = usage["runs"] - start_runs
-            run["tokens"] = usage["tokens"] - start_tokens
-
     try:
-        selected = enabled
-        if plan and enabled and not mode_local:
-            picker = (memory.instruction(state,agent) +
-                      '\nChoose up to three provided read-only tools for this review. '
-                      'Answer with a JSON array of tool IDs only. Use [] if none are needed.')
-            run["selectionPrompt"] = RULES+"\n"+picker
-            answer = await ask(picker,dict(workflow=case["group"], question=context.get("question",""),
-                                         tools={k:memory.TOOL_LABELS[k] for k in enabled}))
-            try:
-                choice = json.loads(answer)
-            except ValueError:
-                choice = None
-            require(isinstance(choice, list) and len(choice)<=3 and all(n in enabled for n in choice),
-                    "The model returned an invalid selection. Try again with automatic tool selection off.")
-            selected = list(dict.fromkeys(choice))
-
         results = {}
-        for name in selected:
-            step = dict(name=name, at=now(), status="Failed")
-            run["tools"].append(step)
+        for name in step.reads:
+            recheck()
+            trace = dict(name=name, at=now(), status="Failed")
+            run["tools"].append(trace)
             live["phase"]=memory.TOOL_LABELS[name]
             result = await execute(state,case,agent,name)
-            step.update(status="Complete", result=result)
+            recheck()
+            trace.update(status="Complete", result=result)
             results[name] = result
         context["toolResults"] = results
         live["phase"]=kind
@@ -217,7 +264,13 @@ async def perform(state, key, case, agent, kind, infer, *, extra=None, plan=Fals
             if kind!="Assignment" and context.get("reviewGuidance"):
                 text+="\n\nReview guidance\n"+"\n".join(context["reviewGuidance"])
         else:
-            text = await ask(prompt, context)
+            recheck()
+            try:
+                text = await infer(state, key, role, prompt, context)
+            finally:
+                run["calls"] = usage["runs"] - start_runs
+                run["tokens"] = usage["tokens"] - start_tokens
+            recheck()
         if not mode_local and kind in ("Brief","Second opinion","Chief handoff","Case question"):
             run["evidence"] = intelligence.inspect_output(case, text)
         for rid in run["procedures"]:

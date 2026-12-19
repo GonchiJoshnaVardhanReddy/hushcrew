@@ -272,9 +272,11 @@ function accessCard(){
   if(!state.boundary)return "";
   const {branch,department}=state.boundary, count=state.operations.awaitingConsent;
   return `<section class="card"><div class="bar"><h2>Workspace access</h2>
-    ${state.cases.length?btn("newReview","Share evidence"):""}</div>
+    ${shareableCases().length?btn("newReview","Share evidence"):""}</div>
     <div class="pad"><b>${safe(branch)} / ${safe(department)}</b>
     <p>Private workspace · Owner access. A review code opens only the selected case’s evidence on this local server.</p>
+    ${shareableCases().length?btn("sharingDialog","Restrict sharing"):""}
+    ${state.cases.filter(c=>c.sharing==="Owner").map(c=>`<small>${caseNumber(c)} · Employee sharing disabled</small>`).join("")}
     ${state.quarantined?`<p>${state.quarantined} unlinked notes were set aside during upgrade.</p>`:""}
     ${count?`<p>${count} queued records need new permission. Reconnect the original source and model first.</p>
       ${btn("authorizeQueue","Approve matching queued records")}`:""}
@@ -321,8 +323,7 @@ function newCase(data={}){
     ${input("source","Source reference","Report name, ticket or record ID",data.source,250)}
     ${area("notes","Evidence and task","Paste sanitized case notes. Leave out credentials and secrets.",data.notes,12000,5)}
     ${hasPack("handbook")||state.connectors.length?btn("attach","Add MCP resource","BookOpen","bare"):""}
-    ${state.provider==="guided"?`<small>${safe(chief().name)} will assign a specialist by role and review history.</small>`:
-      `<label class="check"><input type="checkbox" name="smart" ${data.smart?"checked":""}>Have ${safe(chief().name)} use ${safe(modelFor(chief()))} for routing · sends case and profile, 1 run</label><small>Unchecked uses local routing with no model request.</small>`}
+    <small>${safe(chief().name)} assigns a specialist locally using the workflow and review history.</small>
     ${caseAuto(data)}${send("Create and assign","ArrowRight")}</form>`);
 }
 function catalogDialog(){
@@ -363,7 +364,7 @@ async function click(action,id,origin) {
         ${send("View evidence")}</form>`);break;
     case "newReview":
       dialog("Share evidence",`<form data-form="issueReview">
-        ${select("case","Case",state.cases.map(c=>[c.id,caseNumber(c)+" · "+c.title]))}
+        ${select("case","Case",shareableCases().map(c=>[c.id,caseNumber(c)+" · "+c.title]))}
         ${input("name","Recipient label","Who is reviewing this?","",60)}
         ${select("hours","Access duration",[["1","1 hour"],["4","4 hours"],["24","24 hours"]],"1")}
         <p>Anyone with the code and access to this server can read the title, source, workflow, priority and full evidence. Check for sensitive details first. The label does not verify identity.</p>
@@ -580,11 +581,11 @@ async function submit(form) {
       await post(action,{...data,id:form.dataset.id,pinned:!!data.pinned});
       render();dialog(agent(form.dataset.id).name+" · Memory",memoryBody(agent(form.dataset.id)));break;
     case "ask":case "task":
-      await post(action,{...data,id:activeID,plan:!!data.plan});panel.close();render();break;
+      await post(action,{...data,id:activeID});panel.close();render();break;
     case "hire": case "replace":
       await post(action,{...data,id:form.dataset.id});go("team");break;
     case "create":{
-      const result=await post("create",{...data,smart:!!data.smart,auto:!!data.auto});
+      const result=await post("create",{...data,auto:!!data.auto});
       go("case",result.case);if(result.paused)tell("Review paused. Your case was saved. Check limits or connection before resuming.");break;
     }
     case "review": case "resolve": case "assign": case "amend":{
@@ -665,4 +666,3 @@ run(async()=>{
   } else if(flag==="ok"&&state.plan){if(state.profile.name)manage();}
   else if(flag)tell("ChatGPT connection incomplete. Check consent and plan eligibility, then reconnect.");
 });
-

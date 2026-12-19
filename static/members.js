@@ -5,17 +5,59 @@ function notifyOtherTabs(){sessionChannel?.postMessage("signed-out");}
 
 const employeeRoles={reviewer:"Case reviewer",learning:"Learning approver",delivery:"Notification operator"};
 
+function directoryCard(){
+  const people=state.teamAccess.directory;
+  if(!people)return "";
+  return `<section class="card employees"><div class="bar"><h2>Branch directory</h2>
+    ${btn("newLink","Approve link")}</div><div class="pad">
+    <p>Group branch accounts under one person. Revocation covers linked accounts on this computer. Independent accounts stay separate.</p>
+    ${people.map(p=>`<div class="employee-row"><div><b>${safe(p.name)}</b>
+      ${p.links.map(l=>`<small>${safe(l.branch)} / ${safe(l.department)} · ${safe(l.handle)}</small>`).join("")}</div>
+      ${p.revoked?`<small>Revoked ${when(p.revoked)}</small>`:btn("revokeLinks","Revoke all links","","secondary",p.id)}</div>`).join("")}
+    ${people.length?"":"<small>Start in a named workspace. Open Employee access and choose Link account.</small>"}</div></section>`;
+}
+function linkForm(){
+  const people=state.teamAccess.directory.filter(p=>!p.revoked).map(p=>[p.id,p.name]);
+  dialog("Approve a branch account",`<form data-form="approveLink">
+    ${input("linkRequest","Branch request","Paste the branch owner’s request","",400,'autocomplete="off"')}
+    <small id="link-preview"></small>
+    ${select("id","Directory person",[["new","Create a new person"],...people])}
+    <div id="directory-name">${input("name","New employee label","For example, Priya · 104","",64)}</div>
+    <label class="check"><input type="checkbox" required> I verified the branch, login and person with the branch owner.</label>
+    ${send("Approve link")}</form>`);
+}
+document.addEventListener("input",e=>{
+  if(e.target.name!=="linkRequest")return;
+  const parts=e.target.value.trim().split("|");
+  $("#link-preview").textContent=parts.length===9?`Requested account · ${parts.slice(2,5).join(" / ")}`:"Paste a complete request.";
+});
+document.addEventListener("change",e=>{
+  if(e.target.name==="id"&&e.target.closest('form[data-form="approveLink"]')){
+    $("#directory-name").innerHTML=e.target.value==="new"?input("name","New employee label","For example, Priya · 104","",64):"";
+  }
+});
+function shareableCases(){
+  return state.cases.filter(c=>c.sharing!=="Owner");
+}
+function sharingDialog(){
+  dialog("Evidence sharing",`<form data-form="restrictSharing">
+    ${select("id","Case",shareableCases().map(c=>[c.id,caseNumber(c)+" · "+c.title]))}
+    <p>This permanently disables case codes, employee review and delegation of linked proposals. It won’t stop agent work, model requests or notifications.</p>
+    <label class="check"><input type="checkbox" required> I understand past copies and decisions remain.</label>
+    ${send("Disable evidence sharing")}</form>`);
+}
+
 function employeeCard(){
   if(!state.teamAccess)return "";
   const {accounts,history}=state.teamAccess;
   const rows=accounts.map(m=>{
-    const canAssign=["Active","Completed","Needs reassignment"].includes(m.status);
+    const canAssign=["Local","Linked"].includes(m.directory)&&["Active","Completed","Needs reassignment"].includes(m.status);
     const target=m.role==="reviewer"?state.cases.find(c=>c.id===m.target):null;
     const title=target?caseNumber(target):m.role==="learning"?state.rules.find(r=>r.id===m.target)?.name:"Slack";
-    return `<div class="employee-row"><div><b>${safe(m.handle)}</b><small>${employeeRoles[m.role]} · ${safe(title)} · ${safe(m.status)}</small></div>
-      <div class="actions">${canAssign?btn("editMember","Reassign","","bare",m.id):""}${btn("removeMember","Revoke","","secondary",m.id)}</div></div>`;
+    return `<div class="employee-row"><div><b>${safe(m.handle)}</b><small>${employeeRoles[m.role]} · ${safe(title)} · ${safe(m.status)} · ${safe(m.directory)}</small></div>
+      <div class="actions">${m.directory==="Local"&&!state.teamAccess.directory?btn("linkAccount","Link account","","bare",m.id):""}${canAssign?btn("editMember","Reassign","","bare",m.id):""}${btn("removeMember","Revoke","","secondary",m.id)}</div></div>`;
   });
-  return `<section class="card employees"><div class="bar"><h2>Employee access</h2>${btn("newMember","Invite employee")}</div>
+  return directoryCard()+`<section class="card employees"><div class="bar"><h2>Employee access</h2>${btn("newMember","Invite employee")}</div>
     <div class="pad"><p>Each login gets one assignment at a time. Owner lock ends all employee sessions.</p>
     ${rows.join("")}
     <div class="actions">${btn("refreshTeam","Refresh access","","bare")}${accounts.length?btn("switchDesk","Switch to team sign-in"):""}</div>
@@ -26,8 +68,8 @@ function employeeCard(){
 
 function assignmentForm(account){
   const choices=[
-    ...state.cases.map(c=>["reviewer:"+c.id,`Case reviewer · ${caseNumber(c)} · ${c.title}`]),
-    ...state.rules.filter(r=>r.state==="Pending").map(r=>["learning:"+r.id,`Learning approver · ${r.name} v${r.version}`]),
+    ...shareableCases().map(c=>["reviewer:"+c.id,`Case reviewer · ${caseNumber(c)} · ${c.title}`]),
+    ...state.rules.filter(r=>r.state==="Pending"&&!r.sources.some(src=>state.cases.some(c=>c.id===src.case&&c.sharing==="Owner"))).map(r=>["learning:"+r.id,`Learning approver · ${r.name} v${r.version}`]),
     ...(state.teamAccess.deliveryReady?[["delivery:slack","Notification operator · Disconnect Slack"]]:[])
   ];
   if(!choices.length){
@@ -93,6 +135,28 @@ function employeeWorkspace(m){
 
 async function employeeClick(action,id){
   switch(action){
+    case "sharingDialog":sharingDialog();break;
+    case "newLink":linkForm();break;
+    case "linkAccount":{
+      const row=state.teamAccess.accounts.find(m=>m.id===id);
+      dialog("Link "+row.handle+" to the directory?",`<p>Access stops immediately until the private workspace owner approves this account. Both workspaces must use the same local base folder. Linking cannot be undone.</p>
+        ${btn("requestLink","Create branch request","","primary",id)}`);break;
+    }
+    case "requestLink":{
+      const row=state.teamAccess.accounts.find(m=>m.id===id);
+      const result=await post(action,{id,grant:row.grant});
+      render();
+      dialog("Branch request",`<p>Send this request privately to the directory owner for approval in Settings → Branch directory. It expires in 30 minutes. Keep the employee invitation separate.</p>
+        <label>Copy request now<input readonly id="branch-request" value="${safe(result.linkRequest)}"></label>
+        <small>If you lose it or it expires, revoke the account and invite again.</small>${btn("close","Done")}`);
+      $("#branch-request").select();break;
+    }
+    case "revokeLinks":{
+      const p=state.teamAccess.directory.find(person=>person.id===id);
+      dialog("Revoke all links for "+p.name+"?",`<p>This permanently blocks the ${p.links.length} linked accounts or invitations. Independent logins and evidence codes are separate.</p>
+        ${btn("revokePerson","Confirm revocation","","primary",id)}`);break;
+    }
+    case "revokePerson":await post(action,{id});panel.close();render();tell("All approved links revoked.");break;
     case "employeeLogin":case "activateMember":employeeLogin(action==="activateMember");break;
     case "employeeExit":await employeeRequest("memberLogout");break;
     case "newMember":assignmentForm();break;
@@ -118,6 +182,13 @@ async function employeeClick(action,id){
 }
 
 async function employeeSubmit(form,action,data){
+  if(action==="approveLink"){
+    if(data.id==="new")delete data.id;
+    await post(action,data);panel.close();render();tell("Branch link approved.");return true;
+  }
+  if(action==="restrictSharing"){
+    await post(action,data);panel.close();render();tell("Evidence sharing disabled.");return true;
+  }
   if(action==="saveMember"){
     const account=state.teamAccess.accounts.find(m=>m.id===form.dataset.id);
     const [role,target]=data.assignment.split(":");

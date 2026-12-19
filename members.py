@@ -1,28 +1,39 @@
 """Named local accounts. A grant covers one version of one object, never the owner API."""
 import hashlib
 import json
-import re
 import secrets
 import time
 
 import academy
+import boundaries
 import notifications
+import staff_directory as directory
 from domain import field, log, now, pick, require, uid
 
-ADMIN = {"inviteMember", "assignMember", "revokeMember"}
+ADMIN = {"inviteMember", "assignMember", "revokeMember", "requestLink"}
 ACTIONS = {"reviewer": "memberReview", "learning": "memberRule", "delivery": "memberDisconnect"}
 AUTH = {"memberLogin", "memberEnroll"}
 INVALID = "Could not sign in. Check your details and ask the owner to open team access."
 CHANGED = "This assignment is no longer available. Ask the owner to assign it again."
-HANDLE = re.compile(r"[a-z][a-z0-9._-]{2,39}")
+HANDLE = directory.LABEL
 IDLE = 900
 LIFETIME = 3600
 
 
+def role_of(row):
+    return row["managedRole"] if row["role"] == "managed" else row["role"]
+
+
 def validate(state, scope):
+    directory.validate(state)
     accounts = state["private"].get("members", [])
     for row in accounts:
-        require(row.get("spaceId") == scope and row.get("role") in ACTIONS
+        if row.get("role") == "managed":
+            require(not directory.central(state) and row.get("managedRole") in ACTIONS
+                    and directory.HEX.fullmatch(row.get("anchor", "")) and directory.HEX.fullmatch(row.get("link", "")), CHANGED)
+        else:
+            require(row.get("role") in ACTIONS and not {"managedRole", "link", "anchor"}.intersection(row), CHANGED)
+        require(row.get("spaceId") == scope
                 and HANDLE.fullmatch(row.get("handle", "")) and row.get("id") and row.get("grant")
                 and row.get("binding") and ("invitation" in row) != ("verifier" in row), CHANGED)
     for key in ("id", "handle", "grant"):
@@ -38,13 +49,16 @@ def assignment(state, role, target):
     """Only the returned fields can reach a member. Bind to the exact item being decided."""
     if role == "reviewer":
         row = next((c for c in state["cases"] if c["id"] == target), None)
-        if not row:
+        if not row or not boundaries.can_delegate(row):
             return None, None
         view = {k: row[k] for k in ("number", "title", "group", "source", "priority", "notes")}
         version = row.get("evidenceVersion", 0)
     elif role == "learning":
         rule = next((r for r in state["rules"] if r["id"] == target and r["state"] == "Pending"), None)
         if not rule or not pick(state["agents"], rule["agent"])["active"]:
+            return None, None
+        blocked = {c["id"] for c in state["cases"] if not boundaries.can_delegate(c)}
+        if any(r["case"] in blocked for r in rule["sources"]):
             return None, None
         previous = academy.active_rules(state, rule["agent"], rule["group"], rule["kind"])
         view = {k: rule[k] for k in ("name", "proposal", "origin", "version")}
@@ -64,7 +78,7 @@ def assignment(state, role, target):
 def visible(state, row):
     if row.get("completed"):
         return None
-    binding, view = assignment(state, row["role"], row["target"])
+    binding, view = assignment(state, role_of(row), row["target"])
     return view if binding == row["binding"] else None
 
 
@@ -72,6 +86,7 @@ def owner_view(state):
     accounts = []
     for row in state["private"].get("members", []):
         info = {k: row[k] for k in ("id", "handle", "role", "target", "grant")}
+        info.update(role=role_of(row), directory=directory.status(row))
         if "invitation" in row:
             info["status"] = ("Invite expired" if row["expires"] <= time.time() else
                               "Invited" if visible(state, row) else "Invite invalid")
@@ -79,7 +94,7 @@ def owner_view(state):
             info["status"] = ("Completed" if row.get("completed") else
                               "Active" if visible(state, row) else "Needs reassignment")
         accounts.append(info)
-    return dict(accounts=accounts, history=state["private"].get("memberHistory", [])[:50],
+    return dict(accounts=accounts, directory=directory.owner_view(state), history=state["private"].get("memberHistory", [])[:50],
                 deliveryReady=bool(notifications.settings(state).get("connectionId")))
 
 
@@ -100,6 +115,8 @@ def administer(state, action, data):
     else:
         row = pick(rows, data.get("id"))
         require(row["grant"] == data.get("grant"), "Workspace changed. Refresh before retrying.")
+        if action == "requestLink":
+            return directory.request(state, row)
         if action == "revokeMember":
             rows.remove(row)
             log(state, "Employee access revoked", row["handle"] + " · " + row["id"])
@@ -108,7 +125,12 @@ def administer(state, action, data):
     role, target = field(data, "role"), field(data, "target")
     binding, _ = assignment(state, role, target)
     require(binding, "Select available evidence, a pending rule or a newly connected Slack channel.")
-    row.update(role=role, target=target, binding=binding, grant=uid(), completed=False)
+    if row.get("role") == "managed":
+        require(directory.status(row) == "Linked", directory.DENIED)
+        row["managedRole"] = role
+    else:
+        row["role"] = role
+    row.update(target=target, binding=binding, grant=uid(), completed=False)
     log(state, "Employee invited" if result else "Employee reassigned",
         f"{row['handle']} · {row['id']} · {role} · {target}")
     return result
@@ -179,16 +201,16 @@ def lookup(session, token, state, *, refresh=False):
 
 
 def member_view(state, row):
-    return {"member": dict(handle=row["handle"], role=row["role"], grant=row["grant"],
+    return {"member": dict(handle=row["handle"], role=role_of(row), grant=row["grant"],
                            completed=row["completed"], task=visible(state, row),
                            location=[state["boundary"][k] for k in ("branch", "department")])}
 
 
 async def decide(state, row, action, data):
-    require(data.get("grant") == row["grant"] and ACTIONS[row["role"]] == action, CHANGED)
+    require(data.get("grant") == row["grant"] and ACTIONS[role_of(row)] == action, CHANGED)
     task = visible(state, row)
     require(task, CHANGED)
-    entry = dict(spaceId=row["spaceId"], member=row["id"], handle=row["handle"], role=row["role"],
+    entry = dict(spaceId=row["spaceId"], member=row["id"], handle=row["handle"], role=role_of(row),
                  grant=row["grant"], target=row["target"], at=now())
     if action == "memberReview":
         require(set(data) == {"grant", "decision", "note"} and data["decision"] in

@@ -156,7 +156,7 @@ function caseRoom(c){
     ${select("to","Ask", [["agent",a.name+" · "+nameOf(a.role)],["chief",chief().name+" · Security chief"]])}
     ${area("question","Question about this case","Which approval is still missing from the record?", "",800,3)}
     <small>${safe(note)}</small>
-    ${guidedMode()?"":'<label class="check"><input type="checkbox" name="plan">Let the model choose enabled tools · up to two requests</label>'}
+    <small>Hushcrew runs only the checks enabled for this role and step.</small>
     ${send(guidedMode()?"Run checklist":"Ask agent","Send")}
   </form>`;
   return `<section class="card"><div class="bar"><h2>Case room</h2></div>

@@ -393,7 +393,6 @@ class Pages:
               ("owner","Human owner","text",s["profile"]["name"]),("source","Source reference","text"),("notes","Sanitized record","area")]
         if not delegate:
             fields+=[("auto","Run brief, second opinion and handoff now","check",s["studio"]["auto"])]
-            if s["provider"]!="guided":fields+=[("smart","Use one model request to select the specialist","check",False)]
         self.ask_form("Delegate a review" if delegate else "New case",fields,"create",
             "Exclude secrets and personal identifiers. A full team review can use three model requests. You decide the final outcome.",
             "Delegate" if delegate else "Create case",{"fromChief":True,"auto":True} if delegate else None,
@@ -466,8 +465,7 @@ class Pages:
                 button(actions,"Resume review" if c.get("automation")=="Paused" else "Team review",lambda:self.send("teamReview",cid),"primary")
             actions.addStretch()
             more=row(card)
-            button(more,"Ask a question",lambda:form("Ask about this case",[("to","Recipient",{"agent":"Assigned specialist","chief":"Chief"}),("question","Question","area"),
-                ("plan","Use a model request to plan enabled tools","check",False)],"ask","Ask"))
+            button(more,"Ask a question",lambda:form("Ask about this case",[("to","Recipient",{"agent":"Assigned specialist","chief":"Chief"}),("question","Question","area")],"ask","Ask"))
             button(more,"Add follow-up",lambda:form("Follow-up",[("title","Task","text"),("owner","Owner","text",c["owner"]),("due","Due date (YYYY-MM-DD)","text")],"task"))
             if not pending:button(more,"Sign off",lambda:form("Record a decision",[("outcome","Decision",["Needs work","Inconclusive","Verified","Risk accepted"]),
               ("signer","Signer","text",self.s["profile"]["name"]),("evidence","Evidence reference","text"),("detail","Decision note or future expiry date for accepted risk","text")],"resolve","Record"))

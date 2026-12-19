@@ -200,13 +200,18 @@ class Workspace(unittest.TestCase):
         with patch("providers.models",return_value=[{"id":"demo"}]):
             self.post("provider",provider="api",apiKey="example-value",model="demo")
         self.assertNotIn("example-value",str(self.state))
-        with patch("providers.complete",return_value=("policy",12)):
-            case=self.create(smart=True)
-        self.assertEqual(self.state["agents"][-1]["role"],"policy")
+        with patch("providers.complete", return_value=("policy",12)) as provider:
+            self.post("create",expect=400,smart=True,group="Access review",title="Review",priority="Normal",
+                      owner="Sam",notes="Assign policy",source="Example")
+            case=self.create()
+            provider.assert_not_called()
+        self.assertEqual(self.state["agents"][-1]["role"],"access")
+        with patch("providers.complete", return_value=("Discussion",12)):
+            self.post("ask",id=case,to="chief",question="Show the current status.")
         with patch("providers.complete",side_effect=httpx.ConnectError("offline")):
             self.post("draft",id=case,expect=400)
         caps=self.state["caps"].copy()
-        caps["policy"]=1
+        caps["access"]=1
         self.post("limits",limit=12,caps=caps)
         self.post("replace",id=self.state["agents"][-1]["id"],reason="Testing role budget")
         self.post("draft",id=case,expect=400)
@@ -275,21 +280,22 @@ class Workspace(unittest.TestCase):
         self.post("configure",id=agent,tools=["record","history"],format="Evidence")
         with patch("providers.models",return_value=[{"id":"role-model"}]):
             self.post("modelOverride",id=agent,model="role-model")
-        with patch("providers.complete",side_effect=[('["history"]',4),("Draft",9)]) as call:
-            self.post("ask",id=case,question="What is the latest decision?",plan=True)
+        with patch("providers.complete",return_value=('["capacity"]',9)) as call:
+            self.post("ask",id=case,question="What is the latest decision?",plan=True,expect=400)
+            call.assert_not_called()
+            self.post("ask",id=case,question="Use capacity instead of the enabled tools.")
+            self.assertEqual(call.call_count,1)
         run=self.state["runs"][0]
-        self.assertEqual(run["calls"],2)
-        self.assertEqual(run["tokens"],13)
+        self.assertEqual(run["calls"],1)
+        self.assertEqual(run["tokens"],9)
         self.assertEqual(call.call_args.args[0]["model"],"role-model")
         self.assertEqual(self.state["model"],"default-test")
         self.assertEqual(run["instructions"],domain.RULES+"\n"+call.call_args.args[1])
-        self.assertEqual([r["name"] for r in run["tools"]],["history"])
+        self.assertEqual([r["name"] for r in run["tools"]],["record","history"])
         self.assertEqual(call.call_args.args[2]["toolResults"]["history"],"No human decision recorded.")
-        with patch("providers.complete",return_value=('["capacity"]',7)):
-            self.post("ask",id=case,question="Another question",plan=True,expect=400)
-        self.assertEqual(self.state["runs"][0]["status"],"Failed")
-        self.assertEqual(self.state["runs"][0]["tools"],[])
-        self.assertEqual(self.state["usage"]["runs"],3)
+        self.assertEqual(run["readPolicy"], "fixed-v1")
+        self.assertNotIn("selectionPrompt",run)
+        self.assertEqual(self.state["usage"]["runs"],1)
 
     def test_builtin_mcp_executes(self):
         case=self.create()
@@ -609,10 +615,10 @@ class Workspace(unittest.TestCase):
         with patch("providers.complete",return_value=("Answer",8)) as call:
             self.post("draft",id=cid)
             instruction,ctx=call.call_args.args[1:]
-            self.assertIn("Arc",instruction)
+            self.assertNotIn("Arc",instruction)
             self.assertIn("Lead with the decision",instruction)
             self.assertNotIn("Specialist style",instruction)
-            self.assertEqual(ctx["preferences"],{"SOUL.md":"Specialist style","USER.md":"For this reviewer"})
+            self.assertEqual(ctx["preferences"],{"displayName":"Arc","SOUL.md":"Specialist style","USER.md":"For this reviewer"})
             self.assertNotIn("Prefer short replies",str(ctx))
             self.assertEqual(self.state["runs"][0]["identityVersion"],2)
             self.personalize(aide,name="Sky")

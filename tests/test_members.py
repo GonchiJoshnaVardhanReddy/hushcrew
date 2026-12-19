@@ -1,5 +1,7 @@
 """Disposable local web workspaces. No model, webhook or external account required."""
+from contextlib import contextmanager
 import os
+import sqlite3
 from pathlib import Path
 import tempfile
 import time
@@ -11,11 +13,12 @@ from fastapi.testclient import TestClient
 import app
 import domain
 import recovery
+import staff_directory
 import vault
 import watch
 
 
-class Employees(unittest.TestCase):
+class EmployeeSetup:
     owner_password = "workspace sample owner"
     login = dict(handle="sam.one", password="example long test passphrase")
 
@@ -70,6 +73,8 @@ class Employees(unittest.TestCase):
         return self.post("memberReview", status, **(dict(grant=self.grant, decision="Reviewed",
                                                         note="Reviewed by team") | extra))
 
+
+class Employees(EmployeeSetup, unittest.TestCase):
     def test_member_only_gets_one_projection_and_no_owner_api(self):
         view = self.enroll()
         self.assertEqual(set(view), {"member"})
@@ -257,3 +262,132 @@ class Employees(unittest.TestCase):
             self.assertTrue(self.employee.get("/api/state").json()["locked"])
             self.admin("unlock", password=self.owner_password)
             self.post("memberLogin", 400, **self.login)
+
+
+class Directory(EmployeeSetup, unittest.TestCase):
+    @contextmanager
+    def private(self):
+        with patch.dict(os.environ):
+            os.environ.pop("HUSHCREW_BRANCH")
+            os.environ.pop("HUSHCREW_DEPARTMENT")
+            yield
+
+    def setUp(self):
+        super().setUp()
+        with self.private():
+            self.manager = vault.unlock("directory test passphrase", True)
+
+    def manage(self, action, **data):
+        with self.private():
+            s = vault.load(self.manager)
+            staff_directory.administer(s, action, data, vault.header(s, self.manager))
+            vault.save(s, self.manager)
+            return staff_directory.owner_view(s)[0]["id"]
+
+    def link(self):
+        reply = self.admin("requestLink", **self.account)
+        self.assertNotIn(reply["linkRequest"], str(reply["state"]))
+        account = reply["state"]["teamAccess"]["accounts"][0]
+        self.assertEqual(account["directory"], "Pending")
+        self.account.update(grant=account["grant"])
+        self.grant = account["grant"]
+        return reply["linkRequest"]
+
+    def test_approved_link_then_revoke_on_an_open_session(self):
+        self.enroll()
+        ticket = self.link()
+        self.post("memberSync", 401)
+        self.post("memberLogin", 400, **self.login)
+        self.admin("approveLink", 400, name="not admin", linkRequest=ticket)
+        person = self.manage("approveLink", name="Employee 1", linkRequest=ticket)
+        self.assertNotIn("Employee 1", str(self.owner.get("/api/state").json()))
+        state = self.post("memberLogin", **self.login)["state"]
+        self.assertEqual(state["member"]["task"]["title"], "Review this")
+        self.assertNotIn("directory", str(state))
+        with self.private():
+            snapshot = vault.load(self.manager)
+            self.assertNotIn("Review this", str(snapshot))
+            self.assertNotIn("directory", recovery.offline(snapshot)["private"])
+        self.manage("revokePerson", id=person)
+        self.review(401)
+        self.post("memberLogin", 400, **self.login)
+        self.assertTrue(self.employee.get("/api/state").json()["locked"])
+        self.admin("assignMember", 400, role="reviewer", target=self.other, **self.account)
+        self.admin("requestLink", 400, **self.account)
+        with self.assertRaises(domain.Problem):
+            self.manage("approveLink", linkRequest=ticket, name="Another")
+        self.admin("revokeMember", **self.account)
+
+    def test_pending_account_expiry_tamper_and_cancellation(self):
+        self.invite()
+        ticket = self.link()
+        self.post("memberEnroll", 400, **self.login, invite=self.code)
+        for bad in [ticket.replace("|sam.one|", "|other.name|"), ticket.replace("|east|", "|../west|")]:
+            with self.assertRaises(domain.Problem):
+                self.manage("approveLink", name="Employee 1", linkRequest=bad)
+        with patch("staff_directory.time.time",return_value=time.time()+1850), self.assertRaises(domain.Problem):
+            self.manage("approveLink", name="Employee 1", linkRequest=ticket)
+        self.admin("revokeMember", **self.account)
+        with self.assertRaises(domain.Problem):
+            self.manage("approveLink", name="Employee 1", linkRequest=ticket)
+
+    def test_revoked_invite_cannot_activate_or_be_relinked(self):
+        self.invite()
+        ticket = self.link()
+        person = self.manage("approveLink", name="Employee 2", linkRequest=ticket)
+        self.manage("revokePerson", id=person)
+        self.post("memberEnroll", 400, invite=self.code, **self.login)
+        self.assertIn("invitation", vault.load(self.key)["private"]["members"][0])
+        with self.assertRaises(domain.Problem):
+            self.manage("approveLink", linkRequest=ticket, name="New person")
+
+    def test_missing_or_changed_directory_holds_access(self):
+        self.invite()
+        ticket = self.link()
+        self.manage("approveLink", name="Employee 3", linkRequest=ticket)
+        self.post("memberEnroll", invite=self.code, **self.login)
+        db = self.root / "workspace.sqlite"
+        copy = self.root / "held.sqlite"
+        db.rename(copy)
+        self.review(400)
+        self.assertFalse(db.exists())
+        self.assertEqual(self.owner.get("/api/state").json()["teamAccess"]["accounts"][0]["directory"],
+                         "Unavailable")
+        with self.private():
+            vault.unlock("different private owner", True)
+        self.assertTrue(self.employee.get("/api/state").json()["locked"])
+        self.post("memberLogin", 400, **self.login)
+        self.assertEqual(vault.load(self.key)["private"].get("memberHistory", []), [])
+
+    def test_directory_revocation_serializes_with_branch_decision(self):
+        self.invite()
+        self.manage("approveLink", name="Staff", linkRequest=self.link())
+        row = vault.load(self.key)["private"]["members"][0]
+        with staff_directory.access(row) as status:
+            self.assertEqual(status, "Linked")
+            writer = sqlite3.connect(self.root / "workspace.sqlite", timeout=0)
+            try:
+                writer.execute("BEGIN IMMEDIATE")
+                writer.execute("UPDATE staff_links SET enabled=0")
+                with self.assertRaises(sqlite3.OperationalError):
+                    writer.commit()
+            finally:
+                writer.close()
+        self.assertEqual(staff_directory.status(row), "Linked")
+
+    def test_disable_sharing_blocks_existing_and_future_grants(self):
+        self.enroll()
+        code = self.admin("issueReview", case=self.case, name="One-time", hours=1)["code"]
+        state = self.admin("restrictSharing", id=self.case)["state"]
+        self.assertFalse(state["reviewAccess"])
+        self.post("inspectReview", 400, code=code)
+        self.assertIsNone(self.post("memberSync")["state"]["member"]["task"])
+        self.review(400)
+        self.admin("issueReview", 400, case=self.case, name="No", hours=1)
+        self.admin("inviteMember", 400, handle="another", role="reviewer", target=self.case)
+        self.admin("issueReview", case=self.other, name="Other", hours=1)
+        self.admin("draft", id=self.case)
+        task = domain.pick(vault.load(self.key)["cases"], self.case)["work"][0]
+        self.admin("review", id=self.case, kind="work", item=task["id"], verdict="correct", reason="Review")
+        rule = vault.load(self.key)["rules"][0]
+        self.admin("inviteMember", 400, handle="teacher", role="learning", target=rule["id"])

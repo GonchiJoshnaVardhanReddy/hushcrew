@@ -176,6 +176,43 @@ class Boundaries(unittest.TestCase):
         self.assertFalse(asyncio.run(watch.cycle(key, None)))
         self.assertEqual(vault.load(key)["rev"], state["rev"])
 
+    def test_only_known_steps_and_scoped_fields_before_retrieval(self):
+        key = self.setup_space()
+        self.create_case()
+        state = vault.load(key)
+        state.update(provider="api", model="synthetic")
+        case = state["cases"][0]
+        agent = domain.pick(state["agents"], case["agent"])
+        with patch("memory.embedding_scores") as embeddings, patch("runtime.execute") as execute, \
+                patch("app.infer") as infer:
+            for stage, actor, fields in [("other", agent, {}), ("Brief", state["agents"][0], {}),
+                                         ("Brief", agent, {"tools": "history"}),
+                                         ("Case question", agent, {"question": "test", "role": "chief"})]:
+                with self.subTest(stage=stage), self.assertRaises(domain.Problem):
+                    asyncio.run(runtime.perform(state, key, case, actor, stage, infer, extra=fields))
+            embeddings.assert_not_called()
+            execute.assert_not_called()
+            infer.assert_not_called()
+
+    def test_policy_change_mid_read_stops_before_provider(self):
+        key = self.setup_space()
+        self.create_case()
+        state = vault.load(key)
+        state.update(provider="api", model="synthetic")
+        case = state["cases"][0]
+        agent = domain.pick(state["agents"], case["agent"])
+
+        async def change_policy(*args):
+            state["policies"][agent["role"]]["version"] += 1
+            return "untrusted request"
+
+        with patch("memory.embedding_scores",return_value=None), patch("app.infer") as infer, \
+                patch("runtime.execute", side_effect=change_policy) as execute, self.assertRaises(domain.Problem):
+            asyncio.run(runtime.perform(state, key, case, agent, "Brief", infer))
+        execute.assert_called_once()
+        infer.assert_not_called()
+        self.assertEqual(vault.load(key)["runs"][0]["status"], "Failed")
+
     def legacy(self):
         key = self.setup_space()
         case = self.create_case()

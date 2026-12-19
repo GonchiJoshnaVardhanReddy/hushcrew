@@ -213,7 +213,7 @@ function showMode(){
   const on=preferences().auto;
   dialog(on?"Pause automatic reviews?":"Automate new case reviews?",`<p>${on?"New cases will stop after assignment until you enable team review again. You can still delegate from chat.":"On every new case, the chief will assign or hire a specialist, request a second opinion and prepare the handoff. You can opt out on an individual case."}</p>
     ${on?"":`<div class="stepslog"><b>1 &nbsp; Assign and draft</b><b>2 &nbsp; Ask a qualified peer</b><b>3 &nbsp; Prepare a handoff</b></div>
-      <p>${guidedMode()?"Guided mode uses local templates.":"Each new case can use three model requests for this review, plus one for optional model routing. Each reviewer can receive the supplied case, profile and relevant memory."} Existing cases are unchanged. The team stops before grading, approving lessons or signing off.</p>`}
+      <p>${guidedMode()?"Guided mode uses local templates.":"Each new case can use three model requests for this review. Assignment stays local. Each reviewer can receive the supplied case, profile and relevant memory."} Existing cases are unchanged. The team stops before grading, approving lessons or signing off.</p>`}
     <div class="actions">${btn("autoSave",on?"Pause auto-review":"Enable auto-review","Zap","primary") }${btn("close","Cancel","","bare")}</div>`);
 }
 async function harborClick(action,id,origin){
@@ -307,7 +307,7 @@ async function harborSubmit(form,action,data){
       if(composing==="delegate"){
         const group=data.group==="Auto-select"?inferredWorkflow(message):data.group;
         r=await post("create",{title:group+" · "+data.source.trim().slice(0,96),owner:state.profile.name,
-          source:data.source,notes:message,priority:"Normal",group,auto:true,fromChief:true,smart:false});
+          source:data.source,notes:message,priority:"Normal",group,auto:true,fromChief:true});
       }else await post("chiefChat",{question:message});
       chatDraft="";composing="ask";render();if(r?.paused)tell("Review paused. Open the saved case to resume.");
       break;

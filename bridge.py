@@ -63,7 +63,7 @@ def identity(s,data):
 def preferences(a):
     # Markdown remains data in the unprivileged context. No file evaluation.
     p=a["persona"]
-    return {"SOUL.md":p["soul"],"USER.md":p["user"]}
+    return {"displayName":a["name"],"SOUL.md":p["soul"],"USER.md":p["user"]}
 
 def recap(s):
     cases=[c for c in s["cases"] if c["state"] not in CLOSED]

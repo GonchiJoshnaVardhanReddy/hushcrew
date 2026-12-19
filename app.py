@@ -1,6 +1,6 @@
 """hushcrew web service. Run one process on 127.0.0.1."""
 import asyncio
-from contextlib import closing
+from contextlib import closing, contextmanager
 import os
 from pathlib import Path
 import secrets
@@ -13,6 +13,7 @@ from fastapi.staticfiles import StaticFiles
 
 import boundaries
 import members
+import staff_directory
 import academy
 import alerts
 import bridge
@@ -106,12 +107,11 @@ async def state(request: Request):
             if members.digest(token) in session.get("employees", {}):
                 try:
                     workspace = vault.load(session["key"])
-                    row = members.lookup(session, token, workspace, refresh=True)
-                    if row:
-                        return members.member_view(workspace, row)
+                    with employee_access(token, workspace, refresh=True) as row:
+                        if row:
+                            return members.member_view(workspace, row)
                 except Problem:
-                    session.clear()
-                    pending.clear()
+                    session.get("employees", {}).pop(members.digest(token), None)
             return locked_state()
         try:
             state = vault.load(key)
@@ -226,21 +226,14 @@ async def route_case(s, key, data, *, feed=None, token=None):
     if feed:
         case.update(feed=feed,alertKey=token)
         alerts.tasks(case)
-    options = GROUPS[case["group"]]
-    fallback = choose(s,case["group"])
-    if feed:
-        fallback={"Urgent":"lead","High":"analyst"}.get(case["priority"],fallback)
-    smart = data.get("smart") is True and s["provider"]!="guided"
-    result, run_id = await runtime.perform(s,key,case,active(s,"chief"),"Assignment",infer,
-        local=not smart, extra=dict(options={r:ROLES[r][:2] for r in options},recommendation=fallback))
-    role = result.strip('". `')
-    if role not in options:
-        method = "Fallback role match · model returned an unknown role"
-        role = fallback
-    else:
-        method = "Chief · "+memory.selected_model(s,active(s,"chief")) if smart else "Role match and review history"
-        if feed and case["priority"] in ("Urgent","High"):
-            method=case["priority"]+" alert escalation"
+    require(not data.get("smart"), "Model routing has been retired. Refresh and use local assignment.")
+    role = choose(s, case["group"])
+    method = "Role match and review history"
+    if feed and case["priority"] in ("Urgent", "High"):
+        role = {"Urgent": "lead", "High": "analyst"}[case["priority"]]
+        method = case["priority"]+" alert escalation"
+    _, run_id = await runtime.perform(s, key, case, active(s, "chief"), "Assignment", infer,
+                                      extra={"recommendation": role})
     assignment(s, case, role, method, run_id)
     case["related"]=intelligence.related(s,case)
     s["cases"].insert(0,case)
@@ -279,6 +272,8 @@ async def team_review(s,key,case):
 
 
 async def case_action(s,key,action,data):
+    if action in ("ask", "draft"):
+        require(data.get("plan", False) is False, "Model tool selection has been retired. Refresh to use fixed reads.")
     case = pick(s["cases"],data.get("id"))
     agent = pick(s["agents"],case["agent"])
     latest = case["work"][-1] if case["work"] else None
@@ -318,7 +313,7 @@ async def case_action(s,key,action,data):
         target = active(s,"chief") if data.get("to")=="chief" else agent
         question = field(data,"question",800)
         text, run_id = await runtime.perform(s,key,case,target,"Case question",infer,
-            plan=data.get("plan") is True, extra={"question":question})
+            extra={"question":question})
         memory.remember(target,case,"Owner",question)
         memory.remember(target,case,"Reply",text)
         case["messages"].append(dict(id=uid(),author=target["id"],question=question,
@@ -368,8 +363,7 @@ async def case_action(s,key,action,data):
             if watch.enrolled(s,case):
                 return await watch.continuous_review(s,key,case)
         elif action=="draft":
-            text, run_id = await runtime.perform(s,key,case,agent,"Brief",infer,
-                plan=data.get("plan") is True)
+            text, run_id = await runtime.perform(s,key,case,agent,"Brief",infer)
             memory.remember(agent,case,"Brief",text)
             case["work"].append(dict(id=uid(),at=now(),text=text, author=agent["id"],
                     evidenceVersion=case.get("evidenceVersion",0),
@@ -484,8 +478,13 @@ async def commands(s,key,action,data):
         log(s,"MCP disconnected",conn["name"])
     else:
         require(s["profile"],"Finish your security brief first.")
+        if action in staff_directory.ADMIN:
+            return staff_directory.administer(s, action, data, vault.header(s, key))
         if action in members.ADMIN:
             return members.administer(s, action, data)
+        if action == "restrictSharing":
+            boundaries.restrict_sharing(s, data)
+            return {}
         if action == "issueReview":
             return boundaries.issue(s, data, vault.header(s, key))
         if action == "revokeReview":
@@ -580,6 +579,19 @@ def owner_view(s):
     return dict(public(s), teamAccess=members.owner_view(s))
 
 
+@contextmanager
+def employee_access(token, s, *, refresh=False):
+    row = members.lookup(session, token, s, refresh=refresh)
+    if not row:
+        yield None
+        return
+    with staff_directory.access(row) as status:
+        if status not in ("Local", "Linked"):
+            members.drop_sessions(session, row["id"])
+            row = None
+        yield row
+
+
 async def employee_command(action, request, data):
     """Called under the web gate. This path never invokes owner commands or public()."""
     expire_session()
@@ -597,13 +609,15 @@ async def employee_command(action, request, data):
         with watch.mutex("writer"):
             s = vault.load(key)
             row = members.authenticate(s, action, data)
-            require(session["until"] > time.monotonic(), members.INVALID)
-            if action == "memberEnroll":
-                vault.save(s, key)
-            session.get("employees", {}).pop(members.digest(token), None)
-            response = JSONResponse({"state": members.member_view(s, row)})
-            response.set_cookie(COOKIE, members.start_session(session, row), httponly=True,
-                                samesite="strict", max_age=members.LIFETIME)
+            with staff_directory.access(row) as status:
+                require(status in ("Local", "Linked"), members.INVALID)
+                require(session["until"] > time.monotonic(), members.INVALID)
+                if action == "memberEnroll":
+                    vault.save(s, key)
+                session.get("employees", {}).pop(members.digest(token), None)
+                response = JSONResponse({"state": members.member_view(s, row)})
+                response.set_cookie(COOKIE, members.start_session(session, row), httponly=True,
+                                    samesite="strict", max_age=members.LIFETIME)
         failures.pop()
         return response
     clients = session.get("employees", {})
@@ -618,20 +632,20 @@ async def employee_command(action, request, data):
     key = session["key"]
     if action == "memberSync":
         s = vault.load(key)
-        row = members.lookup(session, token, s)
-        if not row:
-            return failure("Employee access ended. Sign in again.", 401)
-        return {"state": members.member_view(s, row)}
+        with employee_access(token, s) as row:
+            if not row:
+                return failure("Employee access ended. Sign in again.", 401)
+            return {"state": members.member_view(s, row)}
     with watch.mutex("writer"):
         s = vault.load(key)
-        row = members.lookup(session, token, s, refresh=True)
-        if not row:
-            return failure("Employee access ended. Sign in again.", 401)
-        if members.ACTIONS[row["role"]] != action:
-            return failure("This action is unavailable for your role.", 403)
-        await members.decide(s, row, action, data)
-        vault.save(s, key)
-        return {"state": members.member_view(s, row)}
+        with employee_access(token, s, refresh=True) as row:
+            if not row:
+                return failure("Employee access ended. Sign in again.", 401)
+            if members.ACTIONS[members.role_of(row)] != action:
+                return failure("This action is unavailable for your role.", 403)
+            await members.decide(s, row, action, data)
+            vault.save(s, key)
+            return {"state": members.member_view(s, row)}
 
 
 @app.post("/api/{action}")
@@ -687,7 +701,7 @@ async def command(action: str, request: Request):
                 if action not in ("models","browse") and not result.get("unchanged"):
                     academy.curate(s)
                     vault.save(s,key)
-                if action in ("revokeMember", "assignMember"):
+                if action in ("revokeMember", "assignMember", "requestLink"):
                     members.drop_sessions(session, data["id"])
                 return {"state":owner_view(s),**result}
     except Problem as exc:
