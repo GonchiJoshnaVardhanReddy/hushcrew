@@ -18,7 +18,7 @@ const when=t=>new Date(t).toLocaleString(undefined,{month:"short",day:"numeric",
 const providerLabel={api:"OpenAI API",plan:"ChatGPT plan",ollama:"Local Ollama",guided:"Guided mode"};
 const usageLink=`<a href="https://chatgpt.com/settings/usage" target="_blank" rel="noopener noreferrer">Manage usage ↗</a>`;
 let state={}, page="desk", activeID="", step=1, selected="", busy=false, toastTimer, filter="All", query="", draftSetup={}, linking=false;
-let serverID="", catalog={}, previousForm={}, attachment=null;
+let savedPeek="", serverID="", catalog={}, previousForm={}, attachment=null;
 const agent=id=>state.agents.find(a=>a.id===id);
 const chief=()=>state.agents.find(a=>a.role==="chief"&&a.active);
 const openCases=()=>state.cases.filter(c=>!closed(c));
@@ -81,7 +81,7 @@ async function openReview(code){
 
 function reset(){
   document.body.classList.remove("menu");
-  panel.close(); panel.innerHTML=""; inboxQuery=""; inboxOrder="Priority"; inboxView="Open"; page="desk"; activeID=""; step=1; selected=""; query="";
+  panel.close(); panel.innerHTML=""; inboxQuery=""; inboxOrder="Priority"; inboxGroup=""; savedPeek=""; inboxView="Open"; page="desk"; activeID=""; step=1; selected=""; query="";
   feedReport=null;feedView="All";resetHarbor(); board="Pending";shelf="All";linking=false;toast.hidden=true;toast.textContent="";draftSetup={}; previousForm={}; attachment=null; catalog={}; serverID=""; filter="All";
 }
 async function run(fn) {
@@ -101,10 +101,18 @@ function dialog(title,body) {
 }
 function go(next="desk",id=""){
   toast.hidden=true;
-  caseTab="brief"; page=next; activeID=id; panel.close(); document.body.classList.remove("menu");
-  if(next!=="desk")inboxQuery="";
+  const returning=next==="desk"&&page==="case"&&savedPeek;
+  if(page==="desk"&&next==="case")savedPeek=id;
+  else if(!returning){inboxQuery="";inboxGroup="";savedPeek="";}
+  caseTab="brief"; page=next; activeID=returning||id; panel.close(); document.body.classList.remove("menu");
   if(next!=="cases"){filter="All";query="";}
-  render(); window.scrollTo(0,0);
+  render();
+  if(returning){
+    savedPeek="";
+    const row=$('.inbox-list [aria-pressed="true"]');
+    if(row){row.focus({preventScroll:true});row.scrollIntoView({block:"nearest",inline:"nearest"});return;}
+  }
+  window.scrollTo(0,0);
 }
 function launch(content) {return introLayout(content,true);}
 function login() {
@@ -118,6 +126,8 @@ function login() {
     ${state.upgrade?'<label class="check"><input name="upgrade" type="checkbox" required> I stopped monitoring and saved a backup. Upgrade this private workspace. Older apps will no longer open it.</label>':""}
     ${input("password","Passphrase","At least 10 characters","",512,`type="password" minlength="10" autocomplete="${first?"new":"current"}-password"`)}
     ${first?input("again","Confirm passphrase","Enter it again","",512,'type="password" minlength="10" autocomplete="new-password"'):""}
+    <div class="pass-help"><label><input type="checkbox" id="show-secret"> Show passphrase</label>
+      ${first?'<small id="pass-match" aria-live="polite">10 characters minimum</small>':""}</div>
     ${send(state.restore?"Restore workspace":first?"Create workspace":"Unlock workspace")}
     ${first?'<small>Save this passphrase somewhere safe. It can’t be reset.</small>':""}</form>
     ${first||state.upgrade?"":btn("employeeLogin","Employee sign-in","","secondary")+btn("enterReview","Open a case with a review code","","bare")}`);
@@ -195,7 +205,7 @@ const addAgent=()=>btn("hire","Hire specialist","UserPlus","secondary");
 function shell(content) {
   const p=state.profile, current=page==="case"?"cases":page;
   return `<div class="shell" data-view="${safe(page)}"><aside class="side" id="navigation">
-    <div class="wordmark">hushcrew<small>by RahaSec</small></div>
+    <div class="wordmark">hushcrew<span>.</span><small>by RahaSec</small></div>
     <nav aria-label="Workspace">${nav.map(([id,label],i)=>`${i===0||i===4||i===7?`<small class="section-title">${["Workspace","Records","Manage"][i===0?0:i===4?1:2]}</small>`:""}<button class="nav ${current===id?"here":""}" ${current===id?'aria-current="page"':""} data-act="nav" data-id="${id}">${label}${id==="desk"&&countReview()?`<em>${countReview()}</em>`:""}</button>`).join("")}</nav>
     <div class="spacer"></div>
     <button class="model-tag" data-act="change"><b>${providerLabel[state.provider]}</b><small>${safe(state.model||"Local templates")}</small></button>
@@ -206,11 +216,23 @@ function shell(content) {
       <span class="trail">/ &nbsp; ${safe(nav.find(([id])=>id===current)?.[1])}</span>
       <div class="spacer"></div><button data-act="jump" class="jump" aria-label="Quick search" aria-keyshortcuts="Control+k Meta+k">${icon("Search",16)}<span>Quick search</span><kbd>⌘ / Ctrl K</kbd></button>${state.provider==="plan"?`<small>ChatGPT · ${usageLink}</small>`:""}
       ${themeControl()}<button class="bare" data-act="walk" data-id="0">Guide</button>
-      <button class="bare" data-act="limits">${state.usage.runs} / ${state.limit} runs</button></header>
+      <button class="bare run-budget" data-act="limits" title="Monthly request budget"><progress value="${state.usage.runs}" max="${Math.max(state.limit,1)}" aria-label="Requests used"></progress>${state.usage.runs} / ${state.limit} runs</button></header>
       <div class="content">${guidePanel()}${content}</div></div></div>`;
 }
 function events(n){
-  return `<div class="events">${state.log.slice(0,n).map(row=>`<div class="event"><i></i><div><strong>${safe(row.action)}</strong><p>${safe(row.detail)}</p><small>${when(row.at)}</small></div></div>`).join("")}</div>`;
+  // Resolve references only in the unlocked owner's view. Audit records keep their original IDs.
+  const refs=new Map();
+  for(const a of state.agents)refs.set(a.id,a.name);
+  for(const c of state.cases){
+    refs.set(c.id,caseNumber(c));
+    for(const t of c.followups||[])refs.set(t.id,caseNumber(c)+" · Follow-up");
+  }
+  for(const r of state.rules||[])refs.set(r.id,r.name);
+  const label=text=>safe(String(text).replace(/\b[a-f0-9]{20}\b/g,key=>refs.get(key)||key));
+  return `<div class="events">${state.log.slice(0,n).map(row=>{
+    const detail=refs.has(row.detail)?`<span title="${safe(row.detail)}">${label(row.detail)}</span>`:label(row.detail);
+    return `<div class="event"><i></i><div><strong>${label(row.action)}</strong><p>${detail}</p><small>${when(row.at)}</small></div></div>`;
+  }).join("")}</div>`;
 }
 function desk(){return overview();}
 function member(a) {
@@ -332,6 +354,9 @@ function accessCard(){
 function settings(){
   const p=state.profile;
   return `${heading("Settings","Manage your model, workspace memory and monthly limits.")}
+  <div class="find-settings"><label><span>Find a setting</span><input type="search" id="settings-search" placeholder="Search settings" autocomplete="off"></label>
+    <div class="actions">${["Access","Model","Budget","Recovery"].map(x=>btn("findSetting",x,"","bare",x)).join("")}</div>
+    <output id="settings-found" aria-live="polite"></output></div>
   <div class="stack settings-grid">${accessCard()}${modelAccessCard()}${state.protectionVersion?protectionPanel():""}${settingsTools()}<section class="card"><div class="bar"><h2>Model connection</h2>${btn("change","Change","RefreshCw")}</div>
   <div class="pad"><b>${providerLabel[state.provider]} · ${safe(state.model||"Local templates")}</b>
   ${state.plan?`<p>ChatGPT · ${safe(state.account)} · ${usageLink}</p>${btn("disconnect","Disconnect ChatGPT","","bare","plan")}`:""}
@@ -345,6 +370,31 @@ function settings(){
   <p>API allowance · ${state.usage.allocatedCents||0} US cents reserved this month · ${state.allocation?.enabled?state.allocation.cents+" cent limit":"off"}</p>
   <p>Limits count requests, including interrupted attempts. They reset on the first day of each month (UTC). Provider charges vary.</p></div></section></div>`;
 }
+function filterSettings(field){
+  const q=field.value.trim().toLowerCase(),terms=q.split(/\s+/);
+  let count=0;
+  document.querySelectorAll(".settings-grid > section").forEach(card=>{
+    const label=card.textContent.toLowerCase();
+    card.hidden=!terms.every(w=>label.includes(w));
+    if(!card.hidden)count++;
+  });
+  document.querySelectorAll(".find-settings button").forEach(el=>el.setAttribute("aria-pressed",String(el.dataset.id.toLowerCase()===q)));
+  $("#settings-found").textContent=!q?"":count?count+(count===1?" section":" sections"):"No results. Try a shorter word.";
+}
+document.addEventListener("input",event=>{
+  const field=event.target;
+  if(field.id==="settings-search")filterSettings(field);
+  if(field.form?.dataset.form!=="unlock")return;
+  const {password,again}=field.form.elements;
+  if(field.id==="show-secret"){
+    for(const box of [password,again])if(box)box.type=field.checked?"text":"password";
+  }
+  if(again){
+    const help=$("#pass-match"),short=password.value.length<10;
+    help.textContent=short?"10 characters minimum":!again.value?"Confirm passphrase":password.value===again.value?"Passphrases match":"Passphrases differ";
+    help.classList.toggle("mismatch",!short&&!!again.value&&password.value!==again.value);
+  }
+});
 function render(){
   paused=preferences().paused;
   if(state.locked) root.innerHTML=login();
@@ -421,6 +471,10 @@ async function click(action,id,origin) {
         ${send("Create review code")}</form>`);break;
     case "revokeReview": case "authorizeQueue":
       await post(action,{id});render();tell(action==="revokeReview"?"Access revoked for future reads.":"Matching records approved.");break;
+    case "findSetting":{
+      const field=$("#settings-search");
+      field.value=field.value===id?"":id;field.focus();filterSettings(field);break;
+    }
     case "jump": openJump(); break;
     case "menu": {
       const open=document.body.classList.toggle("menu");

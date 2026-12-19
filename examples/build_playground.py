@@ -13,6 +13,7 @@ def data(path,mime):
 css=css.replace("url(folds.jpg)","url("+data("folds.jpg","image/jpeg")+")")
 css+="""
 .trybar{padding:9px 3vw;display:flex;flex-wrap:wrap;align-items:center;gap:9px;background:#eef2ff;color:#101633;font-weight:400;font-size:12px}
+@media(min-width:951px){.trybar{position:sticky;top:0;z-index:4;height:50px}.shell .side{height:calc(100dvh - 50px);top:50px}.body header{top:50px}}
 .trybar span{flex:1;min-width:155px}.trybar button{padding:6px 11px;font-size:12px;color:#2645cc}
 .trybar button:hover{background:#dfe6ff}.entry{min-height:calc(100svh - 50px)}
 """

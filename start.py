@@ -92,6 +92,7 @@ if __name__ == "__main__":
         import argparse
         parser = argparse.ArgumentParser()
         parser.add_argument("--web", action="store_true")
+        parser.add_argument("--open", action="store_true", help="Open the local site after the listener starts")
         parser.add_argument("--branch")
         parser.add_argument("--department")
         parser.add_argument("--port", type=int)
@@ -111,6 +112,28 @@ if __name__ == "__main__":
         import uvicorn
         from app import PORT, app
         with workspace_lock():
-            uvicorn.run(app,host="127.0.0.1",port=PORT,access_log=False,proxy_headers=False)
+            config = uvicorn.Config(app, host="127.0.0.1", port=PORT, access_log=False, proxy_headers=False)
+            if args.open and "HUSHCREW_GATEWAY" not in os.environ:
+                import asyncio
+                import webbrowser
+
+                async def serve_and_open():
+                    server = uvicorn.Server(config)
+                    task = asyncio.create_task(server.serve())
+                    while not server.started and not task.done():
+                        await asyncio.sleep(0.05)
+                    if server.started and not task.done():
+                        url = f"http://127.0.0.1:{PORT}/"
+                        print(f"Hushcrew is ready at {url}  Press Ctrl+C to stop.", flush=True)
+                        if not os.getenv("HUSHCREW_NO_BROWSER"):
+                            asyncio.get_running_loop().run_in_executor(None, webbrowser.open, url)
+                    await task
+
+                try:
+                    asyncio.run(serve_and_open())
+                except KeyboardInterrupt:
+                    pass
+            else:
+                uvicorn.Server(config).run()
     else:
         sys.exit(bootstrap(Path(__file__).resolve().parent))

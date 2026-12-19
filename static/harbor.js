@@ -225,8 +225,8 @@ async function harborClick(action,id,origin){
       drawCrew(tick);break;
     }
     case "clearQueue":
-      inboxQuery="";render();document.querySelector("#queue-search")?.focus();break;
-    case "inbox":inboxQuery="";inboxView=id;activeID="";render();break;
+      inboxQuery="";inboxGroup="";render();document.querySelector("#queue-search")?.focus();break;
+    case "inbox":inboxQuery="";inboxGroup="";inboxView=id;activeID="";render();break;
     case "peek":{
       activeID=id;
       const {scrollTop,scrollLeft}=$(".inbox-list");
@@ -237,6 +237,11 @@ async function harborClick(action,id,origin){
       const chosen=list.querySelector('[aria-pressed="true"]');
       if(list.scrollWidth>list.clientWidth)list.scrollLeft=chosen.offsetLeft-list.offsetLeft-(list.clientWidth-chosen.offsetWidth)/2;
       chosen.focus({preventScroll:true});
+      if(list.scrollHeight>list.clientHeight){
+        const r=chosen.getBoundingClientRect(),box=list.getBoundingClientRect();
+        if(r.top<box.top)list.scrollTop-=box.top-r.top;
+        if(r.bottom>box.bottom)list.scrollTop+=r.bottom-box.bottom;
+      }
       break;
     }
     case "cancelProvider":linking=false;selected=state.provider;render();break;

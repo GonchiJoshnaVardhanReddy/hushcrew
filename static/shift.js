@@ -65,7 +65,8 @@ function shiftPanel()        {
 
 
 
-let inboxQuery="", inboxOrder="Priority";
+
+let inboxQuery="", inboxOrder="Priority", inboxGroup="";
 function inboxGroups(){
   const open=openCases();
   return {Open:open,"Needs review":open.filter(needsReview),Urgent:open.filter(c=>c.priority==="Urgent")};
@@ -73,7 +74,8 @@ function inboxGroups(){
 function selectQueue(cases            ,query       ,order       )            {
   const terms=query.toLowerCase().trim().split(/\s+/);
   const shown=cases.filter(c=>{
-    const text=[caseNumber(c),c.title,c.owner,c.source,c.group,c.priority,c.state,agent(c.agent)?.name].join(" ").toLowerCase();
+    if(inboxGroup && c.group!==inboxGroup)return false;
+    const text=[caseNumber(c),c.title,c.owner,c.source,c.group,c.priority,c.state,c.protection,agent(c.agent)?.name].join(" ").toLowerCase();
     return terms.every(term=>text.includes(term));
   });
   if(order==="Newest")return shown.sort((a,b)=>b.number-a.number);
@@ -81,40 +83,56 @@ function selectQueue(cases            ,query       ,order       )            {
   return rankShift(shown,state.operations?.attention||[]);
 }
 function queueControls(groups                               )       {
+  const workflows=Array.from(new Set(groups.Open.map(c=>c.group))).sort();
   return `<div class="queue-bar"><div class="queue-tabs" role="group" aria-label="Filter inbox">
     ${Object.entries(groups).map(([key,items])=>`<button data-act="inbox" aria-pressed="${key===inboxView}" data-id="${key}">
       <span>${key}</span><b>${items.length}</b></button>`).join("")}
     </div><div class="queue-tools"><label>
     <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="M15 15l6 6"/></svg>
     <input type="search" id="queue-search" autocomplete="off" aria-label="Search this queue by case, owner or agent" placeholder="Search queue" value="${safe(inboxQuery)}"></label>
+    ${workflows.length>1?`<select id="queue-workflow" aria-label="Filter by workflow"><option value="">All workflows</option>${workflows.map(w=>`<option${w===inboxGroup?" selected":""}>${safe(w)}</option>`).join("")}</select>`:""}
     <select aria-label="Sort cases" id="queue-order">${["Priority","Newest","Oldest"].map(x=>`<option${x===inboxOrder?" selected":""}>${x}</option>`).join("")}</select></div></div>`;
+}
+function excerptPanel(value       , name       )       {
+  const first=value.split("\n").slice(0,4).join("\n").slice(0,240);
+  if(first===value)return `<p class="preview-text">${safe(value)}</p>`;
+  return `<details class="read-more"><summary><span class="preview-text">${safe(first)}…</span><b>Show full ${name}</b></summary><p class="preview-text">${safe(value)}</p></details>`;
 }
 function queueBody(group            )       {
   const items=selectQueue(group,inboxQuery,inboxOrder);
   const c=items.find(c=>c.id===activeID)||items[0];
   if(!c){
-    if(inboxQuery.trim())return `<div class="clear" role="status"><h2>No matching cases</h2>${btn("clearQueue","Clear search")}</div>`;
+    if(inboxQuery.trim()||inboxGroup)return `<div class="clear" role="status"><h2>No matching cases</h2>${btn("clearQueue","Clear filters")}</div>`;
     return `<div class="clear"><h2>${inboxView==="Urgent"?"No urgent cases":"No cases waiting for review"}</h2>
       ${btn("inbox","Show open cases","","secondary","Open")}</div>`;
   }
   const last=[...c.messages,...c.work,...c.opinions].sort((a,b)=>b.at.localeCompare(a.at))[0];
   const person=agent(c.agent);
   const next=state.plans?.[c.id]?.next;
+  const position=items.indexOf(c);
+  const rowLabel=(row          )=>row.automation==="Paused"?"Paused":needsReview(row)?"Needs review":row.state;
+  const pageButton=(diff       ,label       )=>`<button type="button" data-act="peek" aria-label="${label} case" data-id="${safe(items[position+diff]?.id||"")}" ${items[position+diff]?"":"disabled"}>${diff<0?"‹":"›"}</button>`;
+  const nextText=c.automation==="Paused"?"Review paused · Check the last completed step":
+    next?next.title:needsReview(c)?"Check the evidence and review the brief":
+    c.state==="Ready"?"Review the evidence and record your decision":"Prepare the first brief";
   return `<div class="inbox">
-    <div class="inbox-list" aria-label="Case list">${items.map(item=>`<button data-act="peek" data-id="${safe(item.id)}" aria-pressed="${item===c}">
+    <div class="queue-left"><div class="queue-count"><b>${items.length} ${items.length===1?"case":"cases"}</b><span>${inboxQuery||inboxGroup?"Filtered":inboxOrder==="Priority"?"Priority first":inboxOrder+" first"}</span></div>
+    <div class="inbox-list" role="group" aria-label="Case list">${items.map(item=>`<button data-act="peek" data-id="${safe(item.id)}" aria-pressed="${item===c}">
       <small class="case-key">${caseNumber(item)} <span data-priority="${safe(item.priority)}">${safe(item.priority)}</span></small>
       <strong>${safe(item.title)}</strong>
-      <small>${safe(agent(item.agent)?.name)} · ${safe(item.state)}</small>
-    </button>`).join("")}</div>
-    <article class="reading" aria-live="polite">
-      <div class="wing"><small>${caseNumber(c)} &nbsp; / &nbsp; ${safe(c.group)}</small>${chip(c.state)}</div>
+      <small class="queue-meta">${safe(agent(item.agent)?.name)}<span>${safe(rowLabel(item))}</span></small>
+    </button>`).join("")}</div></div>
+    <article class="reading" aria-live="polite" aria-label="Case preview">
+      <div class="preview-line"><small>${caseNumber(c)} &nbsp; / &nbsp; ${safe(c.group)}</small>
+      <div class="pager">${pageButton(-1,"Previous")}<span>${position+1} of ${items.length}</span>${pageButton(1,"Next")}</div></div>
       <h2>${safe(c.title)}</h2>
-      <div class="case-byline">${person?sprite(person.role):""}<span>Assigned to <b>${safe(person?.name)}</b></span><span>Owner <b>${safe(c.owner)}</b></span></div>
-      <h3>${safe(c.source)}</h3><p class="excerpt">${safe(c.notes)}</p>
-      ${next?`<div class="queue-next"><b>Next · ${safe(next.owner)}</b> ${safe(next.title)}</div>`:""}
-      ${last?`<div class="recent"><b>${safe(agent(last.author)?.name||"Previous agent")}</b> <small>${when(last.at)}</small><p class="excerpt">${safe(last.text)}</p></div>`:""}
-      <div class="actions">${btn("case",needsReview(c)?"Review case":"Open case","","primary",c.id)}
-      ${btn("nav","Chat with "+chief().name,"","bare","chiefchat")}</div>
+      <div class="case-byline">${person?sprite(person.role):""}<span>${safe(person?.name)}</span><span>Owner <b>${safe(c.owner)}</b></span>
+        ${c.protection?`<span class="protection">${safe(c.protection)}</span>`:""}${chip(c.state)}</div>
+      <div class="queue-next"><div><small>Next step${next?.owner?" · "+safe(next.owner):""}</small><b>${safe(nextText)}</b></div>
+        ${btn("case",needsReview(c)?"Review case":"Open case","","primary",c.id)}</div>
+      <h3>Evidence <span>${safe(c.source)}</span></h3>${excerptPanel(c.notes,"evidence")}
+      ${last?`<section class="recent"><div class="note-heading">${sprite(agent(last.author)?.role||chief().role)}
+        <b>${safe(agent(last.author)?.name||"Previous agent")}</b><small>Latest update · ${when(last.at)}</small></div>${excerptPanel(last.text,"update")}</section>`:""}
     </article></div>`;
 }
 function updateQueue(){
@@ -133,16 +151,41 @@ document.addEventListener("input",event=>{
 });
 document.addEventListener("change",event=>{
   const target=event.target;
-  if(target instanceof HTMLSelectElement && target.id==="queue-order"){
-    inboxOrder=target.value;
-    updateQueue();
+  if(!(target instanceof HTMLSelectElement))return;
+  if(target.id==="queue-order")inboxOrder=target.value;
+  else if(target.id==="queue-workflow")inboxGroup=target.value;
+  else return;
+  updateQueue();
+});
+document.addEventListener("keydown",event=>{
+  if(event.defaultPrevented||event.altKey||event.metaKey||event.ctrlKey||event.isComposing||
+     document.querySelector("dialog[open],body.menu")||!document.querySelector("#queue-body"))return;
+  const target=event.target;
+  if(!(target instanceof HTMLElement)||target.closest("textarea,select,[contenteditable]"))return;
+  const selected=document.querySelector                   ('.inbox-list [aria-pressed="true"]');
+  if(target.id==="queue-search"){
+    if(event.key==="ArrowDown") {event.preventDefault();selected?.focus();}
+    return;
   }
+  if(target.closest("input"))return;
+  if(event.key==="/"){event.preventDefault();document.querySelector                  ("#queue-search")?.focus();return;}
+  if(!target.closest(".inbox-list")||!selected)return;
+  if(event.key==="Enter"){
+    event.preventDefault();
+    document.querySelector                   ('.reading [data-act="case"]')?.click();
+    return;
+  }
+  const forward=event.key==="ArrowDown"||event.key==="ArrowRight";
+  if(!forward&&event.key!=="ArrowUp"&&event.key!=="ArrowLeft")return;
+  event.preventDefault();
+  const dest=forward?selected.nextElementSibling:selected.previousElementSibling;
+  if(dest instanceof HTMLButtonElement)dest.click();
 });
 
 function overview()       {
   const groups=inboxGroups(),open=groups.Open,review=groups["Needs review"];
+  if(inboxGroup&&!open.some(c=>c.group===inboxGroup))inboxGroup="";
   const top=`<section class="watchline">${horizon()}<div>
-    <small>Security operations</small>
     <h1>Inbox</h1>
     <p>${review.length?review.length+(review.length===1?" case needs":" cases need")+" your review.":open.length?"No cases waiting for review.":"Your queue is clear."}</p>
     <div class="actions">${addCase()}${btn("nav","Ask "+chief().name,"","secondary","chiefchat")}</div></div></section>`;
@@ -150,10 +193,10 @@ function overview()       {
   if(open.length){
     content=queueControls(groups)+'<div id="queue-body">'+queueBody(groups[inboxView])+'</div>';
   }else{
-    content=`<div class="clear"><h2>${state.cases.length?"You’re all caught up.":"Start with a sample review"}</h2>
-      <p>${state.cases.length?"Open All cases to see past decisions.":"One of four access approvals is missing. See how "+chiefName()+" assigns a specialist and prepares the record for review."}</p>
-      <div class="actions">${state.cases.length?btn("nav","All cases","","secondary","cases"):btn("sample","Try sample case")}
-      ${btn("nav","Chat with "+chief().name,"","bare","chiefchat")}</div></div>`;
+    content=`<div class="clear first-case"><div>${sprite(chief().role)}</div><div><h2>${state.cases.length?"You’re all caught up.":"Try a review with "+chiefName()}</h2>
+      <p>${state.cases.length?"Your past reviews and decisions are in All cases.":"One access approval is missing. Start with sample evidence or connect your first alert source."}</p>
+      <div class="actions">${state.cases.length?btn("nav","All cases","","secondary","cases"):btn("sample","Try sample case","","primary")}
+      ${btn("nav","Connect alerts","","secondary","integrations")}</div></div></div>`;
   }
   return top+monitorCard()+content+
     dueWork()+pluginStrip()+

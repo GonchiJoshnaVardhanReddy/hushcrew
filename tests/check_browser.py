@@ -50,7 +50,13 @@ def exercise(url):
             inspect("start",True)
             pw="sample words for test"
             fill("password",pw)
+            fill("again","mismatch")
+            assert get("#pass-match").inner_text()=="Passphrases differ"
+            get("#show-secret").check()
+            assert get("[name=password]").get_attribute("type")=="text"
+            get("#show-secret").uncheck()
             fill("again",pw)
+            assert get("#pass-match").inner_text()=="Passphrases match"
             submit("unlock")
             get(".choices").wait_for()
             inspect("providers",True)
@@ -127,6 +133,11 @@ def exercise(url):
                 if key=="runs":
                     tab.get_by_text("Review quality",exact=True).wait_for()
                 if key=="settings":
+                    action("findSetting","Recovery")
+                    assert get(".settings-grid > section:visible").count()==1
+                    get("#settings-search").fill("no matching result")
+                    assert "No results" in get("#settings-found").inner_text()
+                    get("#settings-search").fill("")
                     action("newReview")
                     fill("name","Sam")
                     submit("issueReview")
@@ -214,6 +225,13 @@ def exercise(url):
                     assert get("#queue-search").input_value()==""
                     get("#queue-order").select_option("Newest")
                     action("peek")
+                    tab.keyboard.press("/")
+                    assert get("#queue-search").evaluate("e=>e===document.activeElement")
+                    tab.keyboard.press("ArrowDown")
+                    tab.keyboard.press("Enter")
+                    get(".case-tabs").wait_for()
+                    action("nav","desk")
+                    get(".reading").wait_for()
                 if key=="chiefchat":
                     fill("message","Who’s on the team?")
                     submit("chief4")
