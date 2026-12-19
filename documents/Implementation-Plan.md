@@ -14,7 +14,7 @@ The first useful outcome is an evidence-backed case draft that an analyst can ch
 | --- | --- | --- |
 | A · Complete | Preserve agents and record the synthetic baseline | A1 and A2 passed in local tests. |
 | B · In progress | Separate local vaults and restrict case access | Linked revocation passed locally. Hosted access remains open. |
-| C · In progress | Separate instructions from content | Fixed case reads passed. Validate all provider, MCP and output paths. |
+| C · In progress | Separate instructions from content | Model and MCP checks passed locally. Track derived content and verify delivery. |
 | D · P0 | Run a bounded review with independent checks | Correct citations, no duplicate effects and an owner decision. |
 | E · P0 | Improve memory and establish evaluation | Correct updates, expiry, abstention and isolation. |
 | F · P1 | Improve skills, staffing and learning | Changes earn promotion on unseen cases. |
@@ -69,7 +69,9 @@ The [directory test](../tests/check_directory.py) verified revocation across lin
 
 ## 4. Protect every route to a model or tool
 
-**C · First controls implemented.** Case assignment now runs locally. The application enforces [fixed step and role permissions](Agent-Engine.md#case-read-permissions), checks input fields and rechecks the decision around tool and model calls. Continue the [defense design](Prompt-Injection-Defense.md) before expanding autonomy.
+**C · In progress.** Case assignment uses local rules. [Step checks](Agent-Engine.md#case-read-permissions) limit tool reads. [Model access](Model-Access.md) restricts setup, chief chat, case review and lesson requests. The server checks field sets and bounds model replies. Changes to case permissions pause sources and require fresh approval for queued work.
+
+MCP reads check the reported server version, current listing, returned URI and media type. Tests used local services and synthetic replies. The next step is to carry the original data permissions into derived notes, drafts and exports. Continue the [defense design](Prompt-Injection-Defense.md) before expanding autonomy.
 
 ### Remaining work and checks
 

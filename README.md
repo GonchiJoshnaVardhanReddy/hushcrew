@@ -22,6 +22,8 @@ Press **Ctrl K** or **⌘ K** to find a page, case or active agent. Use the arro
 
 **Local branch directory.** [Link each branch account](documents/Workspace-Access.md#link-an-employee-across-branches) to a verified person for one-step revocation on this computer. Use **Settings → Workspace access → Restrict sharing** to permanently block employee review and review codes for a case. Model and notification settings are separate.
 
+**Model access.** Choose which tasks can use cloud models, local Ollama or no model. Set this before onboarding or in **Settings → Model access**. Changing case or memory permissions pauses automatic reviews and sources. [See how to resume and reconnect existing MCP servers](documents/Model-Access.md).
+
 **Agent permissions.** Assignment uses local rules. Each review step has a fixed set of reads limited by the role and owner settings. [See the runtime and remaining controls](documents/Agent-Engine.md#case-read-permissions).
 
 **Local employee sign-in.** Open **Settings → Employee access → Invite employee** to delegate one case assessment, one proposed rule decision or disconnection of one Slack destination. [Employee setup and revocation](documents/Workspace-Access.md#invite-an-employee) covers personal passphrases and supervised handoff. This feature requires the running web app on a trusted local machine.

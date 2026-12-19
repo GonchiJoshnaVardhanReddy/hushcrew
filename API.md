@@ -40,6 +40,28 @@ The private owner sees `teamAccess.directory`, an array of people with `id`, `na
 
 The employee state contains only `member` with handle, role, grant, location, completion and the filtered task. A completed or invalidated item has a null task. Sessions are kept in process for 15 idle minutes and at most one hour. Only salted scrypt verifiers (N = 32768, r = 8, p = 3) are stored inside the encrypted vault. Eight failed attempts in one minute block further employee authentication in that workspace session temporarily with HTTP 429. The owner has a separate limiter. Replacing an assignment, revoking membership, owner lock or a new owner session invalidates affected tickets.
 
+## Model access in the web source
+
+The owner view includes `modelAccess`. Submit the current `rev` and a complete `policy` to `POST /api/modelAccess`. This also works before onboarding. Only the owner can submit it.
+
+```json
+{
+  "rev": 8,
+  "policy": {
+    "cases": "local",
+    "chat": "local",
+    "setup": "off",
+    "learning": "off",
+    "notes": true,
+    "embeddings": false
+  }
+}
+```
+
+For each task, `selected` permits the configured provider, `local` permits only Ollama and `off` prevents model generation. The default is `selected`. Both note flags must be booleans and default to true. Vector ranking additionally needs local Ollama and `HUSHCREW_LOCAL_EMBEDDINGS`. Guided templates are available without a model. See [Model access](documents/Model-Access.md) for the separate task payloads and network limits.
+
+Changing `cases`, `notes` or `embeddings` returns `paused: true`, pauses sources, disables automatic reviews, cancels scheduled runs and holds the existing queue for approval. The model provider is unchanged. A blocked setup or chief chat uses a local reply. A blocked generation for a case or lesson raises a refusal before the request reservation. Background refusals hold the job. Run records store `modelAccess` as the ordered values for `cases`, `notes` and `embeddings`.
+
 ## Continuous review in 0.11
 
 Send `continuous` with a boolean `enabled`. Enabling also selects automatic review. A future owner-created case joins that enrollment unless `auto` is explicitly false. A graded amendment or a first material error on the current version can start another review. Disabling revokes enrollment. A returned `paused` flag indicates incomplete work. The worker retries only matching versions, assignments, model settings and enrollment.
@@ -70,7 +92,7 @@ Send `continuous` with a boolean `enabled`. Enabling also selects automatic revi
 | outfit | Set active appointment `id` and integer `gear` (0–3). The engine checks the appointment’s records against thresholds of 0, 25, 75 and 160 XP. |
 | motion | Boolean `paused`. The source-only browser client also checks the device's reduced-motion preference. |
 | autoReview | Boolean `enabled`. Default false. Changes handling of future cases. Model or provider switches reset this preference. |
-| chiefChat | `question` (1–1,200 characters). Returns the new `turn` ID. No action tools are executed. A connected reply uses one chief request. The thread retains 50 exchanges per chief, with the last six available to connected replies. |
+| chiefChat | `question` (1–1,200 characters). Returns the new `turn` ID. No action tools are executed. A connected reply uses one chief request. The thread retains 50 exchanges per chief, with only matching chat turns from the last six entries available to connected replies. Guided answers and delegated titles are excluded. Changing chat permission or the chief’s connection starts fresh context. |
 | clearChat | Clears the current chief’s saved thread without removing cases, logs or prior provider requests. |
 
 `create` accepts optional booleans `auto` and `fromChief`. Omit `auto` to use the persisted default. The Delegate UI sends both as true and uses local routing. The server first saves the new assignment, then runs the existing checkpointed team review. A partial result returns the saved `case` and `paused: true`. Inspect the latest case and run history, then call `teamReview` with its ID to resume. Avoid replaying `create` for the same record. A successful review has no automatic grade, human signature or external action.
@@ -108,7 +130,7 @@ Role IDs are `chief`, `triage`, `analyst`, `lead`, `access`, `evidence`, `qualit
 | forget | Appointment `id` and `lesson` ID. Removes a private note. |
 | clearContext | Appointment `id` and `case` ID. Clears the working window only. |
 
-The model context is built on each run. Working entries are the last eight per case and appointment, each capped at 800 characters. After scope and expiry checks, private recall selects at most four notes. `capacity` summarizes eligible appointments, `record` summarizes case metadata, `history` returns up to four decisions, `dates` lists up to sixteen date-like strings, `tasks` lists up to ten open follow-ups and `checklist` invokes the bundled MCP handbook with the workflow name. Extracted date-like strings do not establish validity.
+The model context is built on each run. Working entries are the last eight per case and appointment, each capped at 800 characters. When permitted, private recall selects at most four notes after scope and expiry checks. `capacity` summarizes eligible appointments, `record` summarizes case metadata, `history` returns up to four decisions, `dates` lists up to sixteen date-like strings, `tasks` lists up to ten open follow-ups and `checklist` invokes the bundled MCP handbook with the workflow name. Extracted date-like strings do not establish validity.
 
 ## Case commands
 
@@ -149,8 +171,8 @@ Example payload for `create`, with an illustrative revision
 | install, uninstall | Catalog `id`. Uninstalling `handbook` revokes checklist grants. |
 | addSkill | Unique `name` (60), `group` and `text` (450). Saves an uninstalled local skill. |
 | removeSkill | Local skill `id`. Must be uninstalled. |
-| addServer | `name` (60), `url` (600), optional `bearer` (2000). Returns `id` and `catalog` after successful discovery. |
-| browse | Connector `id` or `builtin`. Omit `uri` to discover, or pass a listed URI (2000) for a bounded resource preview under `catalog`. |
+| addServer | `name` (60), `url` (600), optional `bearer` (2000). Returns `id` and `catalog` after discovery. Stores the endpoint, reported name, version and protocol for future comparisons. Reconnect older entries. |
+| browse | Connector `id` or `builtin`. Omit `uri` for discovery. For a preview pass a listed `uri` (2000) and the resource’s `stamp` (64) from the catalog. The built-in handbook needs only the URI. Refresh changed listings. Preview returns `name`, `text` and `truncated` under `catalog`. |
 | removeServer | Custom connector `id`. Removes the local endpoint and credential. |
 
 The procedure key is appointment ID, workflow and run kind. Version numbers apply within that key. A source reference links the case, output collection and graded item. Each use can be traced from a case run to a procedure ID and any installed skill names and versions. Counts are descriptive and do not establish causation. Restoring a version reactivates its existing counters.

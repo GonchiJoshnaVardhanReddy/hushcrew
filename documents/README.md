@@ -1,6 +1,6 @@
 # Hushcrew by RahaSec
 
-**Web source guide · 19 December 2026 · [0248533](https://github.com/GonchiJoshnaVardhanReddy/hushcrew/tree/02485335002fe05a4dc2789ace3a99a603f88d41)**
+**Web source guide · 19 December 2026 · [d4618d7](https://github.com/GonchiJoshnaVardhanReddy/hushcrew/tree/d4618d7f34661d0181cee64c57e319f36f94c176)**
 
 [Current technical guide PDF](Hushcrew-Technical-Guide.pdf) · [Agent engine](Agent-Engine.md) · [Implementation plan PDF](Hushcrew-Implementation-Plan.pdf)
 
@@ -9,11 +9,12 @@
 | Question | Where to go |
 | --- | --- |
 | What can I run today? | [Current agent engine](Agent-Engine.md), followed by sections 1–19 below. |
+| What can leave my workspace? | [Model permissions, memory and MCP checks](Model-Access.md) |
 | What changes are planned? | [Implementation order and ownership](Implementation-Plan.md) |
 | How will prompt injection be handled? | [Current and planned trust controls](Prompt-Injection-Defense.md) |
 | What must pass before a pilot? | [Verification, rollback and research](Verification-Plan.md) |
 
-**Phases B and C are in progress.** The private owner can revoke linked accounts across branches on this computer. Case owners can disable employee sharing. Agent reads follow fixed rules. [Check workspace and upgrade steps](Workspace-Access.md) before opening older data.
+**Phases B and C are in progress.** The private owner can revoke linked accounts across branches on this computer. Case owners can disable employee sharing. Agent reads follow fixed rules. Set model permissions separately for cases, chat, onboarding and lessons. [Check workspace and upgrade steps](Workspace-Access.md) before opening older data.
 
 The web source adds numbered evidence, better recall, optional local embeddings, dependent follow-ups, scheduled reviews and an API allowance. Desktop 0.11.1 is an earlier packaged preview with the old firing policy. Stop its workers and use only the updated source for this workspace.
 
@@ -326,13 +327,13 @@ Knowledge stays in the encrypted workspace. The application selects a small port
 | Working context | Per appointment and case. Last 8 entries, up to 800 characters each. | Keeps recent discussion, work and feedback in view. |
 | Older excerpts | Up to five kinds per case, 180 characters each. | Keeps one short extract per kind as older entries leave the window. |
 | Owner notes | Up to 600 characters per note. At most 4 recalled. | Records reviewed guidance with scope, optional expiry, source and pin. |
-| Chief chat | Last 50 turns stored per chief. Connected chat uses up to 6 recent turns with length limits. | Answers questions with a queue summary and preferences. |
+| Chief chat | Last 50 turns stored per chief. Only recent chat turns from this connection can enter a prompt, up to six. | Answers questions with a queue summary and preferences. |
 | Persona | SOUL.md and USER.md fields, up to 1,400 characters each. | Stores tone and audience preferences as data. |
 | Procedures | Match appointment, workflow and task type. | Reuses human-approved instructions and traces their effects. |
 
 ### How recall works
 
-Recall filters expired or unrelated scopes. It ranks pins, similarity, workflow specificity and recency. Local Ollama embeddings are optional via `HUSHCREW_LOCAL_EMBEDDINGS`. If unavailable, matching uses related terms. Simple conflict rules withhold some contradictory guidance. Check the source when instructions disagree.
+When permitted, recall filters expired or unrelated scopes. It ranks pins, similarity, workflow specificity and recency. Local Ollama embeddings are optional via `HUSHCREW_LOCAL_EMBEDDINGS`. If unavailable, matching uses related terms. Simple conflict rules withhold some contradictory guidance. Check the source when instructions disagree.
 
 For optional Rust scoring, run `python -m pip install ./native/recall` with Rust and Cargo installed. Restart the app. Python still filters eligible notes before the local request. See the [agent engine](Agent-Engine.md) for timings and limits.
 
@@ -451,7 +452,7 @@ flowchart TD
 
 ### Remote resources and extensions
 
-External servers use Streamable HTTP. The connector permits public HTTPS endpoints or explicit 127.0.0.1 ports above 1023. It browses up to 10 resource pages and returns up to 12,000 characters of listed text. Remote tool names can be shown. No arbitrary remote tool execution is exposed.
+External MCP uses public HTTPS or explicit loopback ports above 1023. [Reconnect older servers](Model-Access.md#custom-mcp-upgrade). Hushcrew checks reported versions, resource metadata and response URIs. It previews up to 12,000 characters. Verify the text before attaching it. External tools stay display-only.
 
 Skills add review guidance. Shipped plugins provide views such as workload or the decision register. Installing a handbook does not grant every role the checklist. Enable it in the role policy.
 
@@ -544,7 +545,9 @@ Choose a model connection during setup or in Settings. A per-agent model overrid
 | OpenAI API | Connected model selected using an API key. | Verify the model, billing and permission to send the case context. |
 | ChatGPT plan | Browser consent and eligible account access. | Availability depends on the account and provider. A subscription does not guarantee model access. |
 
-### Budget example
+### Model access and budget
+
+Choose **Settings → Model access** to limit tasks to Ollama or disable generation. Each task defaults to the selected provider. Changing case or memory access pauses sources and automation. [Resume instructions](Model-Access.md#resume-work-safely).
 
 The initial limits are 100 model requests per workspace and 40 per role per UTC month. Requests are reserved and saved before inference. Failed attempts can consume the limit. Reported tokens are tracked separately. The optional API allowance reserves fixed US cents per attempt. For example, 100 cents with a 5-cent reservation permits 20 attempts under this control. This is an internal estimate. Invoice amounts may differ.
 
@@ -554,7 +557,7 @@ A normal connected team review uses up to three requests for draft, peer check a
 > A selected cloud provider can receive the workspace profile, case notes, reviewer preferences, recalled notes, selected tool results and earlier drafts. Keep sensitive material out of unapproved connections.
 
 **Source files**<br>
-[providers.py](../providers.py) · [runtime.py](../runtime.py) · [app.py](../app.py) · [domain.py](../domain.py)
+[model_policy.py](../model_policy.py) · [providers.py](../providers.py) · [runtime.py](../runtime.py) · [app.py](../app.py) · [domain.py](../domain.py)
 
 <a id="s16"></a>
 
@@ -666,7 +669,7 @@ python watch.py --health --metrics /path/to/collector/hushcrew.prom
 
 ## 19. Verification and release limits
 
-Linux checks recorded 116 Python passes and one Windows-only skip with and without the Rust extension. Browser, JavaScript, TypeScript, four-server directory, isolation and Phase A upgrade checks passed. The memory fixture still matches 56 expected sets across eight repeated patterns. Live model accuracy remains unmeasured.
+Linux checks recorded 130 Python passes and one Windows-only skip with and without the Rust extension. Browser, JavaScript, TypeScript, four-server directory, isolation and Phase A upgrade checks passed. The memory fixture still matches 56 expected sets across eight repeated patterns. Live model accuracy remains unmeasured.
 
 ### Historical desktop checks
 

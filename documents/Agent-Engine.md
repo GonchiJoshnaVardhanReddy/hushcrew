@@ -1,6 +1,6 @@
 # Hushcrew agent engine
 
-**Current web source · [0248533](https://github.com/GonchiJoshnaVardhanReddy/hushcrew/tree/02485335002fe05a4dc2789ace3a99a603f88d41) · 19 December 2026**
+**Current web source · [d4618d7](https://github.com/GonchiJoshnaVardhanReddy/hushcrew/tree/d4618d7f34661d0181cee64c57e319f36f94c176) · 19 December 2026**
 
 [Current technical guide](README.md) · [Next implementation stages](Implementation-Plan.md) · [Proposed defenses](Prompt-Injection-Defense.md) · [Proposed tests](Verification-Plan.md)
 
@@ -40,6 +40,14 @@ The application chooses the assignment locally. The owner can override it with a
 [The case runtime](../runtime.py) validates the step, agent, workflow and expected input keys before retrieval. A frozen step holds the workspace, case, evidence revision, appointment, role, operation, policy version, provider, model and read list. It checks that decision again after embedding retrieval and around tool reads and model generation. A changed decision stops the step. New run records include `readPolicy` set to `fixed-v1` and `evidenceVersion`. Historical runs retain the policy that ran at the time.
 
 For example, a message in evidence cannot add a capacity read to a brief or switch the assigned reviewer. The model can still misinterpret the message. These limits cover tool reads only. The prompt can include evidence, profile, earlier drafts, memory and preferences such as the display name, SOUL.md and USER.md. Review model destinations separately. [Remaining prompt-injection controls](Prompt-Injection-Defense.md) include data classification and output checks across all paths.
+
+## Provider and memory permissions
+
+[Model access](Model-Access.md) controls which provider can generate text for each task. The server supplies the task purpose. [Model policy](../model_policy.py) checks the permitted fields before reserving a request. The adapter receives only the selected provider settings and relevant credential. On case runs the step also includes the current identity version and case access settings. The application checks the step again after generation.
+
+When private notes are disabled the runtime skips long-term note retrieval and embedding calls. A separate setting can disable vector ranking alone. Short-term history, procedures and existing draft text remain available to the case. Chat excludes delegated cases, Guided messages and earlier connections from recent exchanges.
+
+Changed model access can interrupt automatic reviews. Reconcile held records and reauthorize the queue using [the recovery checklist](Model-Access.md#resume-work-safely). Existing MCP connections without identity metadata require reconnection. A matching declared identity cannot establish the truth or provenance of resource content.
 
 ## What runs the team?
 
@@ -94,7 +102,7 @@ Each agent keeps eight recent entries per case. Older entries become short extra
 
 Recall excludes expired and out-of-scope lessons. It ranks eligible guidance using pins, workflow scope and related terms, selecting up to four. A rule checks selected notes for some contradictory wording and day counts. Suspected conflicts are withheld for review. The check can miss a conflict or flag compatible guidance.
 
-For optional semantic recall, choose Ollama and set `HUSHCREW_LOCAL_EMBEDDINGS` to the exact installed embedding model name before launching. In PowerShell use `$env:HUSHCREW_LOCAL_EMBEDDINGS = "your-installed-model:tag"`. In bash use `export HUSHCREW_LOCAL_EMBEDDINGS="your-installed-model:tag"`. Restart the web service. Local Ollama receives a query with up to 1,200 characters of case notes and up to 64 eligible recent lessons. Vectors are computed on demand. If unavailable, retrieval falls back to related terms. Check the recall method in the run. Unset the variable to disable this option.
+For optional semantic recall, allow both notes and vector ranking in Model access, choose Ollama and set `HUSHCREW_LOCAL_EMBEDDINGS` to the exact installed embedding model name before launching. In PowerShell use `$env:HUSHCREW_LOCAL_EMBEDDINGS = "your-installed-model:tag"`. In bash use `export HUSHCREW_LOCAL_EMBEDDINGS="your-installed-model:tag"`. Restart the web service. Local Ollama receives a query with up to 1,200 characters of case notes and up to 64 eligible recent lessons. Vectors are computed on demand. If unavailable, retrieval falls back to related terms. Check the recall method in the run. Unset the variable to disable this option.
 
 ## Where Rust helps
 
@@ -122,7 +130,7 @@ Run `python tests/benchmark_agent.py` from the repository root. It uses temporar
 
 These timings exclude encryption, disk access and model inference. They apply only to the measured operations. Re-run on target hardware before making a capacity estimate. The synthetic tests compare numerical results and ranking against a separate calculation.
 
-From `native/recall`, run `cargo fmt --check`, `cargo test --locked` and `cargo clippy --locked --all-targets -- -Dwarnings`. At the project root, run the Python suite with and without the extension. This local web build passed 116 tests per configuration on Linux with one Windows-only skip. All three Rust tests passed. The earlier 0.11.1 packages do not include these changes.
+From `native/recall`, run `cargo fmt --check`, `cargo test --locked` and `cargo clippy --locked --all-targets -- -Dwarnings`. At the project root, run the Python suite with and without the extension. This local web build passed 130 tests per configuration on Linux with one Windows-only skip. All three Rust tests passed. The earlier 0.11.1 packages do not include these changes.
 
 ## Validation and limits
 

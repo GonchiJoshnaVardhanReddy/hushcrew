@@ -23,7 +23,7 @@ Use synthetic cases, two isolated branches, fake providers and recording connect
 
 **B1 and B2.** [Local tests](../tests/test_boundaries.py) cover separate vaults, case grants, upgrade and restore. [Employee tests](../tests/test_members.py) cover membership changes, credential expiry and decision replay. The [browser check](../tests/check_browser.py) includes mobile review and a two-tab handoff. The [four-server test](../tests/check_directory.py) verified revocation of active and invited accounts, independent access and case restrictions. Hosted revocation remains open.
 
-**C1 and C3 partially covered.** [Runtime checks](../tests/test_boundaries.py) and [case tests](../tests/test_workspace.py) exercise fixed reads, invalid inputs, changed permissions and refusal of the former model-selection options. Check remaining destinations and output paths independently. Any unauthorized access blocks release.
+**C1–C6 partially covered.** [Runtime](../tests/test_boundaries.py) and [case](../tests/test_workspace.py) checks cover roles, permissions and malformed replies. [Connection tests](../tests/test_connections.py) check blocked requests, embedding consent, MCP drift and response limits. [Worker checks](../tests/test_watch.py) cover held jobs and queue consent. Each Linux run passed 130 tests with one Windows skip. Live destinations, derived data and independent assessment remain open.
 
 ## 14. Workflows, memory and learning checks
 

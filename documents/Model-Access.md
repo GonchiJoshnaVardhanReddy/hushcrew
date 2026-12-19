@@ -1,0 +1,80 @@
+# Model access and MCP resources
+
+**Hushcrew web source · 19 December 2026 · Phase C**
+
+Use this guide to decide which tasks may send data to a model, understand a paused review and reconnect a custom MCP server. Only a workspace owner can change these settings. Apply them separately to each private, branch or department vault.
+
+## A local setup for a first trial
+
+1. Back up the workspace and stop older web processes and workers. Run the same source revision everywhere. Older versions can ignore these controls.
+2. On the connection screen, choose **Set model access before setup**. For an existing vault open **Settings → Model access → Edit access**.
+3. Choose **Limit all to local models** and **Save access**. The shortcut changes each **Selected provider** choice to **Local Ollama only**. Tasks already set to **No model** stay there.
+4. Choose **Guided mode** for templates, or connect **Local Ollama** and choose an installed model. Test with a fictional case. Open **Agent runs** to check the model, retrieval method and tools.
+5. If you later connect a cloud provider, the local-only tasks remain restricted. The app will never start Ollama, download a model or switch providers on your behalf.
+
+The default for each task is **Selected provider**, including for existing vaults. This can be a cloud connection. Both note options start enabled. Local vector ranking also needs a separate environment setting. Changing a policy preserves saved notes and the provider connection. Recovery exports retain the policy and restore in Guided mode with connections cleared.
+
+## What the settings mean
+
+| Task | Data the task may send when allowed | When the selected model is blocked |
+| --- | --- | --- |
+| Setup question | Answers in the brief and the chief’s preferences | A fixed local follow-up question |
+| Chief chat | Question, profile, preferences, queue counts, staff, deadlines and up to six recent turns from the same chat connection | A local summary of the queue, team or budget |
+| Case reviews and to-dos | Case, profile, preferences, review plan, earlier work, applicable tools, guidance and permitted notes | Local assignment still works. Generation waits for the owner. |
+| Lesson suggestions | Workflow, step, owner feedback and the current proposal | Owner can still edit and decide manually. |
+
+**Selected provider** permits the configured provider and any approved model override for that role. **Local Ollama only** permits the local Ollama adapter. **No model** blocks generation for that task. Guided mode uses no generation service. A task permission covers the request in its row. Other tasks may use the same data. For example, disabling the setup question still allows a future case review to include the saved profile. Restrict all four rows to prevent cloud prompts from all four tasks.
+
+The chief’s chat retains up to 50 turns locally. The model can receive matching chat turns from the last six thread entries. Delegated case titles, Guided replies and older entries without a connection marker are excluded. A change of provider, model, API key, chief override or chat permission starts a new context. Prior turns can remain visible in the app.
+
+**Long-term notes** controls retrieval of private agent notes for case prompts. Turning it off also skips vector ranking. Earlier drafts, case history, approved procedures, skill text and short-term context can already contain related information. Review these separately. This setting cannot recall content already sent.
+
+**Local vector ranking** allows an optional local comparison using the installed model named in `HUSHCREW_LOCAL_EMBEDDINGS`. It requires an allowed case request, enabled notes and a selected Ollama connection. When local ranking is disabled or unavailable, recall can still compare terms locally if notes are allowed. No embeddings are stored by Hushcrew.
+
+## How a decision is enforced
+
+```mermaid
+flowchart TD
+    A["Owner action or eligible job"] --> B{"Guided mode?"}
+    B -->|Yes| C["Local workflow"]
+    B -->|No| D{"Task permits provider?"}
+    D -->|No| E{"Chat or setup?"}
+    E -->|Yes| C
+    E -->|No| F["Hold work"]
+    D -->|Yes| G["Check role and allowed data"]
+    G --> H{"Valid request and budget?"}
+    H -->|No| F
+    H -->|Yes| I["Reserve and request"]
+    I --> J{"Valid text and current scope?"}
+    J -->|No| F
+    J -->|Yes| K["Save for review"]
+```
+
+The server selects the purpose internally. It checks case permissions before tools and memory retrieval. The model adapter receives the selected provider’s credential where needed, never the whole workspace. The outbound context is limited to 256 KiB of UTF-8 JSON before duplicate evidence text is removed. A request that reaches the reservation step can consume budget even if the answer fails validation.
+
+The generation adapters accept a maximum of 2 MiB of uncompressed response data. They reject malformed or incomplete replies, reported tool calls, invalid usage counts and disallowed control characters. Text limits are 300 characters for setup, 450 for a lesson and 6,000 for other replies. A proposed task list has additional title validation. Passing these checks cannot establish that a claim is true. Review source passages before acting.
+
+## Resume work safely
+
+Changing case permission or either memory setting pauses alert sources and automatic review, cancels future scheduled reviews, holds unfinished jobs and marks queued records for fresh approval. Changing only chat, setup or lesson permissions leaves case automation alone.
+
+1. Check the selected provider and the limits for every role. Reconnect approved alert sources in **Integrations**.
+2. Review pending work. Use **Settings → Workspace access → Approve matching queued records** for entries matching the original source and model.
+3. Resume held cases individually after checking evidence and any completed draft. Recreate needed schedules. Re-enable automatic or continuous review deliberately.
+4. A job blocked by model access spends no model request or retry on the refusal. A failed request that already went out can consume both. Check **Agent runs** before retrying.
+
+These controls govern model prompts and local ranking. Provider sign-in and catalog discovery, MCP browsing, PagerDuty, Slack, backups, exported files and employee evidence sharing have separate controls. A local endpoint relies on the local server and OS configuration. These settings alone cannot guarantee offline operation.
+
+## Custom MCP upgrade
+
+Remove and reconnect older custom servers in **MCP servers**. Verify the address, server name, version and bearer token with the operator. Reconnect after a server identity or protocol version change. The bundled handbook needs no migration.
+
+Hushcrew checks the configured address, server-reported name, software version and protocol version. A custom read must match the resource URI, name and media type seen during discovery. A changed listing requires a refresh. Hushcrew rejects unexpected response URIs, binary data, redirects and compressed replies. HTTP response bodies share a 2 MiB budget per browse session. Discovery shows up to 500 text or JSON resources over at most ten pages. A preview displays up to 12,000 characters.
+
+Server metadata is self-reported. A resource can change its contents while keeping its name and URI. Read the preview before using it in a case. Once attached, the text becomes case evidence and can go to the provider permitted for that case. External tools remain display-only.
+
+## What testing covers
+
+The [model policy](../model_policy.py), [provider adapters](../providers.py), [MCP client](../connectors.py) and [worker](../watch.py) share the local owner and workspace checks. See [provider and MCP tests](../tests/test_connections.py), [workspace tests](../tests/test_workspace.py), [worker tests](../tests/test_watch.py) and the [browser flow](../tests/check_browser.py).
+
+The synthetic tests used mock provider responses and local servers. Further work includes derived-data tracking across memory and exports, per-record data restrictions, proof that citations support claims, ambiguous delivery recovery and independent testing before a hosted pilot.

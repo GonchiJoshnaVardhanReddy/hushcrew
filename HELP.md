@@ -10,6 +10,12 @@ Get started
 5. Choose Team review to request a specialist brief, a second opinion and your chief’s handoff. You can also use Chief chat → Delegate to request these together. If a review pauses, check your limits and resume inside the existing case.
 6. Verify what each agent wrote against your source. Grade each record and enter your reasoning. The case owner decides whether to sign off. This desk reviews supplied records. It can read exported alerts or selected PagerDuty incident metadata.
 
+## Model access in the web source
+
+Set model permissions on the connection screen or in **Settings → Model access → Edit access**. Each task defaults to the selected provider. To keep prompts local, use **Limit all to local models**, save and choose Guided mode or local Ollama. Model catalog discovery and other integrations have separate network settings. Restrict employee sharing separately.
+
+Changing case permissions, notes or vector ranking pauses automatic review and sources. It cancels scheduled reviews and requires renewed consent for the existing queue. Reconnect older custom MCP servers before browsing. [Read the setup and recovery steps](documents/Model-Access.md).
+
 ## Employee access in the web source
 
 Use **Settings → Employee access** to give a named person one assignment. Check the selected item before sharing. Use **Switch to team sign-in** for a supervised session lasting up to an hour. Use **Lock** to end all employee sessions. For [linked branch accounts](documents/Workspace-Access.md#link-an-employee-across-branches), the private owner can select **Settings → Branch directory → Revoke all links**. Revoke independent accounts and review codes separately. **Workspace access → Restrict sharing** permanently blocks employee delegation and codes for one case. It leaves model calls and notifications enabled according to their existing settings. Background monitoring keeps its own authorization. [Setup, limits and recovery](documents/Workspace-Access.md#invite-an-employee).

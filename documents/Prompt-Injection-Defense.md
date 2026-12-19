@@ -1,6 +1,6 @@
 # Prompt-injection defense by design
 
-**19 December 2026 · Fixed case reads implemented · Wider data and output checks planned**
+**19 December 2026 · Model and resource checks implemented · Derived-data controls pending**
 
 [Implementation order](Implementation-Plan.md) · [Acceptance tests](Verification-Plan.md) · [Current review engine](Agent-Engine.md)
 
@@ -52,15 +52,15 @@ Rules belong in one shared application service, invoked by web, desktop and work
 
 ## 11. Inventory of paths to protect
 
-The first controls apply to case runs. The table tracks remaining checks, including provider calls outside the case runtime.
+[Model access](Model-Access.md) now checks all four generation tasks. The server limits input fields and adapter credentials. Case policy also gates local embeddings. [MCP reads](../connectors.py) check server metadata, listing and returned text. The remaining checks cover indirect flows and delivery.
 
 | Path | Required rule |
 | --- | --- |
-| Onboarding and chat · app.py, bridge.py | Use a fixed purpose and a scoped recap. Treat questions, persona text, names and past messages as content. An answer cannot set permissions. |
+| Onboarding and chat · app.py, bridge.py | Verify that earlier replies and profile fields follow data permissions when copied into other tasks. |
 | Assignment and task planning · app.py, planning.py | Derive eligible roles and tasks from approved workflow metadata. Model output may suggest a label for review. It cannot change scope, priority authority or prerequisites. |
 | Drafts and tools · runtime.py | Verify fixed reads across all paths. Separate draft generation from any effect. Never give the reader credentials, a shell, remote tools or an unrestricted network client. |
-| Providers and embeddings · providers.py, memory.py | Filter before constructing payloads, including model selection and embedding requests. Bind provider, endpoint and permitted data class. No automatic cloud fallback. |
-| MCP and plugins · connectors.py, handbook.py | Keep remote access at selected, listed text resources. Pin approved endpoint, version and schema. Separate per-connection credentials. Recheck identity and destinations. A catalogue entry grants nothing. |
+| Providers and embeddings · providers.py, memory.py | Track source permissions on every derived field. Verify approved deployments with real provider configurations. |
+| MCP and plugins · connectors.py, handbook.py | Carry resource origin into case evidence and subsequent summaries. Verify server identity independently. Keep remote tools disabled. |
 | Skills and memory · academy.py, intelligence.py | Imported instructions, quotations, digests and derived lessons keep their origins. Owner approval only grants the documented use. Restoring a skill requires current policy. |
 | Monitoring and delivery · watch.py, notifications.py | Reauthorize resumed jobs. Keep Slack limited to fixed status labels and case numbers for an approved destination. No raw evidence or generated prose. |
 | Display and recovery · app.py, static views, recovery.py | Render plain text, escape markup and prevent remote content loading. Scope previews, search, downloads and restore. Keep private content out of telemetry. |
