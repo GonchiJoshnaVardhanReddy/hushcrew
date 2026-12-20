@@ -39,7 +39,7 @@ jobs:
       - name: Build and exercise the Python binding
         run: |
           python -m pip wheel --no-deps --wheel-dir dist ./rust/recall
-          python -m pip install --no-index --find-links dist hushcrew-recall==0.3.0
+          python -m pip install --no-index --find-links dist hushcrew-recall==0.4.0
           python -c "import hushcrew_recall as r, json; assert r.cosine_scores(json.dumps(dict(embeddings=[[1],[1]])).encode(),1)==[1.0]"
       - name: Compare native and Python runtime results
         run: |
