@@ -1,5 +1,5 @@
 //! Streaming HTTP event framing. The MCP SDK still interprets field values and JSON-RPC.
-use memchr::{memchr_iter, memmem};
+use memchr::{memchr_iter, memrchr_iter};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::PyBytes;
@@ -37,13 +37,14 @@ impl McpEvents {
             return Err("MCP stream too large");
         }
         self.received += chunk.len();
-        // A separator can straddle reads. Never rescan a growing resource body.
-        let scan = self.pending.len().saturating_sub(1);
+        // Only a new LF can finish an event. Check its predecessor in the full
+        // buffer so a split separator works without rescanning old text.
+        let start = self.pending.len();
         self.append(chunk);
-        let end = memmem::rfind(&self.pending[scan..], b"\n\n").map_or_else(
-            || usize::from(self.pending.first() == Some(&b'\n')),
-            |index| scan + index + 2,
-        );
+        let end = memrchr_iter(b'\n', &self.pending[start..])
+            .map(|offset| start + offset)
+            .find(|&i| i == 0 || self.pending[i - 1] == b'\n')
+            .map_or(0, |i| i + 1);
         if end == 0 {
             return Ok(0);
         }
