@@ -63,7 +63,7 @@ Hushcrew uses its own Python 3.12 orchestration code. An agent is a saved role, 
 | Python MCP SDK 1.29.0 | Connect tools through Model Context Protocol and expose handbook capabilities |
 | watch.py | Process monitored work, scheduled reviews and reminders |
 | vault.py and recovery.py | Use the Rust encoder in pydantic-core for JSON before encryption. Retain the existing reader for old workspaces. |
-| [rust/recall](../rust/recall/README.md) | Keyword similarity, review deadlines, local vector scoring and bounded multipart MCP previews |
+| [rust/recall](../rust/recall/README.md) | Keyword similarity, review deadlines, local vector scoring, MCP event framing and bounded text previews |
 
 The engine does not require LangGraph, CrewAI, AutoGen or the OpenAI Agents SDK. A skill supplies reusable instructions. MCP supplies an interface for tool calls. Installing a tool does not give it control over the workflow.
 
@@ -108,12 +108,13 @@ For optional semantic recall, allow both notes and vector ranking in Model acces
 
 Profiling a disposable Guided-mode rehearsal showed 244 workspace seals across setup, 60 distinct alerts, 10 repeats and recovery. Re-encoding a growing workspace takes CPU time on every save. The app now writes compact UTF-8 JSON through pydantic-core, already required by the web stack. The encrypted envelope, version check and reader are unchanged. A regression test checks old and new JSON, Unicode, large integers and rejection of a modified ciphertext.
 
-The [Rust extension](../rust/recall/README.md) processes short-lived inputs locally. Python owns the access checks, workflow state, ranking policy, model calls, MCP connections and final decisions. Source checkouts can run with or without the extension. The web installer checks all four native capabilities on supported platforms.
+The [Rust extension](../rust/recall/README.md) processes short-lived inputs locally. Python owns the access checks, workflow state, ranking policy, model calls, MCP connections and final decisions. Source checkouts can run with or without the extension. The web installer checks all five native capabilities on supported platforms.
 
 - **Review deadlines.** The worker checks source settings once per queue pass and evaluates consent separately for each record. It sends only receipt times and target minutes to Rust. The result contains deadlines, row positions and the earliest receipt time. It drives queue order, the attention list, overdue counts and selection among eligible reviews. The worker rechecks authorization and model access before running the selected job. [Scheduling rules](OPERATIONS.md)
 - **Related cases.** For a new Standard case, Python considers up to 500 existing records matching its workflow and feed or source. It removes Local, Sealed and owner-only candidates before comparing titles. Up to three eligible suggestions may appear. Previously a restricted result could consume a suggestion slot before being removed.
 - **Agent notes.** Guided reviews skip saved-note recall. Model reviews use only permitted notes, with scope and expiry checked before matching. Rust counts distinct shared terms in eligible ASCII batches. Python handles full Unicode case folding, combines scores, applies pins and recency, and screens for conflicts. Ollama remains optional.
-- **MCP.** Python validates the server, selected resource and each part's URI and media type. Large multipart ASCII text goes to Rust to make a 12,000-character preview and check every part for a null character. No new tool, outbound request or automated action is enabled.
+- **MCP communication.** The Python SDK and HTTPX handle sessions, DNS, TLS and JSON-RPC. The [transport](../hushcrew/integrations/connectors.py) checks the configured endpoint, the owner and response headers. The [reader](../hushcrew/integrations/mcp_stream.py) counts raw bytes before handing server-sent events to [Rust](../rust/recall/src/stream.rs) or the Python fallback. A partial event stays in its response buffer. A complete event goes to the SDK. Ordinary JSON replies use the SDK directly after the same transport checks. [Limits and failure handling](Model-Access.md#custom-mcp-upgrade)
+- **MCP previews.** Python validates the server, selected resource and each part's URI and media type. Large multipart ASCII text goes to Rust to make a 12,000-character preview and check every part for a null character. No new tool, outbound request or automated action is enabled.
 
 ### Enable or remove local scoring
 
@@ -126,7 +127,7 @@ The app requests uncompressed replies and stops reading beyond 16 MiB. The optio
 
 ### Reproduce the measurements
 
-Run `python -m tools.benchmark_runtime` in the native environment to compare local note matching, case titles, review deadlines and MCP preview processing against the portable implementation. It checks identical results before timing and reports medians of seven batches. These measurements exclude model requests and network latency. See [the measurement notes](../rust/recall/README.md#measurements) for sample inputs.
+Run `python -m tools.benchmark_runtime` in the native environment to compare local note matching, case titles, review deadlines, MCP stream decoding and preview processing against the portable implementation. It checks identical results before timing and reports medians of seven batches. These measurements exclude model requests and network latency. See [the measurement notes](../rust/recall/README.md#measurements) for sample inputs.
 
 Run `python tests/benchmark_agent.py` from the repository root. It uses temporary synthetic data. Per-call timing is the median of five batches of ten calls on one Linux x86-64 host with Python 3.12 and a release build of the module.
 

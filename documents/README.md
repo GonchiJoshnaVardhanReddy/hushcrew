@@ -129,7 +129,7 @@ The table maps a change request to its first implementation file. The desktop an
 | Integrations | alerts.py, connectors.py, handbook.py | Read exported alerts, browse MCP resources and run the bundled checklist. |
 | Operations | watch.py, notifications.py, signin.py | Queue work, supervise retries, send optional Slack summaries and resume on Windows. |
 | Persistence | vault.py, recovery.py | Encode state with Rust via pydantic-core. Encrypt and restore offline copies. |
-| Native processing | [rust/recall](../rust/recall/README.md) | Compare eligible note and case text, score Ollama embeddings and bound large MCP previews. |
+| Native processing | [rust/recall](../rust/recall/README.md) | Compare approved text, score Ollama embeddings, sort deadlines, assemble MCP events and limit text previews. |
 
 ### Runtime choices
 
@@ -454,7 +454,7 @@ flowchart TD
 
 ### Remote resources and extensions
 
-External MCP uses public HTTPS or explicit loopback ports above 1023. [Reconnect older servers](Model-Access.md#custom-mcp-upgrade). Hushcrew checks reported versions, resource metadata and response URIs. It previews up to 12,000 characters. Verify the text before attaching it. External tools stay display-only.
+External MCP uses public HTTPS or explicit loopback ports above 1023. [Reconnect older servers](Model-Access.md#custom-mcp-upgrade). Hushcrew checks reported versions, resource metadata and response URIs. The HTTP client accepts JSON replies and server-sent events. Each event stream has its own buffer. The response bodies in one browse session share a 2 MiB limit. It previews up to 12,000 characters. Verify the text before attaching it. External tools stay display-only.
 
 Skills add review guidance. Shipped plugins provide views such as workload or the decision register. Installing a handbook does not grant every role the checklist. Enable it in the role policy.
 
@@ -673,7 +673,7 @@ python watch.py --health --metrics /path/to/collector/hushcrew.prom
 
 ## 19. Verification and release limits
 
-Linux passed 166 tests with one Windows-only skip in each of two runs, with and without the 0.3.0 Rust extension. Scheduling tests cover stable ties, permission changes, legacy time formats and stopping between due jobs. Browser, TypeScript, four-server sharing, signed test identities and desktop pipe tests passed. Memory matched 56 expected sets. A rehearsal restored 60 distinct alerts with 10 duplicates suppressed. Live model accuracy remains unmeasured.
+The Linux workflows run the suite with and without the Rust extension. The [MCP tests](../tests/test_mcp_stream.py) cover fragmented events, invalid encoding, incomplete replies, closing a stream, and the byte limit across requests. Scheduling tests cover stable ties, permission changes, legacy time formats and stopping between due jobs. Browser, TypeScript, four-server sharing, signed test identities and desktop pipe tests passed. Memory matched 56 expected sets. A rehearsal restored 60 distinct alerts with 10 duplicates suppressed. Live model accuracy remains unmeasured.
 
 ### Historical desktop checks
 

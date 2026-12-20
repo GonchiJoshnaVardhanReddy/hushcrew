@@ -71,6 +71,16 @@ Remove and reconnect older custom servers in **MCP servers**. Verify the address
 
 Hushcrew checks the configured address, server-reported name, software version and protocol version. A custom read must match the resource URI, name and media type seen during discovery. A changed listing requires a refresh. Hushcrew rejects unexpected response URIs, binary data, redirects and compressed replies. HTTP response bodies share a 2 MiB budget per browse session. Discovery shows up to 500 text or JSON resources over at most ten pages. A preview displays up to 12,000 characters. Attaching it requires a single-use, ten-minute ticket bound to the workspace, session, retrieved text and server identity.
 
+### Reading a streamed reply
+
+The owner starts a browse or selects a resource. The server may send the reply as JSON or as server-sent events. A single event can span many HTTP reads, even in the middle of a Unicode character. Hushcrew waits for the event boundary and sends complete events to the SDK as they arrive. It discards an unfinished tail when that stream closes. A new response always starts with an empty buffer.
+
+Hushcrew counts the original response bytes, including comments and line endings. A declared length above the remaining budget ends the session before the body is read. The same limit applies when no length is declared. Invalid UTF-8 or a raw null byte in a complete event also stops the session. A rejected session cannot reconnect or return a preview. The bundled handbook runs locally and skips HTTP entirely.
+
+If a read fails, check the server version, endpoint and access first. Ask the operator to verify the reply's media type, UTF-8 encoding, blank event terminator and size. Large catalogs may need smaller pages or shorter resource descriptions. Refresh the listing before selecting the resource again.
+
+Protocol references include the [MCP transport specification](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports) and the [HTML event stream format](https://html.spec.whatwg.org/multipage/server-sent-events.html#parsing-an-event-stream). The 2 MiB limit and strict rejection of malformed event text are Hushcrew policies.
+
 Server metadata is self-reported. A resource can change its contents while keeping its name and URI. Read the preview before using it in a case. Once attached, the text becomes case evidence and can go to the provider permitted for that case. External tools remain display-only.
 
 ## What testing covers

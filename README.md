@@ -17,13 +17,13 @@ A local workspace for reviewing security alerts. Your chief assigns a specialist
 ### Windows PowerShell
 
 ```powershell
-& { $p=New-TemporaryFile -ErrorAction Stop; try { Invoke-WebRequest -UseBasicParsing 'https://raw.githubusercontent.com/GonchiJoshnaVardhanReddy/hushcrew/d2aa963f5e15998190f47b421af689babec03565/install.ps1' -OutFile $p.FullName -ErrorAction Stop; if ((Get-FileHash $p.FullName).Hash -ne '390173a81c6b2ba4db7afcdc5efcf35846953abca3aa7049319f7c1be615a68d') { throw 'Checksum mismatch' }; & ([scriptblock]::Create([IO.File]::ReadAllText($p.FullName))) } finally { Remove-Item -LiteralPath $p.FullName -Force } }
+& { $p=New-TemporaryFile -ErrorAction Stop; try { Invoke-WebRequest -UseBasicParsing 'https://raw.githubusercontent.com/GonchiJoshnaVardhanReddy/hushcrew/c41019fdd8919159c329fe352b8c3e4625d14272/install.ps1' -OutFile $p.FullName -ErrorAction Stop; if ((Get-FileHash $p.FullName).Hash -ne 'ded119648556d1dc427c1be6d6a14bee688cae579a4d34b7831ed73fa296f88b') { throw 'Checksum mismatch' }; & ([scriptblock]::Create([IO.File]::ReadAllText($p.FullName))) } finally { Remove-Item -LiteralPath $p.FullName -Force } }
 ```
 
 ### macOS and Linux Terminal
 
 ```sh
-(set -e; p=$(mktemp); trap 'rm -f "$p"' EXIT; curl -fsSL 'https://raw.githubusercontent.com/GonchiJoshnaVardhanReddy/hushcrew/d2aa963f5e15998190f47b421af689babec03565/install.sh' -o "$p"; if command -v sha256sum >/dev/null; then sum=$(sha256sum < "$p"); else sum=$(shasum -a 256 < "$p"); fi; [ "${sum%% *}" = '2f97c630e687e2875fa639aa57be824008c6a17413b5275c641da49a76178ab8' ] || { echo 'Checksum mismatch' >&2; exit 1; }; sh "$p")
+(set -e; p=$(mktemp); trap 'rm -f "$p"' EXIT; curl -fsSL 'https://raw.githubusercontent.com/GonchiJoshnaVardhanReddy/hushcrew/c41019fdd8919159c329fe352b8c3e4625d14272/install.sh' -o "$p"; if command -v sha256sum >/dev/null; then sum=$(sha256sum < "$p"); else sum=$(shasum -a 256 < "$p"); fi; [ "${sum%% *}" = 'af688ba568886eb11b9f161db55f0ccaee9ad9112fd72003e7538a0dabb5a04d' ] || { echo 'Checksum mismatch' >&2; exit 1; }; sh "$p")
 ```
 
 The app opens at [127.0.0.1:8741](http://127.0.0.1:8741/). Keep the server window open. Reopen from **Hushcrew Web** in Windows Start, **Hushcrew Web.command** in your Mac’s Applications folder or `~/.local/bin/hushcrew` on Linux. [Installation, updates and removal](INSTALL.md#web-installation).
@@ -39,7 +39,7 @@ Press **Ctrl K** or **⌘ K** to find a page, case or active agent. In Inbox, pr
 | If you want to change… | Start here |
 | --- | --- |
 | Agent plans, roles, memory or task execution | [hushcrew/agents](hushcrew/agents) |
-| Rust components | [Note and case matching](rust/recall/src/lexical.rs) · [Vector scores](rust/recall/src/lib.rs) · [Review deadlines](rust/recall/src/schedule.rs) · [MCP previews](rust/recall/src/resource.rs) |
+| Rust components | [Note and case matching](rust/recall/src/lexical.rs) · [Vector scores](rust/recall/src/lib.rs) · [Review deadlines](rust/recall/src/schedule.rs) · [MCP streams](rust/recall/src/stream.rs) · [MCP previews](rust/recall/src/resource.rs) |
 | The browser interface | [static](static) · [TypeScript inbox](static/shift.ts) |
 | The local API | [hushcrew/web](hushcrew/web) |
 | Case protection, people or model permissions | [hushcrew/access](hushcrew/access) |
@@ -50,7 +50,7 @@ Press **Ctrl K** or **⌘ K** to find a page, case or active agent. In Inbox, pr
 | Packaging or installation | [distribution](distribution) · [Release bundles](downloads) |
 | Tests and evaluations | [tests](tests) · [tools](tools) · [Examples](examples) |
 
-Python coordinates reviews, checks permissions and talks to MCP servers. The [Rust extension](rust/recall/README.md) compares eligible note and case text, scores local embeddings, orders review deadlines and prepares large multipart MCP previews. The web installer bundles it on Windows x64, Apple Silicon and Linux x64 with glibc 2.34 or later. Other platforms retain the portable Python implementation. Use `python start.py --runtime-info` in a source checkout to see which components are available.
+Python coordinates reviews, checks permissions and talks to MCP servers. The [Rust extension](rust/recall/README.md) compares eligible note and case text, scores local embeddings, orders review deadlines, assembles streamed MCP events and prepares large multipart text previews. The web installer bundles it on Windows x64, Apple Silicon and Linux x64 with glibc 2.34 or later. Other platforms retain the portable Python implementation. Use `python start.py --runtime-info` in a source checkout to see which components are available.
 
 [How agents work](documents/Agent-Engine.md) · [User guide](documents/HELP.md) · [API](documents/API.md) · [Operations](documents/OPERATIONS.md)
 
@@ -61,6 +61,8 @@ Python coordinates reviews, checks permissions and talks to MCP servers. The [Ru
 **Local branch directory.** [Link each branch account](documents/Workspace-Access.md#link-an-employee-across-branches) to a verified person for one-step revocation on this computer. Use **Settings → Workspace access → Restrict sharing** to permanently block employee review and review codes for a case. Model and notification settings are separate.
 
 **Model access.** Choose which tasks can use cloud models, local Ollama or no model. Set this before onboarding or in **Settings → Model access**. Changing case or memory permissions pauses automatic reviews and sources. [See how to resume and reconnect existing MCP servers](documents/Model-Access.md).
+
+**MCP resources.** In MCP servers, choose a listed text resource and review the preview before attaching it to a case. External tool names are visible for reference. Agents cannot run them. [Connection limits and troubleshooting](documents/Model-Access.md#custom-mcp-upgrade)
 
 **Agent permissions.** Assignment uses local rules. Each review step has a fixed set of reads limited by the role and owner settings. [See the runtime and remaining controls](documents/Agent-Engine.md#case-read-permissions).
 
