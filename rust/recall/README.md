@@ -7,6 +7,7 @@ The Rust library runs inside the local application. It processes data supplied b
 | Work | Rust receives | Python retains |
 | --- | --- | --- |
 | Match notes and related cases | One query and up to 64 eligible note texts or titles per batch | Access checks, note expiry, scope, pinning, rank order, conflict checks and final selection |
+| Index eligible notes | Blocks of up to 64 texts, then the query, per-row term counts and matching word positions | Encrypted storage, cache validation, Unicode handling and all authorization decisions |
 | Score local embeddings | The numeric reply from Ollama and the number of eligible notes | Model selection, outbound requests and the similarity threshold |
 | Order review deadlines | Receipt times and target minutes for up to 4,096 rows | Source and owner checks, choice of targets, held jobs, retry delays, scheduling permission and execution |
 | Assemble an MCP event | Raw event stream bytes for one HTTP response | Connection, credentials, shared byte budget, JSON-RPC decoding and authorization |
@@ -15,6 +16,7 @@ The Rust library runs inside the local application. It processes data supplied b
 ### When each path runs
 
 - **Keyword matching** uses Rust for ASCII queries up to 32,768 characters and batches of strings up to 2,048 characters each. Python handles longer strings and Unicode batches so token boundaries and case folding stay consistent. Guided mode can match related case titles. The review engine only retrieves saved notes for permitted model runs.
+- **Indexed searches** use `Lexicon.index` to build one 64-bit position mask per term in each ASCII block. `indexed_scores` reads only the query terms from the supplied dictionary. The Rust object holds no notes between calls. Python handles Unicode tokenization and can read and write the same format without the extension. See [cache limits and invalidation](../../documents/Agent-Engine.md#what-the-index-stores).
 - **Local embedding scoring** requires the configured Ollama model and case permissions. Batches have one query and up to 64 notes with up to 8,192 numbers each. An invalid batch provides no partial scores. Keywords remain available if embedding scores are missing.
 - **Review scheduling** uses Rust for the whole-second UTC timestamps written by Hushcrew. It returns deadlines with their original positions and the earliest receipt time. Ties preserve input order. Python uses the existing datetime parser for a batch with a legacy offset, fractional seconds or more than 4,096 rows. Invalid dates stop processing. The waiting queue still has a separate 500-record cap. No identifier, alert text or credentials enter the scheduling function.
 - **MCP events** use a fresh reader for each external HTTP event stream. The reader normalizes CR, LF and CRLF, strips one leading UTF-8 byte order mark and emits complete event blocks. An unfinished tail is discarded on close. HTTPX counts the original bytes across all responses before framing. A rejected response stops the browse session. The ordinary JSON path and local handbook keep their existing decoders. See the [stream tests](../../tests/test_mcp_stream.py).
@@ -45,6 +47,7 @@ python -m pip install ./rust/recall
 python start.py --runtime-info
 python -m unittest discover -s tests -p test_agent_runtime.py
 python -m unittest discover -s tests -p test_native_runtime.py
+python -m unittest discover -s tests -p test_note_index.py
 python -m unittest discover -s tests -p test_mcp_stream.py
 python -m unittest discover -s tests -p test_connections.py
 ```
@@ -54,6 +57,8 @@ Restart the web server and any background worker after changing the environment.
 ## Measurements
 
 Run `python -m tools.benchmark_runtime` from the project root with the extension installed. The benchmark compares the current Python fallback with the native path on the same synthetic data, verifies identical outputs, then reports the median of seven batches. The non-streaming batches run 150 note searches, 30 case comparisons, 100 deadline rankings or 100 preview operations.
+
+The keyword index benchmark checks identical results for a direct scan, building and searching a new index, and reusing it. Each batch runs 40 lookups on 8, 64 or 256 synthetic notes. The reuse time includes cache validation. Building the index costs extra work, and results depend on text length and vocabulary overlap. Vault I/O, authorization, conflict screening and model time are outside these measurements.
 
 The stream benchmark reads identical synthetic messages through HTTPX and the SSE decoder. It compares direct delivery of valid input, Python framing and Rust framing. It times one small reply and a 256 KiB text field split into 4 KiB or 128-byte chunks. Each batch repeats those cases 100, 10 and 4 times respectively. There is no network or model call. Framing adds validation work and can take longer on replies with few fragments. The 0.4.1 reader checks only newly arrived line breaks for separators. In [the release build](https://github.com/GonchiJoshnaVardhanReddy/hushcrew/actions/runs/50668773154), the following times include the HTTPX and SSE decoder stages. Values are microseconds per 256 KiB message, split into 128-byte chunks.
 
@@ -81,6 +86,6 @@ These figures describe individual local operations. Model response times, queue 
 
 ## Release provenance
 
-The [Rust workflow](../../.github/workflows/rust.yml) builds the Python wheels from a locked Cargo workspace. [Build 50668773154](https://github.com/GonchiJoshnaVardhanReddy/hushcrew/actions/runs/50668773154) produced the three [bundled wheels](../../downloads/web/wheels). The [manifest](../../distribution/recall.json) records the source commit, workflow and SHA-256 of each wheel. The web builder checks these hashes before packaging.
+The [Rust workflow](../../.github/workflows/rust.yml) builds the Python wheels from a locked Cargo workspace. [Build 50671705499](https://github.com/GonchiJoshnaVardhanReddy/hushcrew/actions/runs/50671705499) produced the three [bundled wheels](../../downloads/web/wheels). The [manifest](../../distribution/recall.json) records the source commit, workflow and SHA-256 of each wheel. The web builder checks these hashes before packaging.
 
 When changing Rust, run the workflow, review the native and Python tests, verify the artifact digests and update the wheels and manifest together. Rebuild with `python distribution/build_web.py` and update the pinned installer links and verification hashes before publishing.

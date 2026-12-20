@@ -1,6 +1,6 @@
 # Hushcrew by RahaSec
 
-**Web source guide · 20 December 2026**
+**Web source guide · 21 December 2026**
 
 [Source map](../README.md#source-map) · [Getting started](START-HERE.md) · [Help](HELP.md) · [API](API.md) · [Operations](OPERATIONS.md) · [Rust agent runtime](../rust/recall/README.md)
 
@@ -335,13 +335,13 @@ Knowledge stays in the encrypted workspace. The application selects a small port
 
 ### How recall works
 
-When permitted, recall filters expired or unrelated scopes. It ranks pins, similarity, workflow specificity and recency. Local Ollama embeddings are optional via `HUSHCREW_LOCAL_EMBEDDINGS`. If unavailable, matching uses related terms. Simple conflict rules withhold some contradictory guidance. Check the source when instructions disagree.
+The [saved-note index](Agent-Engine.md#what-the-index-stores) speeds up repeated searches inside the encrypted vault. Each search filters current access, evidence version, expiry and workflow first. It ranks pins, similarity, workflow specificity and recency. Local Ollama embeddings are optional via `HUSHCREW_LOCAL_EMBEDDINGS`. If unavailable, matching uses related terms. Simple conflict rules withhold some contradictory guidance. Check the source when instructions disagree.
 
 The one-line web installer includes the Rust scorer on [supported platforms](../rust/recall/README.md). For a source checkout, run `python -m pip install ./rust/recall` with Rust and Cargo installed. Restart the app. Python still filters eligible notes before the local request. See the [agent engine](Agent-Engine.md) for timings and limits.
 
 ### How to change a memory
 
-Open the agent’s Memory view to add or remove an approved note or clear working context. A case-linked note requires that agent’s participation. Past outputs, logs and existing recovery copies can still contain earlier information.
+Open the agent’s **Memory** view to add, edit or remove a note or clear working context. When evidence changes, use **Review note** to check the source before approving a revision. A case-linked note requires that agent’s participation. Past outputs, logs and existing recovery copies can still contain earlier information.
 
 > **Data handling**<br>
 > Context sent to a connected model may include selected memory and case content. Use sanitized records and choose a provider approved for the data.

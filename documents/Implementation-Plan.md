@@ -1,6 +1,6 @@
 # Hushcrew implementation plan
 
-**19 December 2026 · Web first · A complete · B and C implemented locally · Deployment checks open · D–H pending**
+**21 December 2026 · Web first · A complete · B and C implemented locally · E in progress · Deployment checks open**
 
 [Printable plan including controls and tests](Hushcrew-Implementation-Plan.pdf) · [Current system](README.md) · [Trust boundaries](Prompt-Injection-Defense.md) · [Release checks](Verification-Plan.md)
 
@@ -16,7 +16,7 @@ The first useful outcome is an evidence-backed case draft that an analyst can ch
 | B · Implemented locally | Separate vaults, case levels, revocable sharing and signed identities | Test the real issuer, service boundaries and revocation. |
 | C · Implemented locally | Fixed workflows, provenance, confirmation and controlled output | Verify live staging routes and obtain independent review. |
 | D · P0 | Run a bounded review with independent checks | Correct citations, no duplicate effects and an owner decision. |
-| E · P0 | Improve memory and establish evaluation | Correct updates, expiry, abstention and isolation. |
+| E · In progress | Improve memory and establish evaluation | Correct updates, expiry, abstention and isolation. |
 | F · P1 | Improve skills, staffing and learning | Changes earn promotion on unseen cases. |
 | G · P1 | Route models and control spend | Comparable results and enforceable limits. |
 | H · P2 | Replay, measure and pilot | Independent review of results before expanding scope. |
@@ -119,6 +119,12 @@ Check that each reference exists, belongs to this case and supports the claim. K
 | Semantic | Reviewed facts and known exceptions | Expiry, correction and explicit uncertainty. |
 | Procedural | Versioned checklists and skills | Release only approved, tested versions. |
 | Organizational | Reviewed shared policy | Separate publication grant and audience. |
+
+### Delivered in the web app
+
+[Owner corrections and private keyword indexing](Agent-Engine.md#saved-notes-and-corrections) now cover evidence versions, access checks at retrieval and send time, note expiry and replacement, and index invalidation. The [tests](../tests/test_note_index.py) include reopening a vault and withholding outdated guidance. Prior replies and working excerpts remain independent records. A correction does not rewrite them.
+
+Further work includes end-to-end provenance for summaries, reconciliation of later revocations after restoring old backups, and a representative evaluation of connected models. These remain part of the phase exit criteria.
 
 ### Read and repair
 

@@ -17,13 +17,13 @@ A local workspace for reviewing security alerts. Your chief assigns a specialist
 ### Windows PowerShell
 
 ```powershell
-& { $p=New-TemporaryFile -ErrorAction Stop; try { Invoke-WebRequest -UseBasicParsing 'https://raw.githubusercontent.com/GonchiJoshnaVardhanReddy/hushcrew/99a6e151070b5e2cbf6c6d9d8efcab7f3f924d68/install.ps1' -OutFile $p.FullName -ErrorAction Stop; if ((Get-FileHash $p.FullName).Hash -ne 'fe5e550cb5c0406ce6dca9e2a651b945f2bc5832bbbe5bcfbeb37cc91f4f2619') { throw 'Checksum mismatch' }; & ([scriptblock]::Create([IO.File]::ReadAllText($p.FullName))) } finally { Remove-Item -LiteralPath $p.FullName -Force } }
+& { $p=New-TemporaryFile -ErrorAction Stop; try { Invoke-WebRequest -UseBasicParsing 'https://raw.githubusercontent.com/GonchiJoshnaVardhanReddy/hushcrew/9b30b3fa855d2b0a08867097632a60b67e15125b/install.ps1' -OutFile $p.FullName -ErrorAction Stop; if ((Get-FileHash $p.FullName).Hash -ne 'dcc829c0f16e9dbadc2d9f9c56126f950f5f4876f71b2a5d80bc9f071b9e23a3') { throw 'Checksum mismatch' }; & ([scriptblock]::Create([IO.File]::ReadAllText($p.FullName))) } finally { Remove-Item -LiteralPath $p.FullName -Force } }
 ```
 
 ### macOS and Linux Terminal
 
 ```sh
-(set -e; p=$(mktemp); trap 'rm -f "$p"' EXIT; curl -fsSL 'https://raw.githubusercontent.com/GonchiJoshnaVardhanReddy/hushcrew/99a6e151070b5e2cbf6c6d9d8efcab7f3f924d68/install.sh' -o "$p"; if command -v sha256sum >/dev/null; then sum=$(sha256sum < "$p"); else sum=$(shasum -a 256 < "$p"); fi; [ "${sum%% *}" = '47f7d867f7269709c0508d6cd0e986d0074c4b73168eba6819b0739c3b0c1b0f' ] || { echo 'Checksum mismatch' >&2; exit 1; }; sh "$p")
+(set -e; p=$(mktemp); trap 'rm -f "$p"' EXIT; curl -fsSL 'https://raw.githubusercontent.com/GonchiJoshnaVardhanReddy/hushcrew/9b30b3fa855d2b0a08867097632a60b67e15125b/install.sh' -o "$p"; if command -v sha256sum >/dev/null; then sum=$(sha256sum < "$p"); else sum=$(shasum -a 256 < "$p"); fi; [ "${sum%% *}" = '96a8b7581fe9cd0081c1b539ac8eb8fd89814d8c709e7ca30d8e847bc8b4655c' ] || { echo 'Checksum mismatch' >&2; exit 1; }; sh "$p")
 ```
 
 The app opens at [127.0.0.1:8741](http://127.0.0.1:8741/). Keep the server window open. Reopen from **Hushcrew Web** in Windows Start, **Hushcrew Web.command** in your Mac’s Applications folder or `~/.local/bin/hushcrew` on Linux. [Installation, updates and removal](INSTALL.md#web-installation).
@@ -50,11 +50,13 @@ Press **Ctrl K** or **⌘ K** to find a page, case or active agent. In Inbox, pr
 | Packaging or installation | [distribution](distribution) · [Release bundles](downloads) |
 | Tests and evaluations | [tests](tests) · [tools](tools) · [Examples](examples) |
 
-Python coordinates reviews, checks permissions and talks to MCP servers. The [Rust extension](rust/recall/README.md) compares eligible note and case text, scores local embeddings, orders review deadlines, assembles streamed MCP events and prepares large multipart text previews. The web installer bundles it on Windows x64, Apple Silicon and Linux x64 with glibc 2.34 or later. Other platforms retain the portable Python implementation. Use `python start.py --runtime-info` in a source checkout to see which components are available.
+Python coordinates reviews, checks permissions and talks to MCP servers. The [Rust extension](rust/recall/README.md) builds and searches private note indexes, compares eligible case titles, scores local embeddings, orders review deadlines, assembles streamed MCP events and prepares large multipart text previews. The web installer bundles it on Windows x64, Apple Silicon and Linux x64 with glibc 2.34 or later. Other platforms retain the portable Python implementation. Use `python start.py --runtime-info` in a source checkout to see which components are available.
 
 [How agents work](documents/Agent-Engine.md) · [User guide](documents/HELP.md) · [API](documents/API.md) · [Operations](documents/OPERATIONS.md)
 
 ## Workspace controls
+
+**Agent memory.** Open **Security team → agent → Memory** to edit approved notes or renew an expiry. If the source evidence changes, recall pauses for that note until you review it. [How the encrypted index and corrections work](documents/Agent-Engine.md#saved-notes-and-corrections)
 
 **Case protection.** In Settings, Local permits Guided and local Ollama. Sealed permits Guided only. Both block evidence downloads, shared reviews and Slack. [Case levels, confirmations and signed identity](documents/Access-Controls.md).
 

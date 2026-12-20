@@ -1,6 +1,6 @@
 # Hushcrew agent engine
 
-**Web source · 20 December 2026**
+**Web source · 21 December 2026**
 
 [Current technical guide](README.md) · [Next implementation stages](Implementation-Plan.md) · [Proposed defenses](Prompt-Injection-Defense.md) · [Proposed tests](Verification-Plan.md)
 
@@ -104,15 +104,50 @@ Recall excludes expired and out-of-scope lessons. It ranks eligible guidance usi
 
 For optional semantic recall, allow both notes and vector ranking in Model access, choose Ollama and set `HUSHCREW_LOCAL_EMBEDDINGS` to the exact installed embedding model name before launching. In PowerShell use `$env:HUSHCREW_LOCAL_EMBEDDINGS = "your-installed-model:tag"`. In bash use `export HUSHCREW_LOCAL_EMBEDDINGS="your-installed-model:tag"`. Restart the web service. Local Ollama receives a query with up to 1,200 characters of case notes and up to 64 eligible recent lessons. Vectors are computed on demand. If unavailable, retrieval falls back to related terms. Check the recall method in the run. Unset the variable to disable this option.
 
+### Saved notes and corrections
+
+Open **Security team → agent → Memory**. Choose **Edit** to correct a note, change its priority or renew its expiry. A corrected note gets a new ID and links to the previous ID. The original source stays attached. Removing or correcting a note affects future recall. It leaves prior case records, replies, working context and existing backups intact. Use **Clear this context** separately for an agent’s recent entries and older extracts.
+
+For example, suppose an owner approves a note from SEC-014. A later amendment changes the evidence in SEC-014. The note now says **Recall paused**. The owner can choose **Review note**, compare it with the current evidence, and select **Approve revision**. The server checks participation and binds the replacement to the current evidence version. Older notes without version metadata count as version 1 in the interface. If the case already has newer evidence, these notes also need review.
+
+```mermaid
+flowchart TD
+    A[Case review] --> B{Notes permitted?}
+    B -->|No| C[Skip recall]
+    B -->|Yes| D[Filter eligible notes]
+    D --> E{8 to 512 notes?}
+    E -->|No| F[Scan all eligible notes]
+    E -->|Yes| G{Index matches?}
+    G -->|Yes| H[Look up query terms]
+    G -->|No| I[Build eligible index]
+    I --> H
+    F --> J[Rank and check conflicts]
+    H --> J
+    J --> K{Still permitted?}
+    K -->|Yes| L[Send up to four notes]
+    K -->|No| M[Stop request]
+```
+
+### What the index stores
+
+The [index](../hushcrew/agents/note_index.py) maps normalized words to note positions in blocks of 64. A position is meaningful only for the current ordered list. The server checks workspace, appointment, source evidence version, sharing, protection, workflow and UTC expiry before matching. Reuse also depends on the ordered note IDs and text, nearest expiry, vocabulary, Unicode version, index format and a digest of the stored blocks. A different search can reuse the same blocks. Every search ranks the current notes again.
+
+Only one eligible set per appointment is retained. The encrypted vault holds the word map and term counts in its private section. The map can reveal words from the notes, so it stays out of the browser state, recovery export, case export and model inputs. The index stores no queries, search results or embedding vectors. Recovery restores the notes and rebuilds the index on demand. A normal checkpoint removes expired indexes and those for retired appointments. Expired notes remain available to the owner for renewal or removal.
+
+- Below 8 or above 512 eligible notes, or with a legacy note longer than 600 characters, the engine scans the full eligible list. These are caching thresholds. They never truncate keyword search.
+- A block set larger than 64 KiB is used for that search only. Amending evidence, restricting sharing or protection, or changing case model permissions clears cached indexes. A note change clears its appointment’s index.
+- Guided mode, assignment and disabled recall skip saved notes. The local embedding request rechecks candidates after model discovery. Connected generation validates the note texts against current eligible notes before reserving a request.
+- The [regression suite](../tests/test_note_index.py) compares indexed and direct matches, exercises corrections and expiry, and reopens an encrypted workspace. It uses synthetic records and simulated providers.
+
 ## Where Rust helps
 
 Profiling a disposable Guided-mode rehearsal showed 244 workspace seals across setup, 60 distinct alerts, 10 repeats and recovery. Re-encoding a growing workspace takes CPU time on every save. The app now writes compact UTF-8 JSON through pydantic-core, already required by the web stack. The encrypted envelope, version check and reader are unchanged. A regression test checks old and new JSON, Unicode, large integers and rejection of a modified ciphertext.
 
-The [Rust extension](../rust/recall/README.md) processes short-lived inputs locally. Python owns the access checks, workflow state, ranking policy, model calls, MCP connections and final decisions. Source checkouts can run with or without the extension. The web installer checks all five native capabilities on supported platforms.
+The [Rust extension](../rust/recall/README.md) processes short-lived inputs locally. Python owns the access checks, workflow state, ranking policy, model calls, MCP connections and final decisions. Source checkouts can run with or without the extension. The web installer checks all six native capabilities on supported platforms.
 
 - **Review deadlines.** The worker checks source settings once per queue pass and evaluates consent separately for each record. It sends only receipt times and target minutes to Rust. The result contains deadlines, row positions and the earliest receipt time. It drives queue order, the attention list, overdue counts and selection among eligible reviews. The worker rechecks authorization and model access before running the selected job. [Scheduling rules](OPERATIONS.md)
 - **Related cases.** For a new Standard case, Python considers up to 500 existing records matching its workflow and feed or source. It removes Local, Sealed and owner-only candidates before comparing titles. Up to three eligible suggestions may appear. Previously a restricted result could consume a suggestion slot before being removed.
-- **Agent notes.** Guided reviews skip saved-note recall. Model reviews use only permitted notes, with scope and expiry checked before matching. Rust counts distinct shared terms in eligible ASCII batches. Python handles full Unicode case folding, combines scores, applies pins and recency, and screens for conflicts. Ollama remains optional.
+- **Agent notes.** Guided reviews skip saved-note recall. Model reviews use only permitted notes, with scope and expiry checked before matching. Rust builds and searches the saved keyword index for eligible ASCII data. It also scores direct scans. Python handles full Unicode case folding, combines scores, applies pins and recency, and screens for conflicts. Ollama remains optional.
 - **MCP communication.** The Python SDK and HTTPX handle sessions, DNS, TLS and JSON-RPC. The [transport](../hushcrew/integrations/connectors.py) checks the configured endpoint, the owner and response headers. The [reader](../hushcrew/integrations/mcp_stream.py) counts raw bytes before handing server-sent events to [Rust](../rust/recall/src/stream.rs) or the Python fallback. A partial event stays in its response buffer. A complete event goes to the SDK. Ordinary JSON replies use the SDK directly after the same transport checks. [Limits and failure handling](Model-Access.md#custom-mcp-upgrade)
 - **MCP previews.** Python validates the server, selected resource and each part's URI and media type. Large multipart ASCII text goes to Rust to make a 12,000-character preview and check every part for a null character. No new tool, outbound request or automated action is enabled.
 
@@ -138,7 +173,7 @@ Run `python tests/benchmark_agent.py` from the repository root. It uses temporar
 
 These timings exclude encryption, disk access and model inference. They apply only to the measured operations. Re-run on target hardware before making a capacity estimate. The synthetic tests compare numerical results and ranking against a separate calculation.
 
-From the repository root, run `cargo fmt --check`, `cargo test --locked` and `cargo clippy --locked --all-targets -- -Dwarnings`. At the project root, run the Python suite with and without the extension. This local web build passed 130 tests per configuration on Linux with one Windows-only skip. All three Rust tests passed. The earlier 0.11.1 packages do not include these changes.
+From the repository root, run `cargo fmt --check`, `cargo test --locked` and `cargo clippy --locked --all-targets -- -Dwarnings`. At the project root, run the Python suite with and without the extension. Compare the results of both runs and check which platform-specific tests were skipped. The earlier 0.11.1 packages do not include these changes.
 
 ## Validation and limits
 

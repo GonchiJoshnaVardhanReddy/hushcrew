@@ -146,8 +146,9 @@ Role IDs are `chief`, `triage`, `analyst`, `lead`, `access`, `evidence`, `qualit
 | configure | Appointment `id`, `format` from `state.formats` and `tools` from `state.eligibleTools[role]`. Updates the shared role policy version. |
 | modelOverride | Appointment `id` and `model` from the current provider, or empty to restore the default. |
 | remember | Appointment `id`, `scope` matching an eligible workflow or `All workflows`, `text` (600), optional `pinned`, `expires` and participating case `source`. |
+| reviseNote | Web owner only. Supply current workspace `rev`, appointment `id`, existing `lesson` ID, `scope`, `text` (600), optional `pinned` and `expires`. Omitting priority or expiry clears it. The server retains the original case and rejects a supplied `source`. Approval creates a new ID with `replaces` and, for linked notes, the current zero-based `sourceVersion`. |
 | forget | Appointment `id` and `lesson` ID. Removes a private note. |
-| clearContext | Appointment `id` and `case` ID. Clears the working window only. |
+| clearContext | Appointment `id` and `case` ID. Clears the working window and older extracts for the case. Approved notes stay in place. |
 
 The model context is built on each run. Working entries are the last eight per case and appointment, each capped at 800 characters. When permitted, private recall selects at most four notes after scope and expiry checks. `capacity` summarizes eligible appointments, `record` summarizes case metadata, `history` returns up to four decisions, `dates` lists up to sixteen date-like strings, `tasks` lists up to ten open follow-ups and `checklist` invokes the bundled MCP handbook with the workflow name. Extracted date-like strings do not establish validity.
 
