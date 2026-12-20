@@ -17,13 +17,13 @@ A local workspace for reviewing security alerts. Your chief assigns a specialist
 ### Windows PowerShell
 
 ```powershell
-& { $p=New-TemporaryFile -ErrorAction Stop; try { Invoke-WebRequest -UseBasicParsing 'https://raw.githubusercontent.com/GonchiJoshnaVardhanReddy/hushcrew/fa5f5f5a426ac7f6068ce27b1fbe50a661dd9b08/install.ps1' -OutFile $p.FullName -ErrorAction Stop; if ((Get-FileHash $p.FullName).Hash -ne 'd82d2b921cd2df08090d093a0ea845d4bb4f8c512c25fca42eee93a2eaf6e6b0') { throw 'Checksum mismatch' }; & ([scriptblock]::Create([IO.File]::ReadAllText($p.FullName))) } finally { Remove-Item -LiteralPath $p.FullName -Force } }
+& { $p=New-TemporaryFile -ErrorAction Stop; try { Invoke-WebRequest -UseBasicParsing 'https://raw.githubusercontent.com/GonchiJoshnaVardhanReddy/hushcrew/d2aa963f5e15998190f47b421af689babec03565/install.ps1' -OutFile $p.FullName -ErrorAction Stop; if ((Get-FileHash $p.FullName).Hash -ne '390173a81c6b2ba4db7afcdc5efcf35846953abca3aa7049319f7c1be615a68d') { throw 'Checksum mismatch' }; & ([scriptblock]::Create([IO.File]::ReadAllText($p.FullName))) } finally { Remove-Item -LiteralPath $p.FullName -Force } }
 ```
 
 ### macOS and Linux Terminal
 
 ```sh
-(set -e; p=$(mktemp); trap 'rm -f "$p"' EXIT; curl -fsSL 'https://raw.githubusercontent.com/GonchiJoshnaVardhanReddy/hushcrew/fa5f5f5a426ac7f6068ce27b1fbe50a661dd9b08/install.sh' -o "$p"; if command -v sha256sum >/dev/null; then sum=$(sha256sum < "$p"); else sum=$(shasum -a 256 < "$p"); fi; [ "${sum%% *}" = 'd302095319f8bb679d7f3a4d5c7a611a12c7463444b590655b10bbd36922c5b5' ] || { echo 'Checksum mismatch' >&2; exit 1; }; sh "$p")
+(set -e; p=$(mktemp); trap 'rm -f "$p"' EXIT; curl -fsSL 'https://raw.githubusercontent.com/GonchiJoshnaVardhanReddy/hushcrew/d2aa963f5e15998190f47b421af689babec03565/install.sh' -o "$p"; if command -v sha256sum >/dev/null; then sum=$(sha256sum < "$p"); else sum=$(shasum -a 256 < "$p"); fi; [ "${sum%% *}" = '2f97c630e687e2875fa639aa57be824008c6a17413b5275c641da49a76178ab8' ] || { echo 'Checksum mismatch' >&2; exit 1; }; sh "$p")
 ```
 
 The app opens at [127.0.0.1:8741](http://127.0.0.1:8741/). Keep the server window open. Reopen from **Hushcrew Web** in Windows Start, **Hushcrew Web.command** in your Mac’s Applications folder or `~/.local/bin/hushcrew` on Linux. [Installation, updates and removal](INSTALL.md#web-installation).
@@ -39,7 +39,7 @@ Press **Ctrl K** or **⌘ K** to find a page, case or active agent. In Inbox, pr
 | If you want to change… | Start here |
 | --- | --- |
 | Agent plans, roles, memory or task execution | [hushcrew/agents](hushcrew/agents) |
-| Rust components | [Note and case matching](rust/recall/src/lexical.rs) · [Vector scores](rust/recall/src/lib.rs) · [MCP previews](rust/recall/src/resource.rs) |
+| Rust components | [Note and case matching](rust/recall/src/lexical.rs) · [Vector scores](rust/recall/src/lib.rs) · [Review deadlines](rust/recall/src/schedule.rs) · [MCP previews](rust/recall/src/resource.rs) |
 | The browser interface | [static](static) · [TypeScript inbox](static/shift.ts) |
 | The local API | [hushcrew/web](hushcrew/web) |
 | Case protection, people or model permissions | [hushcrew/access](hushcrew/access) |
@@ -50,7 +50,7 @@ Press **Ctrl K** or **⌘ K** to find a page, case or active agent. In Inbox, pr
 | Packaging or installation | [distribution](distribution) · [Release bundles](downloads) |
 | Tests and evaluations | [tests](tests) · [tools](tools) · [Examples](examples) |
 
-Python coordinates reviews, checks permissions and talks to MCP servers. The [Rust extension](rust/recall/README.md) compares eligible note and case text, scores local embeddings and prepares large multipart MCP previews. The web installer bundles it on Windows x64, Apple Silicon and Linux x64 with glibc 2.34 or later. Other platforms retain the portable Python implementation. Use `python start.py --runtime-info` in a source checkout to see which components are available.
+Python coordinates reviews, checks permissions and talks to MCP servers. The [Rust extension](rust/recall/README.md) compares eligible note and case text, scores local embeddings, orders review deadlines and prepares large multipart MCP previews. The web installer bundles it on Windows x64, Apple Silicon and Linux x64 with glibc 2.34 or later. Other platforms retain the portable Python implementation. Use `python start.py --runtime-info` in a source checkout to see which components are available.
 
 [How agents work](documents/Agent-Engine.md) · [User guide](documents/HELP.md) · [API](documents/API.md) · [Operations](documents/OPERATIONS.md)
 
@@ -97,7 +97,7 @@ In **Settings → Create recovery copy**, save an encrypted copy of your cases, 
 
 [Operations guide](documents/OPERATIONS.md) · [Monitoring dashboard](docs/screens/Monitoring.jpg) · [Linux service template](distribution/hushcrew-watch.service)
 
-Connect a local source or verify a read-only PagerDuty connection for one service. Choose **Integrations → Start monitoring** to enable a separate process that continues after lock or window close on an awake computer. The dashboard shows queue depth, last check, overdue acknowledgments and held reviews. Use **Stop monitoring** before upgrading or uninstalling. A supervised Linux deployment needs separate setup.
+Connect a local source or verify a read-only PagerDuty connection for one service. Choose **Integrations → Start monitoring** to enable a separate process that continues after lock or window close on an awake computer. The worker can start up to ten eligible reviews per cycle, including scheduled work when no new alerts arrive. The dashboard shows queue depth, last check, overdue acknowledgments and held reviews. Use **Stop monitoring** before upgrading or uninstalling. A supervised Linux deployment needs separate setup.
 
 The desktop retries a crashed worker up to three times. In Integrations you can separately opt into Windows sign-in restart and Slack summaries for new urgent, overdue or held reviews. Review [what is stored and sent](documents/OPERATIONS.md#recovery-on-a-desktop) before enabling either option.
 

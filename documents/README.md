@@ -2,7 +2,7 @@
 
 **Web source guide · 20 December 2026**
 
-[Source map](../README.md#source-map) · [Getting started](START-HERE.md) · [Help](HELP.md) · [API](API.md) · [Operations](OPERATIONS.md) · [Rust memory scorer](../rust/recall/README.md)
+[Source map](../README.md#source-map) · [Getting started](START-HERE.md) · [Help](HELP.md) · [API](API.md) · [Operations](OPERATIONS.md) · [Rust agent runtime](../rust/recall/README.md)
 
 [Technical guide PDF from the previous layout](Hushcrew-Technical-Guide.pdf) · [Agent engine](Agent-Engine.md) · [Implementation plan PDF](Hushcrew-Implementation-Plan.pdf)
 
@@ -465,7 +465,7 @@ Skills add review guidance. Shipped plugins provide views such as workload or th
 
 ## 13. Monitoring and deadlines
 
-The worker scans authorized sources, admits new items to an encrypted queue and dispatches eligible jobs by acknowledgment deadline. A background cycle can start up to ten jobs and releases its writer lock between them.
+The worker scans authorized sources, admits new items to an encrypted queue and dispatches eligible jobs by acknowledgment deadline. A background cycle can start up to ten jobs and releases its writer lock between them. Scheduled jobs and retries can run even when the incoming queue is empty. The [deadline code](../rust/recall/src/schedule.rs) gets only timestamps and target minutes. Python checks each job’s authorization before it runs.
 
 | Priority | Acknowledgment target | Owner follow-up date |
 | --- | --- | --- |
@@ -673,7 +673,7 @@ python watch.py --health --metrics /path/to/collector/hushcrew.prom
 
 ## 19. Verification and release limits
 
-Linux passed 144 tests with one Windows-only skip in each of two runs, with and without the Rust extension. Browser, TypeScript, four-server sharing, signed test identities and desktop pipe tests passed. Memory matched 56 expected sets. A rehearsal restored 60 distinct alerts with 10 duplicates suppressed. Live model accuracy remains unmeasured.
+Linux passed 166 tests with one Windows-only skip in each of two runs, with and without the 0.3.0 Rust extension. Scheduling tests cover stable ties, permission changes, legacy time formats and stopping between due jobs. Browser, TypeScript, four-server sharing, signed test identities and desktop pipe tests passed. Memory matched 56 expected sets. A rehearsal restored 60 distinct alerts with 10 duplicates suppressed. Live model accuracy remains unmeasured.
 
 ### Historical desktop checks
 

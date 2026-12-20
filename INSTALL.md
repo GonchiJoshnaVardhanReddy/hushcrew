@@ -16,7 +16,7 @@ The command pins a specific installer revision. Setup verifies the web bundle an
 
 If the shortcut is unavailable, run the launcher inside the application folder. On macOS and Linux its name is `hushcrew`. Leave the server window open while working. Press **Ctrl+C** there to stop the web server. Background monitoring has its own stop control in Integrations.
 
-**Rust components.** Setup verifies the bundled extension on Windows x64, Apple Silicon and Linux x64 with glibc 2.34 or newer. Look for `Rust keyword matching and MCP preview verified.` in the installation output. Other targets use Python. No compiler, Ollama server or new model permission is needed for local keyword matching. [How Rust and Python share the work](rust/recall/README.md)
+**Rust components.** Setup verifies the bundled extension on Windows x64, Apple Silicon and Linux x64 with glibc 2.34 or newer. Look for `Rust keyword matching, review deadlines and MCP preview verified.` in the installation output. Other targets use Python. No compiler, Ollama server or new model permission is needed for local keyword matching. [How Rust and Python share the work](rust/recall/README.md)
 
 **Update.** After stopping all workers and the server, back up the entire workspace. Use the command from the release you want. Repeating the same command reuses that release. Once the database upgrades, avoid opening it with an older build. [Workspace locations, backups and restore steps](documents/Workspace-Access.md).
 
