@@ -15,6 +15,54 @@ from hushcrew.access import gateway
 from hushcrew.core.domain import Problem, require
 
 
+try:
+    from hushcrew_recall import resource_text as _native_text
+except ImportError:
+    _native_text = None
+
+PREVIEW_LIMIT = 12_000
+# Avoid crossing the Python/Rust boundary for a handful of small strings.
+NATIVE_PREVIEW_MIN = 65_536
+
+
+def _portable_text(parts):
+    """Keep at most the preview, while checking every part including the discarded tail."""
+    pieces = []
+    remaining = PREVIEW_LIMIT
+    truncated = False
+    for index, text in enumerate(parts):
+        if "\x00" in text:
+            raise ValueError("Invalid resource text")
+        if index:
+            if remaining:
+                pieces.append("\n")
+                remaining -= 1
+            else:
+                truncated = True
+        if len(text) > remaining:
+            truncated = True
+        if remaining:
+            pieces.append(text[:remaining])
+            remaining -= min(remaining, len(text))
+    return "".join(pieces), truncated
+
+
+def resource_preview(parts):
+    """Validate the entire response and keep a bounded, character-based preview."""
+    size = sum(map(len, parts)) + max(0, len(parts) - 1)
+    if len(parts) == 1 or size <= PREVIEW_LIMIT:
+        text = parts[0] if len(parts) == 1 else "\n".join(parts)
+        require("\x00" not in text, "Invalid resource text.")
+        return text[:PREVIEW_LIMIT], size > PREVIEW_LIMIT
+    # Avoid materializing UTF-8 copies of large Python Unicode strings.
+    try:
+        if _native_text is not None and size >= NATIVE_PREVIEW_MIN and all(map(str.isascii, parts)):
+            return _native_text(parts)
+        return _portable_text(parts)
+    except ValueError:
+        raise Problem("Invalid resource text.") from None
+
+
 def endpoint(raw):
     try:
         url = httpx.URL(raw)
@@ -125,9 +173,8 @@ async def catalog(streams, selection, connector, expected):
                 str(c.uri) == selection and isinstance(getattr(c, "text", None), str)
                 and text_type(c.mimeType) == item["media"] for c in response.contents),
                 "Unexpected MCP content.")
-            body = "\n".join(c.text for c in response.contents)
-            require("\x00" not in body, "Invalid resource text.")
-            return {"name":item["name"], "text":body[:12000], "truncated":len(body)>12000}
+            text, truncated = resource_preview([c.text for c in response.contents])
+            return {"name": item["name"], "text": text, "truncated": truncated}
         if server.capabilities.tools:
             tools = [t.name[:100] for t in (await session.list_tools()).tools[:100]]
         return dict(resources=resources, tools=tools, server=server.serverInfo.name[:120])

@@ -2,9 +2,11 @@
 from collections import Counter
 from datetime import datetime, timezone
 from hashlib import sha256
+from itertools import islice
 from math import sqrt
 import re
 
+from hushcrew.access import case_access
 from hushcrew.core.domain import CLOSED, log, require
 
 # Narrow vocabulary reduces accidental matches from common report language.
@@ -21,6 +23,15 @@ STOP = set("the and for are with from this that have has who all review case rep
            "quarterly monthly annual check note notes should must will needs need was were please".split())
 
 
+# Python owns the vocabulary. Pass a read-only copy once, never case data.
+try:
+    from hushcrew_recall import Lexicon
+except ImportError:
+    _lexicon = None
+else:
+    _lexicon = Lexicon({**ALIASES, **dict.fromkeys(STOP, "")})
+
+
 def vector(text):
     # Sparse, normalized term vectors with binary term frequency.
     return {ALIASES.get(w, w) for w in re.findall(r"\w{3,}", text.casefold()) if w not in STOP}
@@ -28,6 +39,24 @@ def vector(text):
 
 def similarity(left, right):
     return len(left & right) / sqrt(len(left)*len(right)) if left and right else 0.0
+
+
+def lexical_scores(query, texts):
+    """Yield (shared terms, similarity) in input order, using bounded native batches."""
+    native = _lexicon if len(query) <= 32768 and query.isascii() else None
+    terms = None
+    for offset in range(0, len(texts), 64):
+        batch = texts[offset:offset + 64]
+        if native is not None and all(len(t) <= 2048 and t.isascii() for t in batch):
+            yield from native.scores(query, batch)
+            continue
+        # Keep Python's Unicode casefold and word boundaries exactly, including mixed batches.
+        if terms is None:
+            terms = vector(query)
+        for text in batch:
+            row = vector(text)
+            common = len(terms & row)
+            yield common, common / sqrt(len(terms) * len(row)) if common else 0.0
 
 
 def conflict(left, right):
@@ -80,16 +109,19 @@ def inspect_output(case, text):
 
 def related(state, case):
     """Suggest existing cases by shared source and subject. Never merge or copy evidence."""
-    tokens = vector(case["title"])
-    if not tokens:
+    if not case_access.standard(case):
         return []
-    same = [c for c in state["cases"] if c["id"]!=case["id"] and c["group"]==case["group"]
-            and ((case.get("feed") and case.get("feed")==c.get("feed")) or
-                 (not case.get("feed") and c["source"].strip().casefold()==case["source"].strip().casefold()))]
+    feed = case.get("feed")
+    source = case["source"].strip().casefold() if not feed else None
+    matching = (c for c in state["cases"]
+                if c["id"] != case["id"] and c["group"] == case["group"]
+                and (c.get("feed") == feed if feed else c["source"].strip().casefold() == source))
+    # Preserve the 500-case scan limit. Filter before passing any title to a scorer.
+    candidates = [c for c in islice(matching, 500) if case_access.shareable_source(c)]
     links = []
-    for other in same[:500]:
-        previous = vector(other["title"])
-        if len(previous & tokens)>=2 and similarity(previous,tokens)>=.65:
+    scores = lexical_scores(case["title"], [c["title"] for c in candidates])
+    for other, (common, score) in zip(candidates, scores, strict=True):
+        if common >= 2 and score >= .65:
             links.append(other["id"])
             if len(links)==3:
                 break

@@ -25,8 +25,11 @@ if __name__ == "__main__":
     if sys.version_info < (3,11):
         sys.exit("Use Python 3.12.")
     if sys.argv[1:] == ["--runtime-info"]:
-        from hushcrew.agents.memory import scorer_name
-        print("Memory scorer:", scorer_name())
+        from hushcrew.agents import intelligence, memory
+        from hushcrew.integrations import connectors
+        print("Memory scorer:", memory.scorer_name())
+        print("Note and case matching:", "Rust + Python" if intelligence._lexicon is not None else "Python")
+        print("MCP text handling:", "Rust + Python" if connectors._native_text is not None else "Python")
         print("Local embeddings configured:", "yes" if os.getenv("HUSHCREW_LOCAL_EMBEDDINGS", "").strip() else "no")
     elif "--check-idle" in sys.argv:
         from hushcrew.operations.watch import Busy,mutex

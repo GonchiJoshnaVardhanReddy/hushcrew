@@ -44,7 +44,7 @@ def main():
     if memory._native_scores:
         measure("Rust / hushcrew-recall", lambda: memory._native_scores(body, 64))
     else:
-        print("Native comparison unavailable. Install ./native/recall to include it.")
+        print("Native comparison unavailable. Install ./rust/recall to include it.")
 
 
 if __name__ == "__main__":

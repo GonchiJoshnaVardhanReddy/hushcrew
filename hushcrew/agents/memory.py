@@ -210,14 +210,16 @@ def keywords(content):
 def recall(agent, case, question="", scores=None):
     """Scope first, then prioritize pinned notes, explicit matches and recent approvals."""
     ensure_agent(agent)
-    terms = intelligence.vector(" ".join([case["title"], case["group"], case["notes"], question]))
+    query = " ".join([case["title"], case["group"], case["notes"], question])
+    if not agent["lessons"]:
+        return []
+    today = now()[:10]
+    eligible = [note for note in agent["lessons"]
+                if (not note.get("expires") or note["expires"] > today)
+                and note["scope"] in ("All workflows", case["group"])]
+    matches = intelligence.lexical_scores(query, [note["text"] for note in eligible])
     ranked = []
-    for index, note in enumerate(agent["lessons"]):
-        if note.get("expires") and note["expires"]<=now()[:10]:
-            continue
-        if note["scope"] not in ("All workflows", case["group"]):
-            continue
-        overlap = intelligence.similarity(terms, intelligence.vector(note["text"]))
+    for index, (note, (_, overlap)) in enumerate(zip(eligible, matches, strict=True)):
         semantic = (scores or {}).get(note.get("id"),0)
         if semantic >= .72:
             overlap = .4*overlap + .6*semantic

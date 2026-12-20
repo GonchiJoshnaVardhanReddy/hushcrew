@@ -111,7 +111,7 @@ def native_wheel(app):
         tag = "linux_x86_64"
     else:
         return None
-    wheel = app/"wheels"/f"hushcrew_recall-0.1.0-cp311-abi3-{tag}.whl"
+    wheel = app/"wheels"/f"hushcrew_recall-0.2.0-cp311-abi3-{tag}.whl"
     if not wheel.is_file() or linked(wheel):
         raise RuntimeError(f"Missing native memory module for {tag}")
     return wheel
@@ -134,13 +134,20 @@ for line in Path('requirements.txt').read_text().splitlines():
 import mcp, jwt
 from hushcrew.web import app
 from hushcrew.operations import watch
-from hushcrew.agents import memory
+from hushcrew.agents import intelligence, memory
+from hushcrew.integrations import connectors
 
 if sys.argv[1] == "native":
     import hushcrew_recall as native
     if (memory._native_scores is not native.cosine_scores or
             native.cosine_scores(b'{"embeddings":[[1],[1]]}', 1) != [1.0]):
         raise RuntimeError('Rust memory check failed')
+    if (not isinstance(intelligence._lexicon, native.Lexicon) or
+            list(intelligence.lexical_scores('supplier', ['vendor'])) != [(1, 1.0)] or
+            connectors._native_text is not native.resource_text or
+            connectors.resource_preview(['z' * 65536, 'tail']) != ('z' * 12000, True)):
+        raise RuntimeError('Rust matching or resource check failed')
+    print('Rust keyword matching and MCP preview verified.')
 print('Memory scorer:', memory.scorer_name())
 """
     mode = "native" if native_wheel(release/"app") else "portable"

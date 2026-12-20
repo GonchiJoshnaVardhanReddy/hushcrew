@@ -264,8 +264,7 @@ async def route_case(s, key, data, *, feed=None, token=None):
     _, run_id = await runtime.perform(s, key, case, active(s, "chief"), "Assignment", infer,
                                       extra={"recommendation": role})
     assignment(s, case, role, method, run_id)
-    case["related"] = ([i for i in intelligence.related(s,case) if case_access.reusable(s, i)]
-                       if case_access.standard(case) else [])
+    case["related"] = intelligence.related(s, case)
     s["cases"].insert(0,case)
     if not feed and s["studio"].get("continuous") and data.get("auto",True):
         case["continuous"]=s["studio"]["continuous"]

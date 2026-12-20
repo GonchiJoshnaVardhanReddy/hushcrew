@@ -141,10 +141,15 @@ def allows(case, provider):
             or (case.get("protection") == "Local" and provider == "ollama"))
 
 
+def shareable_source(case):
+    """Only these titles may participate in comparisons across cases."""
+    return standard(case) and case.get("sharing") != "Owner"
+
+
 def reusable(state, source, target=None):
     if not source:
         return False
-    return source == target or any(c["id"] == source and standard(c) and c.get("sharing") != "Owner"
+    return source == target or any(c["id"] == source and shareable_source(c)
                                    for c in state["cases"])
 
 
