@@ -9,6 +9,11 @@ on:
       - 'hushcrew/operations/watch.py'
       - 'tests/test_watch.py'
       - 'hushcrew/agents/memory.py'
+      - 'hushcrew/agents/verification.py'
+      - 'hushcrew/agents/runtime.py'
+      - 'hushcrew/agents/planning.py'
+      - 'tests/test_verification.py'
+      - 'tests/rehearse.py'
       - 'hushcrew/agents/note_index.py'
       - 'tests/test_note_index.py'
       - 'tests/test_agent_runtime.py'
@@ -53,6 +58,9 @@ jobs:
       - name: Run all tests with the Rust extension
         if: runner.os == 'Linux'
         run: python -m unittest discover -s tests
+      - name: Replay a queue and restore its review checkpoints
+        if: runner.os == 'Linux'
+        run: python tests/rehearse.py
       - name: Test native integrations
         if: runner.os != 'Linux'
         run: |
@@ -61,6 +69,7 @@ jobs:
           python -m unittest discover -s tests -p test_mcp_stream.py
           python -m unittest discover -s tests -p test_native_runtime.py
           python -m unittest discover -s tests -p test_note_index.py
+          python -m unittest discover -s tests -p test_verification.py
           python -m unittest discover -s tests -p test_watch.py -k schedule_batch
       - name: Benchmark local processing
         run: python -m tools.benchmark_runtime

@@ -134,3 +134,10 @@ dialog::backdrop{background:#0b133836;backdrop-filter:blur(7px)}
 .model-fields label,.model-fields select{min-width:0;width:100%}
 #permission-impact{background:var(--wash);padding:12px;border-radius:12px;margin:0}
 @media(max-width:560px){.model-fields{grid-template-columns:minmax(0,1fr)}}
+
+.review-checks ul{margin:0;padding-left:18px;line-height:1.55;font-size:13px}
+.review-checks li+li{margin-top:6px}
+.review-checks .trace{margin-top:12px}
+.finding{padding:14px 0;border-top:1px solid var(--line);overflow-wrap:anywhere}
+.finding p{font-weight:600;margin:6px 0}
+.finding blockquote{margin:10px 0;background:var(--wash);color:var(--soft);border-inline-start:3px solid var(--blue);padding:10px 12px;white-space:pre-wrap;line-height:1.55;font-size:13px}

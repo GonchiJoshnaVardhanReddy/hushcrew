@@ -11,7 +11,7 @@ from unittest.mock import patch
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from hushcrew.integrations import alerts
 from hushcrew.core import domain
-from hushcrew.agents import memory
+from hushcrew.agents import memory, verification
 from hushcrew.core import recovery
 from hushcrew.core import vault
 from hushcrew.operations import watch
@@ -42,7 +42,10 @@ async def exercise(count=60):
         elapsed=monotonic()-start
         s=vault.load(key)
         assert len(s["cases"])==len({c["alertKey"] for c in s["cases"]})==count
-        assert all(c["opinions"] and c["work"] for c in s["cases"])
+        assert all([len(c[k]) for k in ("work", "opinions", "messages", "followups")] == [1, 1, 1, 2]
+                   for c in s["cases"])
+        assert all(c["opinions"][0]["sourceOnly"] and not c.get("signoffs") for c in s["cases"])
+        assert all(verification.current(c, item) for c in s["cases"] for item in verification.stages(c))
         assert not watch.config(s)["queue"]
         copy=recovery.snapshot(key)
         start=monotonic()
@@ -52,6 +55,8 @@ async def exercise(count=60):
             # Case content survives. Job authorizations must never return with a backup.
             expected = [{k: v for k, v in c.items() if k != "watchJob"} for c in s["cases"]]
             assert state["cases"] == expected
+            assert all(verification.current(c, item) for c in state["cases"] for item in verification.stages(c))
+            assert all(len(r["blockers"]) == 4 for r in verification.owner_checks(state).values())
             assert not watch.running(state) and not watch.enabled(state)
             print(json.dumps(dict(unique=count,duplicates=10,cycles=n+2,review_seconds=round(elapsed,2),
                 restore_seconds=round(monotonic()-start,2),copy_bytes=copy.stat().st_size)))

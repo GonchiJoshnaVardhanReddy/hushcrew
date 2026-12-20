@@ -100,6 +100,8 @@ def exercise(url):
             submit("create")
             get(".case-tabs").wait_for()
             inspect("case")
+            get(".review-checks").get_by_text("Brief needs your grade.").wait_for()
+            get(".second h3").filter(has_text="Independent review").first.wait_for()
             with tab.expect_download() as download:
                 action("export")
             projection=json.loads(download.value.path().read_text())

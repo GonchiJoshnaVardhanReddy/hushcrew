@@ -21,12 +21,12 @@ from hushcrew.integrations import alerts
 from hushcrew.access import gateway
 from hushcrew.access import boundaries
 from hushcrew.access import case_access
-from hushcrew.agents import memory
+from hushcrew.agents import memory, planning, verification
 from hushcrew.integrations import notifications
 from hushcrew.core import recovery
 from hushcrew.operations import signin
 from hushcrew.core import vault
-from hushcrew.core.domain import CLOSED, Problem, field, log, now, require, uid
+from hushcrew.core.domain import CLOSED, GROUPS, Problem, active, field, log, now, require, uid
 from hushcrew.core.workspace import workspace_dir
 
 try:
@@ -300,12 +300,29 @@ def enrolled(s,c):
     return bool(c.get("continuous")) and c["continuous"]==s["studio"].get("continuous")
 
 
+def review_policy(state, case):
+    """A saved job may only resume under the same evidence, grants and spending limits."""
+    from hushcrew.access import model_policy
+    roles = ["chief", *GROUPS[case["group"]]]
+    return verification.digest([
+        verification.source_key(case), case["protection"], case.get("sharing", "Delegatable"),
+        case["agent"], active(state, "chief")["id"], alerts.binding(state), model_policy.settings(state),
+        [(r, state["policies"][r], state["caps"][r]) for r in roles],
+        state["limit"], state.get("allocation"), sorted(state["installed"]),
+    ])
+
+
+def hold(state, case, reason):
+    case["watchJob"].update(held=True, holdReason=reason)
+    case["automation"] = "Paused"
+    log(state, "Review held for operator", f"SEC-{case['number']:03} · {reason}")
+
+
 async def continuous_review(s,key,c):
     """Persist a single owner-authorized review before calling any provider."""
-    from hushcrew.agents import planning
     version=c.get("evidenceVersion",0)
     planning.owner_checks(s,c)
-    c.update(automation="Assigned",watchJob=dict(principal=gateway.current(),spaceId=boundaries.workspace(s),sourceCase=c["id"],attempts=0,next=0,scope=alerts.binding(s),
+    c.update(automation="Assigned",watchJob=dict(reviewPolicy=review_policy(s,c),principal=gateway.current(),spaceId=boundaries.workspace(s),sourceCase=c["id"],attempts=0,next=0,scope=alerts.binding(s),
              agent=c["agent"],version=version,held=False,continuous=c["continuous"],
              prior=c["work"][-1]["id"] if c["work"] else None))
     await run_job(s,key,c,time.time())
@@ -326,7 +343,7 @@ def schedule(s,c,data):
     at=data.get("at")
     require(type(at) is int and time.time()<at<=time.time()+90*86400,
             "Choose a future time within 90 days.")
-    c.update(automation="Assigned",watchJob=dict(principal=gateway.current(),spaceId=boundaries.workspace(s),sourceCase=c["id"],scheduled=at,next=at,attempts=0,
+    c.update(automation="Assigned",watchJob=dict(reviewPolicy=review_policy(s,c),principal=gateway.current(),spaceId=boundaries.workspace(s),sourceCase=c["id"],scheduled=at,next=at,attempts=0,
         generation=config(s)["generation"],agent=c["agent"],scope=alerts.binding(s),
         version=c.get("evidenceVersion",0),held=False))
     log(s,"Review scheduled",c["id"])
@@ -335,6 +352,8 @@ def schedule(s,c,data):
 def retryable(s,c):
     job=c.get("watchJob")
     if not job or not gateway.owner(job.get("principal")) or job.get("spaceId") != boundaries.workspace(s) or job.get("sourceCase") != c["id"]:
+        return False
+    if job.get("reviewPolicy") != review_policy(s, c):
         return False
     if c["state"] in CLOSED or c.get("automation") not in ("Assigned","Paused"):
         return False
@@ -365,13 +384,15 @@ async def run_job(s,key,c,clock):
         log(s, "Review held by model access", f"SEC-{c['number']:03}")
         vault.save(s, key)
         return
+    if not planning.within_budget(s, c):
+        hold(s, c, "Check the remaining workspace, role and API budgets before resuming.")
+        vault.save(s, key)
+        return
     if job["attempts"]>=3:
-        job["held"]=True
-        c["automation"]="Paused"
+        hold(s, c, "Retry limit reached. Review the case before resuming.")
         vault.save(s,key)
         return
     if job.get("scheduled") and not job["attempts"]:
-        from hushcrew.agents import planning
         planning.owner_checks(s,c)
     job["attempts"]+=1
     job["next"]=clock+60*2**(job["attempts"]-1)
@@ -409,6 +430,15 @@ async def dispatch(s,key,clock):
     queue=config(s).get("queue",[])
     existing={c.get("alertKey") for c in s["cases"]}
     queue[:]=[e for e in queue if e["row"][1] not in existing]
+    changed = False
+    for case in s["cases"]:
+        job = case.get("watchJob")
+        if (job and not job.get("held") and case.get("automation") in ("Assigned", "Paused")
+                and case["state"] not in CLOSED and not retryable(s, case)):
+            hold(s, case, "Evidence, assignment or authorization changed. Check the case before resuming.")
+            changed = True
+    if changed:
+        vault.save(s, key)
     jobs = list(ready_jobs(s, clock))
     times = [(c.get("received", c["created"]), SLA[c["priority"]]) for c in jobs]
     # The waiting queue is already in deadline order. On ties, retry existing work first.
@@ -428,7 +458,7 @@ async def dispatch(s,key,clock):
         await app.route_case(s,key,data,feed=kind,token=token)
         c=s["cases"][0]
         queue.remove(item)
-        c.update(received=item["received"],automation="Assigned",watchJob=dict(principal=gateway.current(),spaceId=boundaries.workspace(s),sourceCase=c["id"],attempts=0,next=0,scope=item["scope"],
+        c.update(received=item["received"],automation="Assigned",watchJob=dict(reviewPolicy=review_policy(s,c),principal=gateway.current(),spaceId=boundaries.workspace(s),sourceCase=c["id"],attempts=0,next=0,scope=item["scope"],
                  agent=c["agent"],version=0,held=False))
     else:
         c = jobs[index]

@@ -315,12 +315,13 @@ function caseView(){
       ${c.related.map(workflowCase).filter(Boolean).map(x=>btn("case",caseNumber(x)+" · "+x.title,"","bare",x.id)).join("")}</section>`:""}
     ${caseNavigation(c)}
     ${workPanel(c)}
-    ${signoffs.length?`<section class="card"><div class="bar"><h2>Human decisions</h2></div>${signoffs.map(x=>`<article class="record"><b>${safe(x.outcome)} · ${safe(x.by)}</b><p>${safe(x.detail)} · ${safe(x.evidence)}</p><small>Recorded by ${safe(x.recordedBy)} · ${when(x.at)}</small></article>`).join("")}</section>`:""}</div>
+    ${signoffs.length?`<section class="card"><div class="bar"><h2>Human decisions</h2></div>${signoffs.map(x=>`<article class="record"><b>${safe(x.outcome)} · ${safe(x.by)}</b><p>${safe(x.detail)} · ${safe(x.evidence)}</p><small>Recorded by ${safe(x.recordedBy)} · ${when(x.at)}${Number.isInteger(x.evidenceVersion)?" · Evidence v"+(x.evidenceVersion+1):""}${x.checkedClaims?.length?" · "+x.checkedClaims.length+" findings checked":""}</small></article>`).join("")}</section>`:""}</div>
     <div class="stack"><section class="card"><div class="bar"><h2>Case owner</h2></div><div class="pad">
     <b>${safe(c.owner)}</b><small>Assigned to ${safe(a.name)} · ${nameOf(a.role)}</small>
     <div class="actions">${closed(c)?btn("reopen","Reopen","RotateCcw"):pending?'<small>Review the brief to continue.</small>':btn("resolve","Record decision","BadgeCheck")}</div>
     ${state.protectionVersion?caseControls(c):""}</div></section>
     ${c.feed&&c.feed!=="sample"&&!closed(c)?`<div class="card pad">${c.acknowledged?"Acknowledged by "+safe(c.acknowledged.by):btn("acknowledge","Acknowledge alert","","secondary",c.id)}</div>`:""}
+    ${verificationCard(c)}
     ${planCard(c)}
     <section class="card"><div class="bar"><h2>Assignments</h2>${!closed(c)&&!pending?btn("assign","Change","","bare"):""}</div>
     ${c.decisions.slice().reverse().map(x=>record(x,"decisions")).join("")}</section></div></div>`;
@@ -427,8 +428,11 @@ function catalogDialog(){
     ${attachment?btn("backCase","Back to case","ArrowLeft","bare"):""}`);
 }
 function decisionFields(outcome){
-  return outcome==="Risk accepted"?input("detail","Expiry date","","",10,'type="date"'):
-    input("detail",outcome==="Verified"?"Reviewed release or assessed state":"Next review step","", "",200);
+  if(outcome==="Risk accepted")return input("detail","Expiry date","","",10,'type="date"');
+  const report=state.verification?.[activeID];
+  const confirm=outcome==="Verified"&&report?.checks.length;
+  return input("detail",outcome==="Verified"?"Reviewed release or assessed state":"Next review step","", "",200)+
+    (confirm?`<h3>Check the cited evidence</h3><p>Confirm each finding only if the passage supports it. If a claim is disputed, choose Needs work.</p>${findingRows(report,true)}`:"");
 }
 function manage(){
   dialog("Choose your model",connections());
@@ -584,7 +588,9 @@ async function click(action,id,origin) {
       <div id="lesson-field"></div>
       <small>Each grade is final. Grading keeps the current agent assigned.</small>${send("Record review","Check")}</form>`); break;
     case "resolve": dialog("Record a human decision",`<form data-form="resolve">
-      ${select("outcome","Decision",["Needs work","Inconclusive","Verified","Risk accepted"])}
+      ${state.verification?.[c.id]?.blockers.length?
+        select("outcome","Decision",["Needs work","Inconclusive","Risk accepted"])+"<small>Complete the verification checklist before choosing Verified.</small>":
+        select("outcome","Decision",["Needs work","Inconclusive","Verified","Risk accepted"])}
       ${input("signer","Human reviewer","Person who made this decision")}
       <div id="decision-extra">${decisionFields("Needs work")}</div>
       ${area("evidence","Decision and evidence reference","Dated review record or sign-off reference")}
@@ -710,6 +716,7 @@ async function submit(form) {
     case "review": case "resolve": case "assign": case "amend":{
       const proposals=state.rules.length;
       const [kind,item]=(form.dataset.id||"").split(".");
+      if(action==="resolve"&&data.outcome==="Verified")data.checkedClaims=new FormData(form).getAll("checkedClaims");
       await post(action,{...data,kind,item,id:activeID,saveLesson:!!data.saveLesson});panel.close();render();
       if(state.rules.length>proposals)tell("New suggestion ready in Learning.");break;
     }

@@ -146,6 +146,7 @@ function traceBody(r) {
   const notes=r.notes.map(id=>a.lessons.find(n=>n.id===id)?.text || "Note removed");
   return `<div class="inline">${bot(a.role)}<div><strong>${safe(r.agentName||a.name)} · ${safe(r.kind)}</strong>
     <small>${safe(r.status)} · ${when(r.at)}</small></div></div>
+    ${r.sourceOnly?"<p>Independent assessment · This reviewer received the current source without the specialist’s draft or agent memory.</p>":""}
     ${evidenceTrace(r,a)}<dl><dt>Identity</dt><dd>${r.identityVersion?"v"+r.identityVersion:"Earlier release"}</dd><dt>Source</dt><dd>${safe(r.model||"Local rules")}</dd>
       <dt>Model use</dt><dd>${r.calls} requests · ${r.tokens} reported tokens</dd>
       <dt>Recall</dt><dd>${safe(r.retrieval||"Earlier run")}</dd><dt>Context</dt><dd>${r.working} recent entries · ${r.notes.length} approved notes</dd>
@@ -197,21 +198,46 @@ function followupList(c){
   </section>`;
 }
 
+function verificationCard(c) {
+  const report = state.verification?.[c.id];
+  if(!report || closed(c)) return "";
+  const {blockers, checks} = report;
+  const held = c.watchJob?.held && c.watchJob.holdReason;
+  return `<section class="card review-checks">
+    <div class="bar"><h2>Verification</h2><small>Evidence v${(c.evidenceVersion||0)+1}</small></div>
+    <div class="pad">
+      ${held?`<p role="status">${safe(held)}</p>`:""}
+      ${blockers.length?`<ul>${blockers.map(line=>`<li>${safe(line)}</li>`).join("")}</ul>`:
+        `<p>Ready for your decision. ${checks.length?"Compare each finding with its cited evidence before verification.":"Check the original evidence before signing."}</p>`}
+      ${checks.length?`<details class="trace"><summary>Compare findings with evidence (${checks.length})</summary>
+        ${findingRows(report, false)}</details>`:""}
+    </div>
+  </section>`;
+}
+
+function findingRows(report, confirm) {
+  return report.checks.map(row=>`<div class="finding">
+    <small>${safe(row.stage)}</small><p>${safe(row.text)}</p>
+    ${row.refs.map(ref=>`<blockquote><b>[${safe(ref)}]</b> ${safe(report.passages[ref])}</blockquote>`).join("")}
+    ${confirm?`<label class="check"><input type="checkbox" name="checkedClaims" value="${safe(row.id)}" required>I checked this finding against the source.</label>`:""}
+  </div>`).join("");
+}
+
 function workPanel(c) {
   if(caseTab==="discussion")return caseRoom(c);
   if(caseTab==="followups")return followupList(c);
   if(caseTab==="trace")return `<section class="card">${executionList(state.runs.filter(r=>r.case===c.id))}</section>`;
   const last=c.work.at(-1);
   const ready=!closed(c)&&(!last||last.grade);
-  const canRun=!closed(c)&&(!last||!last.grade||last.grade.verdict!=="correct"||c.state==="Assigned");
   const hasHandoff=last&&c.messages.some(m=>m.handoff===last.id);
-  const canResume=last&&!last.grade&&c.opinions.some(o=>o.draft===last.id);
-  const teamButton = canRun&&(!hasHandoff||last.grade)?
+  const resumeDraft=last&&(!last.grade||(last.grade.verdict==="correct"&&c.state==="Ready"&&last.checkpoint));
+  const canResume=resumeDraft&&c.opinions.some(o=>o.draft===last.id);
+  const teamButton = !closed(c)&&(!hasHandoff||!resumeDraft)?
     `<div class="review-launch">
       ${c.watchJob?.scheduled?btn("cancelSchedule","Cancel scheduled review · "+when(c.watchJob.next*1000),"","secondary"):
         state.operations?.enabled&&!c.feed&&!last&&!c.watchJob&&c.decisions.length===1?btn("schedule","Schedule review","","secondary"):""}
       ${btn("teamReview",canResume?"Finish team handoff":"Run team review","Workflow","primary")}
-      <small>Specialist → second reviewer → chief. ${guidedMode()?"Uses local checklists.":"Up to three model requests. Completed steps are saved."}</small>
+      <small>Two roles assess the source separately. The chief compares both reviews. ${guidedMode()?"Uses local checklists.":"Up to three model requests. Completed steps are saved."}</small>
     </div>`:"";
   const drafts=c.work.slice().reverse().map(item=>{
     const peer=c.opinions.find(o=>o.draft===item.id);
@@ -219,10 +245,10 @@ function workPanel(c) {
     const current=(item.evidenceVersion||0)===(c.evidenceVersion||0);
     const askPeer=!closed(c)&&item===last&&!peer&&current;
     return `<div class="draft">${!current?badge("Earlier evidence"):""}${record(item,"work")}
-      ${peer?`<div class="second"><h3>Second opinion</h3>${record(peer,"opinions")}</div>`:""}
+      ${peer?`<div class="second"><h3>${peer.sourceOnly?"Independent review":"Second opinion"}</h3>${record(peer,"opinions")}</div>`:""}
       ${handoff?`<div class="second handoff"><h3>Chief’s handoff</h3>${record(handoff,"messages")}</div>`:""}
       ${askPeer?`<div class="peer">${btn("peer","Get a second opinion","UsersRound")}
-        <small>Another qualified role reviews this draft. ${guidedMode()?"Local checklist.":"Uses one model request."}</small></div>`:""}
+        <small>A different role sees the source without the draft, earlier conversations or saved notes. ${guidedMode()?"Local checklist.":"Uses one model request."}</small></div>`:""}
     </div>`;
   });
   return `<section class="card"><div class="bar"><h2>Specialist briefs</h2>${btn("agent",agent(c.agent).name,"Bot","bare",c.agent)}</div>

@@ -26,7 +26,7 @@ from hushcrew.integrations import connectors
 from hushcrew.integrations import providers
 from hushcrew.agents import memory, note_index
 from hushcrew.agents import intelligence
-from hushcrew.agents import runtime
+from hushcrew.agents import planning, runtime, verification
 from hushcrew.core import vault
 from hushcrew.operations import watch
 from hushcrew.integrations import notifications
@@ -273,30 +273,31 @@ async def route_case(s, key, data, *, feed=None, token=None):
 
 
 async def team_review(s,key,case):
-    """Checkpoint each completed stage so retries resume from the same ungraded brief."""
+    """Resume saved work for the same evidence, including a brief graded during a pause."""
     require(case["state"] not in CLOSED, "Reopen this case first.")
-    last = case["work"][-1] if case["work"] else None
-    if last and last["grade"]:
-        require(last["grade"]["verdict"] != "correct" or case["state"]=="Assigned",
-                "This brief already passed review. Add evidence to start again.")
+    last, _, handoff = verification.stages(case)
+    accepted = last and (last.get("grade") or {}).get("verdict") == "correct"
+    resume = accepted and case["state"] == "Ready" and verification.current(case, last)
+    require(not (resume and handoff), "This draft already has a team handoff.")
     payload = {"id":case["id"]}
-    if not last or last["grade"]:
+    # Persist with the first reservation or completed step. A denied request changes nothing.
+    case["teamRequired"] = True
+    if not last or (last["grade"] and not resume):
         await case_action(s,key,"draft",payload)
         vault.save(s,key)
-        last = case["work"][-1]
-    require(not any(m.get("handoff")==last["id"] for m in case["messages"]),
-            "This draft already has a team handoff.")
-    peer = next((o for o in case["opinions"] if o["draft"]==last["id"]), None)
+    last, peer, handoff = verification.stages(case)
+    require(not handoff, "This draft already has a team handoff.")
     if not peer:
         await case_action(s,key,"peer",payload)
         vault.save(s,key)
         peer=case["opinions"][-1]
     chief = active(s,"chief")
     text, run_id = await runtime.perform(s,key,case,chief,"Chief handoff",infer,
-        extra={"specialistBrief":last["text"],"secondOpinion":peer["text"]})
+        extra=verification.comparison(s, case))
     memory.remember(chief,case,"Team handoff",text)
-    case["messages"].append(dict(id=uid(),author=chief["id"],handoff=last["id"],
-        text=text,method=memory.selected_model(s,chief) or "Guided handoff",grade=None,run=run_id,at=now()))
+    case["messages"].append(verification.checkpoint(case, dict(
+        id=uid(), author=chief["id"], handoff=last["id"], peer=peer["id"], text=text,
+        method=memory.selected_model(s,chief) or "Guided handoff", grade=None, run=run_id, at=now())))
     log(s,chief["id"]+" completed a team handoff",case["id"])
 
 
@@ -315,6 +316,9 @@ async def case_action(s,key,action,data):
         await team_review(s,key,case)
         if case.get("automation")=="Paused":
             case["automation"]="Ready for human review"
+            if case.get("watchJob"):
+                case["watchJob"]["held"] = False
+                case["watchJob"].pop("holdReason", None)
             bridge.add_turn(active(s,"chief"),case["title"],"Resumed team handoff ready for human review.","Team review",case["id"])
     elif action=="review":
         review(s,case,data)
@@ -333,7 +337,6 @@ async def case_action(s,key,action,data):
             return await watch.continuous_review(s,key,case)
     elif action=="planTasks":
         require(case["state"] not in CLOSED,"Reopen the case first.")
-        from hushcrew.agents import planning
         await planning.add_tasks(s,key,case,infer)
     elif action in ("task", "toggleTask","dismissSuggestion"):
         runtime.change_task(s,case,data,action)
@@ -355,16 +358,13 @@ async def case_action(s,key,action,data):
         require(not any(o["draft"]==latest["id"] for o in case["opinions"]),
                 "This draft already has a second opinion.")
         author = pick(s["agents"], latest["author"])
-        candidates = [r for r in GROUPS[case["group"]] if r!=author["role"]]
-        role = max(candidates, key=lambda r: (active(s,r) or {}).get("score", 0))
-        if case.get("feed") and case["priority"]=="Urgent" and "analyst" in candidates:
-            role="analyst"
+        role = planning.peer_role(s, case, author)
         peer = active(s,role) or hire(s,role,"Second opinion requested by "+active(s,"chief")["name"])
-        text, run_id = await runtime.perform(s,key,case,peer,"Second opinion",infer,
-            extra={"draftForReview":latest["text"]})
+        text, run_id = await runtime.perform(s,key,case,peer,"Second opinion",infer)
         memory.remember(peer, case, "Second opinion",text)
-        case["opinions"].append(dict(id=uid(),author=peer["id"],draft=latest["id"],
-            text=text,method=memory.selected_model(s,peer) or "Guided checklist",grade=None,run=run_id,at=now()))
+        case["opinions"].append(verification.checkpoint(case, dict(
+            id=uid(), author=peer["id"], draft=latest["id"], sourceOnly=True, text=text,
+            method=memory.selected_model(s,peer) or "Guided checklist", grade=None, run=run_id, at=now())))
         log(s,peer["id"]+" provided a second opinion",case["id"])
     elif action=="resolve":
         resolve(s,case,data)
@@ -395,9 +395,9 @@ async def case_action(s,key,action,data):
         elif action=="draft":
             text, run_id = await runtime.perform(s,key,case,agent,"Brief",infer)
             memory.remember(agent,case,"Brief",text)
-            case["work"].append(dict(id=uid(),at=now(),text=text, author=agent["id"],
-                    evidenceVersion=case.get("evidenceVersion",0),
-                    grade=None,method=memory.selected_model(s,agent) or "Guided template",run=run_id))
+            case["work"].append(verification.checkpoint(case, dict(
+                id=uid(), at=now(), text=text, author=agent["id"], grade=None,
+                method=memory.selected_model(s,agent) or "Guided template", run=run_id)))
             case["state"]="Review"
             log(s, agent["id"]+" prepared a brief",case["id"])
         else:
@@ -633,8 +633,7 @@ async def commands(s,key,action,data):
 
 
 def owner_view(s):
-    from hushcrew.agents import planning
-    return dict(public(s), teamAccess=members.owner_view(s), bulletins=bulletin.view(s),
+    return dict(public(s), verification=verification.owner_checks(s), teamAccess=members.owner_view(s), bulletins=bulletin.view(s),
                 identityProxy=gateway.enabled(), checklistTemplates=planning.CHECKS)
 
 

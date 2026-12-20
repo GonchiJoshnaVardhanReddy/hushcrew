@@ -23,6 +23,12 @@ for (const expr of ['register()','workload()','editRule(state.rules[1].id)','con
   run(expr);
   assert.ok(!/undefined|NaN/.test(dom['#panel'].innerHTML),expr);
 }
+const example={checks:[{stage:"Brief",text:"Claim <script>",refs:["E1"],id:"abc.0"}],passages:{E1:"<img onerror=bad>"}};
+ctx.example=example;
+const checkRows=run("findingRows(example,true)");
+assert.ok(!checkRows.includes("<script>")&&!checkRows.includes("<img"));
+assert.ok(checkRows.includes('name="checkedClaims" value="abc.0" required'));
+assert.ok(!run("findingRows(example,false)").includes("checkbox"));
 assert.equal(run('lineup(true).split("data-puppet").length-1'),10);
 for (const tab of ['Active','History','Pending']){
   assert.ok(run(`board="${tab}";learning()`).includes('Reusable checks'));

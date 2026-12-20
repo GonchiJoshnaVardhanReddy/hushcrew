@@ -102,38 +102,48 @@ def validate_context(state, role, purpose, ctx, step):
     require(agent is not None and type(ctx) is dict, BAD_CONTEXT)
     boundaries.check(state, agent)
     if purpose == "cases":
-        require(isinstance(ctx.get("recent"), list), BAD_CONTEXT)
         require(isinstance(step, runtime.Step) and step.role == role and step.kind != "Assignment", BAD_CONTEXT)
         case = next((c for c in state["cases"] if c["id"] == step.case), None)
         require(case and runtime.authorize(state, case, agent, step.kind) == step, BAD_CONTEXT)
-        check_fields(ctx, CASE_FIELDS | runtime.STEP_FIELDS[step.kind] | (OPTIONAL & ctx.keys()))
-        require(all(isinstance(ctx[k], str) for k in runtime.STEP_FIELDS[step.kind]), BAD_CONTEXT)
-        record = ctx["case"]
-        keys = {"title", "source", "priority", "notes", "owner", "group"}
-        check_fields(record, keys if step.kind == "Plan to-dos" else keys | {"evidence"})
-        require(all(isinstance(record[k], str) and record[k] == case[k] for k in keys), BAD_CONTEXT)
-        if "evidence" in record:
-            from hushcrew.agents import intelligence
-            require(record["evidence"] == intelligence.evidence(case), BAD_CONTEXT)
-        strings(ctx["toolResults"], set(step.reads))
-        require(settings(state)["notes"] or ctx["approvedNotes"] == [], BAD_CONTEXT)
-        require(type(ctx["approvedNotes"]) is list and type(ctx.get("reviewGuidance", [])) is list
-                and all(isinstance(t, str) for t in ctx["approvedNotes"] + ctx.get("reviewGuidance", []))
-                and isinstance(ctx.get("reviewerFeedback", ""), str), BAD_CONTEXT)
-        if ctx["approvedNotes"]:
-            from hushcrew.access import case_access
-            from hushcrew.agents import memory
-            eligible = case_access.eligible_agent(state, agent, case)
-            approved = {n["text"] for n in memory.scoped_notes(eligible, case)}
-            require(len(ctx["approvedNotes"]) <= memory.RECALL and
-                    all(text in approved for text in ctx["approvedNotes"]), BAD_CONTEXT)
-        require(type(ctx.get("olderExcerpts", {})) is dict and all(
-            isinstance(v, str) for v in ctx.get("olderExcerpts", {}).values()), BAD_CONTEXT)
-        require(ctx["recent"] == agent["working"].get(step.case, []), BAD_CONTEXT)
-        for row in ctx["recent"]:
-            strings(row, {"at", "text", "kind"})
-        from hushcrew.agents import planning
-        require(ctx["reviewPlan"] == planning.plan(state, case), BAD_CONTEXT)
+        from hushcrew.agents import verification
+        if step.kind == "Second opinion":
+            require(set(step.reads) <= {"record", "dates"}, BAD_CONTEXT)
+            expected = verification.source_context(case)
+            expected["toolResults"] = {k: runtime.tool_result(state, case, k) for k in step.reads}
+            require(ctx == expected, BAD_CONTEXT)
+        else:
+            if step.kind == "Chief handoff":
+                pair = verification.comparison(state, case)
+                require(all(ctx.get(k) == v for k, v in pair.items()), BAD_CONTEXT)
+            require(isinstance(ctx.get("recent"), list), BAD_CONTEXT)
+            check_fields(ctx, CASE_FIELDS | runtime.STEP_FIELDS[step.kind] | (OPTIONAL & ctx.keys()))
+            require(all(isinstance(ctx[k], str) for k in runtime.STEP_FIELDS[step.kind]), BAD_CONTEXT)
+            record = ctx["case"]
+            keys = {"title", "source", "priority", "notes", "owner", "group"}
+            check_fields(record, keys if step.kind == "Plan to-dos" else keys | {"evidence"})
+            require(all(isinstance(record[k], str) and record[k] == case[k] for k in keys), BAD_CONTEXT)
+            if "evidence" in record:
+                from hushcrew.agents import intelligence
+                require(record["evidence"] == intelligence.evidence(case), BAD_CONTEXT)
+            strings(ctx["toolResults"], set(step.reads))
+            require(settings(state)["notes"] or ctx["approvedNotes"] == [], BAD_CONTEXT)
+            require(type(ctx["approvedNotes"]) is list and type(ctx.get("reviewGuidance", [])) is list
+                    and all(isinstance(t, str) for t in ctx["approvedNotes"] + ctx.get("reviewGuidance", []))
+                    and isinstance(ctx.get("reviewerFeedback", ""), str), BAD_CONTEXT)
+            if ctx["approvedNotes"]:
+                from hushcrew.access import case_access
+                from hushcrew.agents import memory
+                eligible = case_access.eligible_agent(state, agent, case)
+                approved = {n["text"] for n in memory.scoped_notes(eligible, case)}
+                require(len(ctx["approvedNotes"]) <= memory.RECALL and
+                        all(text in approved for text in ctx["approvedNotes"]), BAD_CONTEXT)
+            require(type(ctx.get("olderExcerpts", {})) is dict and all(
+                isinstance(v, str) for v in ctx.get("olderExcerpts", {}).values()), BAD_CONTEXT)
+            require(ctx["recent"] == agent["working"].get(step.case, []), BAD_CONTEXT)
+            for row in ctx["recent"]:
+                strings(row, {"at", "text", "kind"})
+            from hushcrew.agents import planning
+            require(ctx["reviewPlan"] == planning.plan(state, case), BAD_CONTEXT)
     else:
         require(step is None, BAD_CONTEXT)
         check_fields(ctx, FIELDS[purpose])

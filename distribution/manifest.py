@@ -19,6 +19,7 @@ WEB_MODULES = (
     "hushcrew/agents/planning.py",
     "hushcrew/agents/progression.py",
     "hushcrew/agents/runtime.py",
+    "hushcrew/agents/verification.py",
     "hushcrew/core/__init__.py",
     "hushcrew/core/domain.py",
     "hushcrew/core/recovery.py",

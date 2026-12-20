@@ -239,9 +239,20 @@ def resolve(s, case, data):
     require(outcome in CLOSED | {"Needs work", "Inconclusive"}, "Choose a disposition.")
     require(case["state"] not in CLOSED, "Case already closed.")
     require(not case["work"] or case["work"][-1]["grade"], "Review the latest draft first.")
+    from hushcrew.agents import verification
+    checks = {}
     if outcome == "Verified":
-        require(all(t["done"] for t in case.get("followups",[])), "Complete outstanding follow-ups first.")
-        require(all(o["grade"] for o in case.get("opinions",[])), "Review the second opinion first.")
+        if verification.team_case(case):
+            checks = verification.confirmation(s, case, data)
+        else:
+            require(all(t["done"] for t in case.get("followups",[])), "Complete outstanding follow-ups first.")
+            require(all(o["grade"] for o in case.get("opinions",[])), "Review the second opinion first.")
+            if case["work"]:
+                draft, peer, _ = verification.stages(case)
+                require(draft.get("evidenceVersion", 0) == case.get("evidenceVersion", 0)
+                        and draft["grade"]["verdict"] == "correct"
+                        and (not peer or peer["grade"]["verdict"] == "correct"),
+                        "Resolve the outstanding findings against current evidence first.")
     evidence = field(data,"evidence",600)
     detail = field(data,"detail",200)
     if outcome == "Risk accepted":
@@ -251,7 +262,9 @@ def resolve(s, case, data):
             raise Problem("Enter an expiry date.")
         require(expiry > datetime.now(timezone.utc).date(), "Choose a future expiry date.")
     case.setdefault("signoffs", []).append(dict(outcome=outcome, detail=detail, evidence=evidence,
-                 by=field(data,"signer",100), recordedBy=s["profile"]["name"], at=now()))
+                 by=field(data,"signer",100), recordedBy=s["profile"]["name"], at=now(),
+                 actor=s["boundary"]["owner"], evidenceVersion=case.get("evidenceVersion", 0),
+                 sourceKey=verification.source_key(case), **checks))
     case["state"] = outcome if outcome in CLOSED else "Assigned"
     log(s, outcome, case["id"])
 

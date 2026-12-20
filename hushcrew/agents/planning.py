@@ -1,5 +1,6 @@
 """Shared, evidence-aware plan for the case view, chief and reviewer runs."""
-from hushcrew.core.domain import CLOSED, active, pick
+from hushcrew.core.domain import CLOSED, GROUPS, active, month, pick
+from hushcrew.agents import verification
 
 def plan(s,c):
     chief=active(s,"chief")
@@ -16,12 +17,14 @@ def plan(s,c):
         steps.append(dict(title=title,owner=owner,done=bool(done)))
     step("Assign a reviewer",pick(s["agents"],c["decisions"][-1]["author"])["name"] if c["decisions"] else chief["name"],True)
     step("Prepare a brief",pick(s["agents"],work["author"])["name"] if work else specialist["name"],work)
-    can_review=not work or not work.get("grade")
-    if peer or (can_review and c.get("automation")):
-        step("Check the brief",pick(s["agents"],peer["author"])["name"] if peer else "Second reviewer",peer)
-    if handoff or (can_review and c.get("automation")):
-        step("Prepare handoff",pick(s["agents"],handoff["author"])["name"] if handoff else chief["name"],handoff)
-    step("Review the evidence",c["owner"],work and work.get("grade") and all(p["grade"] for p in c["opinions"]))
+    team = verification.team_case(c)
+    if peer or team:
+        step("Assess the evidence independently",pick(s["agents"],peer["author"])["name"] if peer else "Second reviewer",peer)
+    if handoff or team:
+        step("Compare both reviews",pick(s["agents"],handoff["author"])["name"] if handoff else chief["name"],handoff)
+    required = (work, peer, handoff) if team else (work, peer) if peer else (work,)
+    step("Review the evidence", c["owner"], all(
+        row and (row.get("grade") or {}).get("verdict") == "correct" for row in required))
     step("Record a decision",c["owner"],decision)
     pending=sorted((t for t in c.get("followups",[]) if not t["done"]),key=lambda t:t["due"])
     next_step=next((x for x in steps if not x["done"]),None)
@@ -32,6 +35,38 @@ def plan(s,c):
             title="Review outstanding to-dos",owner=c["owner"],done=False)
     return dict(steps=steps,next=None if decision else next_step,outstanding=len(pending),
                 version=c.get("evidenceVersion",0)+1)
+
+
+def peer_role(state, case, author):
+    candidates = [role for role in GROUPS[case["group"]] if role != author["role"]]
+    if case.get("feed") and case["priority"] == "Urgent" and "analyst" in candidates:
+        return "analyst"
+    return max(candidates, key=lambda role: (active(state, role) or {}).get("score", 0))
+
+
+def remaining_roles(state, case):
+    """Plan exactly the steps a retry would run. Already saved work costs no new call."""
+    draft, peer, handoff = verification.stages(case)
+    if not draft or draft["grade"]:
+        author = pick(state["agents"], case["agent"])
+        return [author["role"], peer_role(state, case, author), "chief"]
+    if not peer:
+        author = pick(state["agents"], draft["author"])
+        return [peer_role(state, case, author), "chief"]
+    return [] if handoff else ["chief"]
+
+
+def within_budget(state, case):
+    if state["provider"] == "guided":
+        return True
+    roles = remaining_roles(state, case)
+    usage = month(state)
+    allowance = state.get("allocation", {})
+    if state["provider"] == "api" and allowance.get("enabled"):
+        if usage.get("allocatedCents", 0) + len(roles) * allowance["perCall"] > allowance["cents"]:
+            return False
+    return (usage["runs"] + len(roles) <= state["limit"]
+            and all(usage["roles"].get(role, 0) < state["caps"][role] for role in roles))
 
 
 CHECKS={
