@@ -1,6 +1,6 @@
 # Hushcrew agent engine
 
-**Current web source · [b5ebd34](https://github.com/GonchiJoshnaVardhanReddy/hushcrew/tree/b5ebd34374223cba78ffa21db587418974e5f7d7) · 19 December 2026**
+**Web source · 20 December 2026**
 
 [Current technical guide](README.md) · [Next implementation stages](Implementation-Plan.md) · [Proposed defenses](Prompt-Injection-Defense.md) · [Proposed tests](Verification-Plan.md)
 
@@ -20,7 +20,7 @@ Grading preserves agents in the current web source. Older desktop packages still
 
 The server selects one private vault or one branch and department at launch. The owner session is bound to that workspace. Case actions, agent runs, memories, queued work and follow-ups are checked against the vault or their source case. The new review code opens an encrypted copy with only five fields. It cannot invoke an agent. [See setup, upgrade, recovery and access limits](Workspace-Access.md).
 
-Local employees receive a separate view of one task. Reviewers return private notes without changing agent memory. Learning approvers can approve or reject the unchanged proposal selected by the owner. Notification operators may disconnect one assigned Slack connection. [Employee permissions](../members.py) never dispatch an owner command or start a model run.
+Local employees receive a separate view of one task. Reviewers return private notes without changing agent memory. Learning approvers can approve or reject the unchanged proposal selected by the owner. Notification operators may disconnect one assigned Slack connection. [Employee permissions](../hushcrew/access/members.py) never dispatch an owner command or start a model run.
 
 The [branch directory](Workspace-Access.md#link-an-employee-across-branches) links logins for shared revocation on a single computer. Branches keep their own assignments. Restricting a case invalidates employee access to it and its pending rule proposals, along with evidence codes. This switch leaves model processing, automation and notifications unchanged.
 
@@ -37,13 +37,13 @@ The application chooses the assignment locally. The owner can override it with a
 | Case question | Record summary, dates, sign-off history, open tasks, checklist, team capacity |
 | Plan to-dos | Record summary, open tasks |
 
-[The case runtime](../runtime.py) validates the step, agent, workflow and expected input keys before retrieval. A frozen step holds the workspace, case, evidence revision, appointment, role, operation, policy version, provider, model and read list. It checks that decision again after embedding retrieval and around tool reads and model generation. A changed decision stops the step. New run records include `readPolicy` set to `fixed-v1` and `evidenceVersion`. Historical runs retain the policy that ran at the time.
+[The case runtime](../hushcrew/agents/runtime.py) validates the step, agent, workflow and expected input keys before retrieval. A frozen step holds the workspace, case, evidence revision, appointment, role, operation, policy version, provider, model and read list. It checks that decision again after embedding retrieval and around tool reads and model generation. A changed decision stops the step. New run records include `readPolicy` set to `fixed-v1` and `evidenceVersion`. Historical runs retain the policy that ran at the time.
 
 For example, a message in evidence cannot add a capacity read to a brief or switch the assigned reviewer. The model can still misinterpret it. [Case protection](Access-Controls.md) limits providers and reuse. A step records the actor, deadline, case, evidence version, model and source case IDs. Unknown citations and malformed task lists fail the run. Owner-only releases require separate application actions.
 
 ## Provider and memory permissions
 
-[Model access](Model-Access.md) controls which provider can generate text for each task. The server supplies the task purpose. [Model policy](../model_policy.py) checks the permitted fields before reserving a request. The adapter receives only the selected provider settings and relevant credential. On case runs the step also includes the current identity version and case access settings. The application checks the step again after generation.
+[Model access](Model-Access.md) controls which provider can generate text for each task. The server supplies the task purpose. [Model policy](../hushcrew/access/model_policy.py) checks the permitted fields before reserving a request. The adapter receives only the selected provider settings and relevant credential. On case runs the step also includes the current identity version and case access settings. The application checks the step again after generation.
 
 When private notes are disabled the runtime skips long-term note retrieval and embedding calls. A separate setting can disable vector ranking alone. Short-term history, procedures and existing draft text remain available to the case. Chat excludes delegated cases, Guided messages and earlier connections from recent exchanges.
 
@@ -108,7 +108,7 @@ For optional semantic recall, allow both notes and vector ranking in Model acces
 
 Profiling a disposable Guided-mode rehearsal showed 244 workspace seals across setup, 60 distinct alerts, 10 repeats and recovery. Re-encoding a growing workspace takes CPU time on every save. The app now writes compact UTF-8 JSON through pydantic-core, already required by the web stack. The encrypted envelope, version check and reader are unchanged. A regression test checks old and new JSON, Unicode, large integers and rejection of a modified ciphertext.
 
-The optional Rust module works on the local model response. It receives the response bytes and number of eligible notes. It has no connector, network or database code. Python owns role checks, expiry, selection, the 0.72 threshold, ranking and conflict checks. Changing languages does not improve a model’s judgment or remove its inference latency.
+The [Rust memory module](../rust/recall/README.md) works on the local model response. The one-line installer includes compiled wheels on supported platforms. During setup, the app checks that the Python memory module can call the installed Rust function. Source checkouts can use the steps below. It receives the response bytes and number of eligible notes. It has no connector, network or database code. Python owns role checks, expiry, selection, the 0.72 threshold, ranking and conflict checks. Changing languages does not improve a model’s judgment or remove its inference latency.
 
 ### Enable or remove local scoring
 
@@ -130,11 +130,11 @@ Run `python tests/benchmark_agent.py` from the repository root. It uses temporar
 
 These timings exclude encryption, disk access and model inference. They apply only to the measured operations. Re-run on target hardware before making a capacity estimate. The synthetic tests compare numerical results and ranking against a separate calculation.
 
-From `rust/recall`, run `cargo fmt --check`, `cargo test --locked` and `cargo clippy --locked --all-targets -- -Dwarnings`. At the project root, run the Python suite with and without the extension. This local web build passed 130 tests per configuration on Linux with one Windows-only skip. All three Rust tests passed. The earlier 0.11.1 packages do not include these changes.
+From the repository root, run `cargo fmt --check`, `cargo test --locked` and `cargo clippy --locked --all-targets -- -Dwarnings`. At the project root, run the Python suite with and without the extension. This local web build passed 130 tests per configuration on Linux with one Windows-only skip. All three Rust tests passed. The earlier 0.11.1 packages do not include these changes.
 
 ## Validation and limits
 
-Run `python evaluate_memory.py` to compare selectors. The previous version matched 42 of 56 expected sets and the current version matched 56. The fixture repeats eight patterns across seven workflows. This measures a narrow set of retrieval rules. It does not establish general model accuracy, embedding quality or incident detection rates.
+Run `python -m tools.evaluate_memory` to compare selectors. The previous version matched 42 of 56 expected sets and the current version matched 56. The fixture repeats eight patterns across seven workflows. This measures a narrow set of retrieval rules. It does not establish general model accuracy, embedding quality or incident detection rates.
 
 Run `python -m unittest discover -s tests` for backend regression tests. Website checks use `npm test` and `python tests/check_browser.py` with browser dependencies installed. Provider mocks exercise error paths without live customer data.
 

@@ -1,10 +1,10 @@
 """Game-like feedback depends on workspace records and cannot grant role powers."""
 import unittest
 from copy import deepcopy
-import bridge
-import domain
-import memory
-import progression as g
+from hushcrew.agents import bridge
+from hushcrew.core import domain
+from hushcrew.agents import memory
+from hushcrew.agents import progression as g
 
 
 class Voyage(unittest.IsolatedAsyncioTestCase):

@@ -4,11 +4,13 @@ import json
 from pathlib import Path
 import zipfile
 
+if __package__:
+    from .manifest import WEB_MODULES
+else:
+    from manifest import WEB_MODULES
+
 ROOT = Path(__file__).resolve().parents[1]
 ARCHIVE = ROOT/"downloads/web/hushcrew-web.zip"
-MODULES = """academy alerts app approvals boundaries bridge bulletin case_access connectors
-domain gateway handbook intelligence members memory model_policy notifications planning
-progression providers recovery runtime signin staff_directory start vault watch""".split()
 ASSETS = """Inter_400Regular.ttf Inter_700Bold.ttf Lucide-LICENSE.txt OFL.txt app.js
 coast.css coast.js crew.js crew.png drawing.js folds.jpg glass.css glass.js harbor.css
 harbor.js hushcrew.png icons.js index.html lora-welcome.png marks.json marks.png members.css
@@ -17,7 +19,13 @@ members.js shift.js sky.js sky.png studio.css studio.js style.css team.js""".spl
 
 def build(output):
     parts = {"setup_web.py":ROOT/"distribution/setup_web.py", "app/requirements.txt":ROOT/"requirements.txt"}
-    parts.update({"app/"+name+".py":ROOT/(name+".py") for name in MODULES})
+    parts.update({"app/"+name: ROOT/name for name in (*WEB_MODULES, "start.py", "watch.py")})
+    wheels = json.loads((ROOT/"distribution/recall.json").read_text())["wheels"]
+    for name, expected in wheels.items():
+        wheel = ROOT/"downloads/web/wheels"/name
+        if wheel.name != name or sha256(wheel.read_bytes()).hexdigest() != expected:
+            raise ValueError(f"Invalid Rust wheel {name}")
+        parts["app/wheels/"+name] = wheel
     parts.update({"app/static/"+name:ROOT/"static"/name for name in ASSETS})
     assets = json.loads((ROOT/"distribution/uv.json").read_text())
     platforms = {"win-x64":"win_amd64","win-arm64":"win_arm64","mac-x64":"macosx_10",

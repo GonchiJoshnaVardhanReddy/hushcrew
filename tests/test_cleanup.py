@@ -6,7 +6,7 @@ import sys
 import tempfile
 import unittest
 
-import cleanup
+from hushcrew.operations import cleanup
 
 
 class Removal(unittest.TestCase):
@@ -34,7 +34,7 @@ class Removal(unittest.TestCase):
         program = ("import runpy,sys; from pathlib import Path; "
                    "sys.platform='linux'; runpy.run_module('cleanup',run_name='__main__')")
         return subprocess.run([sys.executable, "-B", "-c", program], env=self.env,
-                              cwd=Path(cleanup.__file__).parent, input=answer+"\n",
+                              cwd=Path(__file__).resolve().parents[1], input=answer+"\n",
                               text=True, capture_output=True, timeout=10)
 
     def test_confirmed(self):

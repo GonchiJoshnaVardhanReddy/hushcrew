@@ -24,10 +24,10 @@ try:
 except FileNotFoundError:
     pass
 # Require explicit re-enrollment after a runtime change.
-if (app/"signin.py").is_file():
+if (app/"signin.py").is_file() or (app/"hushcrew/operations/signin.py").is_file():
     import sys
     sys.path.insert(0,str(source/"app"))
-    import signin
+    from hushcrew.operations import signin
     signin.remove(uninstall=True)
 with tempfile.TemporaryDirectory(dir=root) as tmp:
     tmp = Path(tmp)

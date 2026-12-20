@@ -3,8 +3,8 @@ import json, os, socket, subprocess, sys, tempfile, unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from start import workspace_dir
-import vault
+from hushcrew.core.workspace import workspace_dir
+from hushcrew.core import vault
 
 class DesktopTests(unittest.TestCase):
     def test_default_existing_and_explicit_locations(self):

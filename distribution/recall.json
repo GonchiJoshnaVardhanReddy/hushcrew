@@ -1,0 +1,9 @@
+{
+  "source": "4d7eff63a068195d4f13d08731eaac8518ddfae7",
+  "run": 50611358496,
+  "wheels": {
+    "hushcrew_recall-0.1.0-cp311-abi3-linux_x86_64.whl": "d997b28751bf5a18a19127022497807e3d5415af7177a05a66daf1d5c76ee6f1",
+    "hushcrew_recall-0.1.0-cp311-abi3-macosx_11_0_arm64.whl": "4c707687acf7f416aad5bf734e65fc8c2110cfad45205a65b80aa8944e1624eb",
+    "hushcrew_recall-0.1.0-cp311-abi3-win_amd64.whl": "88d608d1577e5b8e89ed4e4d436e8af4dc8ec28112271b19f5e8cdf3d6e55e7c"
+  }
+}

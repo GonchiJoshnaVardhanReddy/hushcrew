@@ -1,18 +1,12 @@
-# hushcrew by rahasec
+# Hushcrew by RahaSec
 
-A local security review workspace for a small team. Give your chief a record, an owner and a question. A specialist prepares a brief, a teammate checks it and the chief returns a handoff. You review the evidence and make the decision.
+A local workspace for reviewing security alerts. Your chief assigns a specialist, a teammate checks the findings and you decide what happens next.
 
-**[Install Hushcrew Web](#start-in-the-browser) · [Windows](#windows-powershell) · [macOS and Linux](#macos-and-linux-terminal)**
-
-**Web update · 20 December 2026.** Set a case minimum in **Settings → Case protection**. Local permits Guided and local Ollama. Sealed permits Guided only. Both block evidence downloads, shared reviews and Slack. [Case levels, confirmations, branch checklists and signed identity setup](documents/Access-Controls.md).
-
-[Agent framework, memory and scheduling](documents/Agent-Engine.md)
-
-[Technical guide and workflow diagrams](documents/README.md) · [Download the PDF](documents/Hushcrew-Technical-Guide.pdf)
-
-[Download the offline demo](docs/hushcrew-Preview.html) · [Light inbox](docs/screens/Inbox.jpg) · [Dark inbox](docs/screens/Inbox-dark.jpg) · [Native desktop](docs/screens/Desktop.png) · [User guide](HELP.md)
+**[Install](#start-in-the-browser)** · [Try the offline demo](docs/hushcrew-Preview.html) · [Source map](#source-map) · [Rust memory engine](rust/recall/README.md) · [Technical guide](documents/README.md)
 
 ![Hushcrew web inbox with the case queue, evidence and team handoff](docs/screens/Inbox.jpg)
+
+[Light theme](docs/screens/Inbox.jpg) · [Dark theme](docs/screens/Inbox-dark.jpg) · [Mobile](docs/screens/Inbox-mobile.jpg) · [Team](docs/screens/Team.jpg) · [Integrations](docs/screens/Integrations.jpg)
 
 ## Start in the browser
 
@@ -40,7 +34,29 @@ Open the [offline demo](docs/hushcrew-Preview.html) and choose **Open sample inb
 
 Press **Ctrl K** or **⌘ K** to find a page, case or active agent. In Inbox, press **/** to search the queue, **↓** to focus results, then **↑** or **↓** to preview cases and **Enter** to open one. On a phone, swipe through the case cards and tap to preview. Filter by review stage to see who needs to act next. Search Settings to jump straight to the matching controls.
 
-[Mobile inbox](docs/screens/Inbox-mobile.jpg) · [Team directory](docs/screens/Team.jpg) · [Integrations](docs/screens/Integrations.jpg)
+## Source map
+
+| If you want to change… | Start here |
+| --- | --- |
+| Agent plans, roles, memory or task execution | [hushcrew/agents](hushcrew/agents) |
+| Native memory scoring | [rust/recall/src/lib.rs](rust/recall/src/lib.rs) · [Cargo workspace](Cargo.toml) |
+| The browser interface | [static](static) · [TypeScript inbox](static/shift.ts) |
+| The local API | [hushcrew/web](hushcrew/web) |
+| Case protection, people or model permissions | [hushcrew/access](hushcrew/access) |
+| Alert sources, MCP servers or model connections | [hushcrew/integrations](hushcrew/integrations) |
+| Case records, backups or workspace locks | [hushcrew/core](hushcrew/core) |
+| Monitoring, sign-in or cleanup | [hushcrew/operations](hushcrew/operations) |
+| The legacy Qt client | [hushcrew/desktop](hushcrew/desktop) |
+| Packaging or installation | [distribution](distribution) · [Release bundles](downloads) |
+| Tests and evaluations | [tests](tests) · [tools](tools) · [Examples](examples) |
+
+Python coordinates reviews and enforces access rules. For eligible Ollama memory searches, Rust validates the embedding response and scores related notes. The web installer includes native builds for Windows x64, Apple Silicon and Linux x64 with glibc 2.34 or later. Other targets use the Python scorer. Setup prints the selected scorer. From a source checkout, run `python start.py --runtime-info` in the environment you use to launch the app.
+
+[How agents work](documents/Agent-Engine.md) · [User guide](documents/HELP.md) · [API](documents/API.md) · [Operations](documents/OPERATIONS.md)
+
+## Workspace controls
+
+**Case protection.** In Settings, Local permits Guided and local Ollama. Sealed permits Guided only. Both block evidence downloads, shared reviews and Slack. [Case levels, confirmations and signed identity](documents/Access-Controls.md).
 
 **Local branch directory.** [Link each branch account](documents/Workspace-Access.md#link-an-employee-across-branches) to a verified person for one-step revocation on this computer. Use **Settings → Workspace access → Restrict sharing** to permanently block employee review and review codes for a case. Model and notification settings are separate.
 
@@ -69,25 +85,25 @@ Desktop acceptance uses GitHub-hosted runners and offscreen Qt. Follow your devi
 
 ## Continuous review
 
-Under Settings, enable [continuous review](OPERATIONS.md#continuous-review) to plan owner checks, draft, cross-check, prepare handoffs and revisit new evidence for future cases. Start monitoring in Integrations for background retries. Grading and sign-off remain with the owner.
+Under Settings, enable [continuous review](documents/OPERATIONS.md#continuous-review) to plan owner checks, draft, cross-check, prepare handoffs and revisit new evidence for future cases. Start monitoring in Integrations for background retries. Grading and sign-off remain with the owner.
 
 The chief’s current shift panel uses TypeScript on the web. Run `node tests/build-shift.mjs` with Node 24 after editing `static/shift.ts`, then `python examples/build_playground.py` to regenerate the offline preview. The native app uses Qt with Python and shares the review engine.
 
 ## Recovery
 
-In **Settings → Create recovery copy**, save an encrypted copy of your cases, team and queued work. Store it separately from your computer. Monitoring also keeps up to seven daily copies locally. [Restore instructions and limits](OPERATIONS.md#restore-a-workspace).
+In **Settings → Create recovery copy**, save an encrypted copy of your cases, team and queued work. Store it separately from your computer. Monitoring also keeps up to seven daily copies locally. [Restore instructions and limits](documents/OPERATIONS.md#restore-a-workspace).
 
 ## Background monitoring
 
-[Operations guide](OPERATIONS.md) · [Monitoring dashboard](docs/screens/Monitoring.jpg) · [Linux service template](distribution/hushcrew-watch.service)
+[Operations guide](documents/OPERATIONS.md) · [Monitoring dashboard](docs/screens/Monitoring.jpg) · [Linux service template](distribution/hushcrew-watch.service)
 
 Connect a local source or verify a read-only PagerDuty connection for one service. Choose **Integrations → Start monitoring** to enable a separate process that continues after lock or window close on an awake computer. The dashboard shows queue depth, last check, overdue acknowledgments and held reviews. Use **Stop monitoring** before upgrading or uninstalling. A supervised Linux deployment needs separate setup.
 
-The desktop retries a crashed worker up to three times. In Integrations you can separately opt into Windows sign-in restart and Slack summaries for new urgent, overdue or held reviews. Review [what is stored and sent](OPERATIONS.md#recovery-on-a-desktop) before enabling either option.
+The desktop retries a crashed worker up to three times. In Integrations you can separately opt into Windows sign-in restart and Slack summaries for new urgent, overdue or held reviews. Review [what is stored and sent](documents/OPERATIONS.md#recovery-on-a-desktop) before enabling either option.
 
 ## From an alert to a review
 
-Choose **Integrations → Send test alert** to see the full review flow with a sample. For an actual source, connect **Custom app**, **Grafana** or **Alertmanager** and copy the local folder path. An exporter needs to save sanitized JSON files there. The [setup guide](HELP.md) lists accepted fields, duplicate handling, privacy implications and queue limits.
+Choose **Integrations → Send test alert** to see the full review flow with a sample. For an actual source, connect **Custom app**, **Grafana** or **Alertmanager** and copy the local folder path. An exporter needs to save sanitized JSON files there. The [setup guide](documents/HELP.md) lists accepted fields, duplicate handling, privacy implications and queue limits.
 
 To publish a sample from your own app, run the [Python example](examples/send_alert.py) from this checkout with the folder you copied. Choose **Check now**, then open **Inbox**.
 
@@ -118,9 +134,9 @@ To try the interface without a workspace, download [hushcrew-Preview.html](docs/
 
 ## Scope
 
-This version reviews records you supply. By default local folders are checked while the workspace is open, unlocked and idle. The optional worker automates intake and review. This single-owner pilot requires human sign-off and cannot remediate remote systems. Connected services can receive relevant context. Keep secrets out of records and personality notes. Back up your workspace when the app is closed. For full removal, [follow the uninstall instructions](INSTALL.md#full-removal).
+This version reviews records you supply. By default local folders are checked while the workspace is open, unlocked and idle. The optional worker automates intake and review. This single-owner pilot requires human sign-off and cannot remediate remote systems. Connected services can receive relevant context. Keep secrets out of records and personality notes. Back up your workspace when the app is closed. [Web removal](INSTALL.md#web-installation) · [Desktop removal](INSTALL.md#full-removal)
 
-[Development and testing](START-HERE.md) · [Command reference](API.md) · [Design review](design-qa.md)
+[Development and testing](documents/START-HERE.md) · [Command reference](documents/API.md) · [Design review](documents/design-qa.md)
 
 ## Inbox development
 

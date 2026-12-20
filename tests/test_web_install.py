@@ -15,11 +15,15 @@ from urllib.request import urlopen
 import venv
 import zipfile
 
-from distribution import build_web, setup_web
+from distribution import build_web, setup_web, manifest
 
 
 def local_deps(release, uv):
     venv.EnvBuilder(system_site_packages=True, with_pip=False).create(release/"env")
+    wheel = setup_web.native_wheel(release/"app")
+    if wheel:
+        subprocess.run([release/"env/bin/python", "-m", "pip", "install", "--no-index",
+                        "--no-deps", "--ignore-installed", wheel], check=True)
 
 
 @contextmanager
@@ -57,10 +61,44 @@ class WebInstall(unittest.TestCase):
             self.assertIsNone(z.testzip())
             self.assertFalse(any(x.endswith((".sqlite",".key",".env",".hcrew")) for x in z.namelist()))
             with zipfile.ZipFile(build_web.ARCHIVE) as shipped:
-                self.assertEqual({k:z.read(k) for k in z.namelist()},
-                                 {k:shipped.read(k) for k in shipped.namelist()})
+                self.assertEqual(sorted(z.namelist()), sorted(shipped.namelist()))
+                for name in z.namelist():
+                    self.assertTrue(z.read(name) == shipped.read(name), f"Rebuild web bundle for {name}")
             z.extractall(self.home)
         self.source=self.home/"app"
+
+    def test_native_targets_and_missing_wheel(self):
+        for system, machine, libc, expected in [
+                ("win-amd64", "AMD64", ("", ""), "win_amd64"),
+                ("win-arm64", "ARM64", ("", ""), None),
+                ("linux-x86_64", "x86_64", ("glibc", "2.34"), "linux_x86_64"),
+                ("linux-x86_64", "x86_64", ("glibc", "2.33"), None),
+                ("linux-x86_64", "x86_64", ("musl", "1.2"), None),
+                ("linux-aarch64", "aarch64", ("glibc", "2.40"), None),
+                ("macosx-15-arm64", "arm64", ("", ""), "macosx_11_0_arm64"),
+                ("macosx-15-x86_64", "x86_64", ("", ""), None)]:
+            with (self.subTest(system=system, libc=libc),
+                    patch("distribution.setup_web.sysconfig.get_platform", return_value=system),
+                    patch("distribution.setup_web.sys.platform", system.split("-")[0] if not system.startswith("macosx") else "darwin"),
+                    patch("distribution.setup_web.platform.machine", return_value=machine),
+                    patch("distribution.setup_web.platform.libc_ver", return_value=libc)):
+                wheel = setup_web.native_wheel(self.source)
+                if expected:
+                    self.assertTrue(wheel.name.endswith(expected + ".whl"))
+                else:
+                    self.assertIsNone(wheel)
+        with patch("distribution.setup_web.sysconfig.get_platform", return_value="win-amd64"):
+            with self.assertRaisesRegex(RuntimeError, "Missing native"):
+                setup_web.native_wheel(self.home/"empty")
+
+    def test_release_boundaries(self):
+        project = Path(__file__).resolve().parents[1]
+        sources = {p.relative_to(project).as_posix() for p in (project/"hushcrew").rglob("*.py")}
+        self.assertEqual(sources, set(manifest.WEB_MODULES) | set(manifest.DESKTOP_ONLY))
+        self.assertTrue(set(manifest.WEB_MODULES).isdisjoint(manifest.DESKTOP_ONLY))
+        shipped = {p.relative_to(self.source).as_posix() for p in self.source.rglob("*.py")}
+        self.assertEqual(shipped, {*manifest.WEB_MODULES, "watch.py", "start.py"})
+        self.assertFalse((self.source/"hushcrew/desktop").exists())
 
     def test_owned_directories_and_launchers(self):
         self.root.mkdir(parents=True)

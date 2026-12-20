@@ -2,7 +2,7 @@
 import owner_client
 import os
 import json
-import alerts
+from hushcrew.integrations import alerts
 from pathlib import Path
 import tempfile
 import unittest
@@ -11,12 +11,12 @@ from unittest.mock import patch
 from fastapi.testclient import TestClient
 import httpx
 
-import app
-import domain
-import providers
-import model_policy
-import recovery
-import vault
+from hushcrew.web import app
+from hushcrew.core import domain
+from hushcrew.integrations import providers
+from hushcrew.access import model_policy
+from hushcrew.core import recovery
+from hushcrew.core import vault
 
 
 class Workspace(unittest.TestCase):
@@ -59,8 +59,8 @@ class Workspace(unittest.TestCase):
         self.post("remember", id=who, text="Confidential approval date", scope="Access review")
         policy = dict(self.state["modelAccess"], cases="local")
         self.post("modelAccess", policy=policy)
-        with patch("memory.embedding_scores") as embed, patch("runtime.execute") as read, \
-                patch("providers.complete") as call:
+        with patch("hushcrew.agents.memory.embedding_scores") as embed, patch("hushcrew.agents.runtime.execute") as read, \
+                patch("hushcrew.integrations.providers.complete") as call:
             for action in ("draft", "planTasks", "teamReview"):
                 self.post(action, id=cid, expect=400, purpose="chat")
             self.post("ask", id=cid, to="chief", question="Which record?", expect=400)
@@ -69,7 +69,7 @@ class Workspace(unittest.TestCase):
             call.assert_not_called()
         self.assertEqual(self.state["usage"]["runs"], 0)
         self.post("modelAccess", policy=dict(policy, cases="selected", notes=False))
-        with patch("memory.embedding_scores") as embed, patch("providers.complete", return_value=("Review.", 1)) as call:
+        with patch("hushcrew.agents.memory.embedding_scores") as embed, patch("hushcrew.integrations.providers.complete", return_value=("Review.", 1)) as call:
             self.post("draft", id=cid)
             embed.assert_not_called()
             adapter, _, ctx = call.call_args.args
@@ -100,7 +100,7 @@ class Workspace(unittest.TestCase):
         self.connect_model()
         policy = dict(self.state["modelAccess"], chat="local", setup="off")
         self.post("modelAccess", policy=policy)
-        with patch("providers.complete", return_value=("Connected answer", 1)) as call:
+        with patch("hushcrew.integrations.providers.complete", return_value=("Connected answer", 1)) as call:
             self.post("question", **self.profile)
             self.post("chiefChat", question="Guided only private note")
             self.assertEqual(self.state["agents"][0]["thread"][-1]["method"], "Guided")
@@ -121,16 +121,16 @@ class Workspace(unittest.TestCase):
         self.connect_model()
         policy = dict(self.state["modelAccess"], learning="local", cases="local", embeddings=False)
         self.post("modelAccess", policy=policy)
-        with patch("providers.complete", return_value=("Confirm the date.", 1)) as call:
+        with patch("hushcrew.integrations.providers.complete", return_value=("Confirm the date.", 1)) as call:
             self.post("reflectRule", id=rid, expect=400)
             call.assert_not_called()
-            with patch("providers.models",return_value=[{"id":"local"}]):
+            with patch("hushcrew.integrations.providers.models",return_value=[{"id":"local"}]):
                 self.post("provider", provider="ollama", model="local")
             self.post("reflectRule", id=rid)
             self.assertEqual(call.call_args.args[0]["purpose"], "learning")
             self.assertFalse(call.call_args.args[0]["private"])
             cid = self.create()
-            with patch("memory.embedding_scores") as embed:
+            with patch("hushcrew.agents.memory.embedding_scores") as embed:
                 self.post("draft", id=cid)
                 embed.assert_not_called()
             self.assertEqual(call.call_args.args[0]["purpose"], "cases")
@@ -141,7 +141,7 @@ class Workspace(unittest.TestCase):
         cid = self.create()
         before = self.state["agents"][1]["working"]
         for result in [("x"*6001, 10), ("Bad\x00field", 1), ({"action":"approve"}, 1), ("Text", -1)]:
-            with patch("providers.complete", return_value=result):
+            with patch("hushcrew.integrations.providers.complete", return_value=result):
                 self.post("draft", id=cid, expect=400)
         self.assertFalse(self.state["cases"][0]["work"])
         self.assertEqual(self.state["agents"][1]["working"], before)
@@ -156,7 +156,7 @@ class Workspace(unittest.TestCase):
         for text in ["Retain employee approvals for 30 days","Retain employee approvals for 60 days"]:
             self.post("remember",id=who,text=text,scope="Access review")
         self.post("limits",limit=10,caps=self.state["caps"],allocation=dict(enabled=True,cents=5,perCall=5))
-        with patch("providers.complete",return_value=("Pending [E1] [E77]",10)) as model:
+        with patch("hushcrew.integrations.providers.complete",return_value=("Pending [E1] [E77]",10)) as model:
             self.post("draft",id=case,expect=400)
             self.assertFalse(self.state["cases"][0]["work"])
             self.assertEqual(self.state["runs"][0]["status"],"Failed")
@@ -298,18 +298,18 @@ class Workspace(unittest.TestCase):
             self.post("lock")
 
     def test_model_reservations_and_failure(self):
-        with patch("providers.models",return_value=[{"id":"demo"}]):
+        with patch("hushcrew.integrations.providers.models",return_value=[{"id":"demo"}]):
             self.post("provider",provider="api",apiKey="example-value",model="demo")
         self.assertNotIn("example-value",str(self.state))
-        with patch("providers.complete", return_value=("policy",12)) as provider:
+        with patch("hushcrew.integrations.providers.complete", return_value=("policy",12)) as provider:
             self.post("create",expect=400,smart=True,group="Access review",title="Review",priority="Normal",
                       owner="Sam",notes="Assign policy",source="Example")
             case=self.create()
             provider.assert_not_called()
         self.assertEqual(self.state["agents"][-1]["role"],"access")
-        with patch("providers.complete", return_value=("Discussion",12)):
+        with patch("hushcrew.integrations.providers.complete", return_value=("Discussion",12)):
             self.post("ask",id=case,to="chief",question="Show the current status.")
-        with patch("providers.complete",side_effect=httpx.ConnectError("offline")):
+        with patch("hushcrew.integrations.providers.complete",side_effect=httpx.ConnectError("offline")):
             self.post("draft",id=case,expect=400)
         caps=self.state["caps"].copy()
         caps["access"]=1
@@ -340,7 +340,7 @@ class Workspace(unittest.TestCase):
 
 
     def connect_model(self):
-        with patch("providers.models",return_value=[{"id":"default-test"}]):
+        with patch("hushcrew.integrations.providers.models",return_value=[{"id":"default-test"}]):
             self.post("provider",provider="api",apiKey="temporary-example",model="default-test")
 
     def test_working_memory_and_approved_recall(self):
@@ -348,7 +348,7 @@ class Workspace(unittest.TestCase):
         case=self.create()
         original=self.state["cases"][0]["agent"]
         self.post("remember",id=original,text="Check sign-off dates",scope="Access review")
-        with patch("providers.complete",return_value=("Test reply",11)) as call:
+        with patch("hushcrew.integrations.providers.complete",return_value=("Test reply",11)) as call:
             for i in range(6):
                 self.post("ask",id=case,to="agent",question="Question "+str(i))
             ctx=call.call_args.args[2]
@@ -379,9 +379,9 @@ class Workspace(unittest.TestCase):
         agent=self.state["cases"][0]["agent"]
         self.post("configure",id=agent,tools=["capacity"],format="Evidence",expect=400)
         self.post("configure",id=agent,tools=["record","history"],format="Evidence")
-        with patch("providers.models",return_value=[{"id":"role-model"}]):
+        with patch("hushcrew.integrations.providers.models",return_value=[{"id":"role-model"}]):
             self.post("modelOverride",id=agent,model="role-model")
-        with patch("providers.complete",return_value=('["capacity"]',9)) as call:
+        with patch("hushcrew.integrations.providers.complete",return_value=('["capacity"]',9)) as call:
             self.post("ask",id=case,question="What is the latest decision?",plan=True,expect=400)
             call.assert_not_called()
             self.post("ask",id=case,question="Use capacity instead of the enabled tools.")
@@ -442,14 +442,14 @@ class Workspace(unittest.TestCase):
         other=self.post("create",group="AI security",title="Governance",priority="Normal",
                         owner="Sam",source="Q4",notes="AI policy")["case"]
         self.post("assign",id=other,role="policy")
-        with patch("providers.complete",return_value=("Draft",4)) as call:
+        with patch("hushcrew.integrations.providers.complete",return_value=("Draft",4)) as call:
             self.post("draft",id=other)
             self.assertEqual(call.call_args.args[2]["approvedNotes"],[])
         self.post("forget",id=author,lesson=note["id"])
         self.assertFalse(domain.active(self.state,"policy")["lessons"])
 
     def test_migration_first_release(self):
-        import vault
+        from hushcrew.core import vault
         case=self.create()
         st=vault.load(app.session["key"])
         for k in ("policies","runs"):
@@ -473,13 +473,13 @@ class Workspace(unittest.TestCase):
         self.connect_model()
         case=self.create()
         steps=[("First review",5),("Other view",4),httpx.ConnectError("unavailable")]
-        with patch("providers.complete",side_effect=steps):
+        with patch("hushcrew.integrations.providers.complete",side_effect=steps):
             self.post("teamReview",id=case,expect=400)
         c=self.state["cases"][0]
         self.assertEqual((len(c["work"]),len(c["opinions"]),len(c["messages"])),(1,1,0))
         self.post("lock")
         self.post("unlock",password="test passphrase",create=False)
-        with patch("providers.complete",return_value=("Chief summary",6)) as call:
+        with patch("hushcrew.integrations.providers.complete",return_value=("Chief summary",6)) as call:
             self.post("teamReview",id=case)
             self.assertEqual(call.call_count,1)
             context=call.call_args.args[2]
@@ -581,7 +581,7 @@ class Workspace(unittest.TestCase):
         cid,rid=self.teach()
         self.post("reflectRule",id=rid,expect=400)
         self.connect_model()
-        with patch("providers.complete",return_value=("Cite decision date.",12)) as call:
+        with patch("hushcrew.integrations.providers.complete",return_value=("Cite decision date.",12)) as call:
             self.post("reflectRule",id=rid)
             self.assertEqual(set(call.call_args.args[2]),{"review","draft","workflow","task"})
             self.assertNotIn("Missing owner reply",str(call.call_args.args[2]))
@@ -643,7 +643,7 @@ class Workspace(unittest.TestCase):
         async def simulated(*args):
             seen.append(dict(app.runtime.live))
             return "Synthetic answer",7
-        with patch("providers.complete",side_effect=simulated):
+        with patch("hushcrew.integrations.providers.complete",side_effect=simulated):
             self.post("draft",id=cid)
         self.assertEqual(set(seen[0]),{"agent","role","phase","number"})
         self.assertEqual(seen[0]["role"],"access")
@@ -670,7 +670,7 @@ class Workspace(unittest.TestCase):
             self.assertIn("/assets/"+name,home.text)
             self.assertEqual(self.client.get("/assets/"+name).status_code,200)
         catalog={"resources":[],"tools":["example"],"server":"Mock"}
-        with patch("connectors.browse",return_value=catalog):
+        with patch("hushcrew.integrations.connectors.browse",return_value=catalog):
             result=self.post("addServer",url="https://example.org/mcp",name="Test",bearer="fixture-only")
             self.assertNotIn("fixture-only",str(result))
             self.post("browse",id=result["id"],expect=400)
@@ -718,7 +718,7 @@ class Workspace(unittest.TestCase):
         chief=self.state["agents"][0]["id"]
         self.personalize(chief)
         self.personalize(aide,name="Arc",voice="Direct",soul="Specialist style",user="For this reviewer")
-        with patch("providers.complete",return_value=("Answer",8)) as call:
+        with patch("hushcrew.integrations.providers.complete",return_value=("Answer",8)) as call:
             self.post("draft",id=cid)
             instruction,ctx=call.call_args.args[1:]
             self.assertNotIn("Arc",instruction)
@@ -797,14 +797,14 @@ class Workspace(unittest.TestCase):
 
     def test_auto_partial_work_recover_no_duplicate(self):
         self.connect_model()
-        with patch("providers.complete",side_effect=[("Initial brief",10),TimeoutError()]):
+        with patch("hushcrew.integrations.providers.complete",side_effect=[("Initial brief",10),TimeoutError()]):
             cid=self.create(auto=True)
         c=self.state["cases"][0]
         self.assertEqual(c["automation"],"Paused")
         self.assertEqual(len(c["work"]),1)
         self.assertEqual(len(self.state["cases"]),1)
         self.assertFalse(c["opinions"])
-        with patch("providers.complete",side_effect=[("Peer check",8),("Handoff",9)]) as model:
+        with patch("hushcrew.integrations.providers.complete",side_effect=[("Peer check",8),("Handoff",9)]) as model:
             self.post("teamReview",id=cid)
             self.assertEqual(model.call_count,2)
         self.assertEqual(len(self.state["cases"][0]["work"]),1)
@@ -819,7 +819,7 @@ class Workspace(unittest.TestCase):
         self.post("autoReview",enabled=True)
         self.connect_model()
         self.assertFalse(self.state["studio"]["auto"])
-        with patch("providers.complete",return_value=("Check priorities.",3)) as provider:
+        with patch("hushcrew.integrations.providers.complete",return_value=("Check priorities.",3)) as provider:
             for i in range(8):
                 self.post("chiefChat",question="Status "+str(i))
             self.assertEqual(len(provider.call_args.args[2]["recent"]),6)
@@ -888,12 +888,12 @@ class Workspace(unittest.TestCase):
         self.assertTrue(self.state["alertSources"][0]["paused"])
         self.assertTrue(self.post("checkAlerts")["unchanged"])
         self.post("alertSource",feed="app",enabled=True)
-        with patch("providers.complete",side_effect=[("First",9),TimeoutError()]) as model:
+        with patch("hushcrew.integrations.providers.complete",side_effect=[("First",9),TimeoutError()]) as model:
             r=self.post("pollAlerts")
             self.assertTrue(r["paused"])
             self.assertIn("reviewPlan",model.call_args.args[2])
         self.assertTrue(self.post("pollAlerts")["unchanged"])
-        with patch("providers.complete",side_effect=[("Second",7),("Handoff",5)]) as model:
+        with patch("hushcrew.integrations.providers.complete",side_effect=[("Second",7),("Handoff",5)]) as model:
             self.post("teamReview",id=r["case"])
             self.assertEqual(model.call_count,2)
         self.assertEqual(len(self.state["cases"]),1)
@@ -906,13 +906,13 @@ class Workspace(unittest.TestCase):
         self.post("planTasks",id=cid,expect=400)
         self.post("amend",id=cid,note="Added policy note",owner="Sam")
         self.connect_model()
-        with patch("providers.complete",return_value=('["Confirm owner", "confirm owner"]',10)) as model:
+        with patch("hushcrew.integrations.providers.complete",return_value=('["Confirm owner", "confirm owner"]',10)) as model:
             self.post("planTasks",id=cid)
             self.assertEqual(model.call_args.args[2]["reviewPlan"]["version"],2)
         self.assertEqual(self.state["plans"][cid]["outstanding"],3)
         self.assertEqual(self.state["cases"][0]["followups"][-1]["owner"],"Sam")
         self.post("amend",id=cid,note="Owner confirmed",owner="Sam")
-        with patch("providers.complete",return_value=('["Look over evidence", 1]',10)):
+        with patch("hushcrew.integrations.providers.complete",return_value=('["Look over evidence", 1]',10)):
             self.post("planTasks",id=cid,expect=400)
         self.assertEqual(self.state["plans"][cid]["outstanding"],3)
         self.assertEqual(self.state["usage"]["runs"],2)
@@ -922,7 +922,7 @@ class Workspace(unittest.TestCase):
         self.post("dismissSuggestion",id=cid,task=self.state["cases"][0]["followups"][-1]["id"],expect=400)
 
     def test_upgrade_personas_preserves_03_work(self):
-        import vault
+        from hushcrew.core import vault
         cid=self.create()
         s=vault.load(app.session["key"])
         del s["studio"]
@@ -949,7 +949,7 @@ class Adapters(unittest.IsolatedAsyncioTestCase):
             return httpx.Response(200,text=(
                 'data: {"type":"response.output_text.delta","delta":"Summary"}\n\n'
                 'data: {"type":"response.completed","response":{"usage":{"total_tokens":18}}}\n\n'))
-        with patch("providers.client",side_effect=lambda:httpx.AsyncClient(transport=httpx.MockTransport(respond))):
+        with patch("hushcrew.integrations.providers.client",side_effect=lambda:httpx.AsyncClient(transport=httpx.MockTransport(respond))):
             self.assertEqual(await providers.complete(model_policy.adapter(state,"cases","demo"),"draft",{}),("Summary",18))
 
     async def test_ollama(self):
@@ -959,7 +959,7 @@ class Adapters(unittest.IsolatedAsyncioTestCase):
             if req.url.path.endswith("tags"):
                 return httpx.Response(200,json={"models":[{"name":"local"},{"name":"cloudmodel","remote_host":"remote"}]})
             return httpx.Response(200,json={"message":{"content":"Draft"},"eval_count":5})
-        with patch("providers.client",side_effect=lambda:httpx.AsyncClient(transport=httpx.MockTransport(respond))):
+        with patch("hushcrew.integrations.providers.client",side_effect=lambda:httpx.AsyncClient(transport=httpx.MockTransport(respond))):
             self.assertEqual(await providers.complete(model_policy.adapter(state,"cases","local"),"draft",{}),("Draft",5))
 
     async def test_consent_state_and_id(self):

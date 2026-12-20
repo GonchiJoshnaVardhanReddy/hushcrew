@@ -14,15 +14,15 @@ from cryptography.hazmat.primitives import serialization
 from fastapi.testclient import TestClient
 import jwt
 
-import app
-import boundaries
-import bridge
-import case_access
-import domain
-import model_policy
+from hushcrew.web import app
+from hushcrew.access import boundaries
+from hushcrew.agents import bridge
+from hushcrew.access import case_access
+from hushcrew.core import domain
+from hushcrew.access import model_policy
 import test_workspace
-import vault
-import watch
+from hushcrew.core import vault
+from hushcrew.operations import watch
 
 
 class Controls(unittest.TestCase):
@@ -35,8 +35,8 @@ class Controls(unittest.TestCase):
     def test_restricted_cloud_no_read_no_cost_and_no_release(self):
         self.connect_model()
         cid = self.create(protection="Local", auto=False)
-        with patch("providers.complete") as provider, patch("runtime.execute") as tool, \
-                patch("memory.embedding_scores") as rank:
+        with patch("hushcrew.integrations.providers.complete") as provider, patch("hushcrew.agents.runtime.execute") as tool, \
+                patch("hushcrew.agents.memory.embedding_scores") as rank:
             for action in ("draft", "planTasks", "teamReview"):
                 self.post(action, id=cid, expect=400)
             self.post("ask", id=cid, to="chief", question="Status?", expect=400)
@@ -51,13 +51,13 @@ class Controls(unittest.TestCase):
         self.assertEqual(self.state["cases"][0]["sharing"], "Owner")
 
     def test_local_ollama_then_sealed_guided(self):
-        with patch("providers.models", return_value=[{"id":"test"}]):
+        with patch("hushcrew.integrations.providers.models", return_value=[{"id":"test"}]):
             self.post("provider", provider="ollama", model="test")
         self.post("defaultProtection", protection="Local")
         self.post("create", title="X", owner="Sam", group="Access review", source="Register",
                   priority="Normal", notes="Approval", protection="Standard", expect=400)
         cid = self.create(auto=False)
-        with patch("providers.complete", return_value=("Reviewed [E1].", 2)) as call:
+        with patch("hushcrew.integrations.providers.complete", return_value=("Reviewed [E1].", 2)) as call:
             self.post("ask", id=cid, to="agent", question="Confirmed?")
             self.post("protectCase", id=cid, protection="Sealed")
             self.post("draft", id=cid, expect=400)
@@ -77,7 +77,7 @@ class Controls(unittest.TestCase):
         second = self.create(auto=False)
         self.post("assign", id=second, role="policy")
         self.connect_model()
-        with patch("providers.complete", return_value=("Review completed.", 1)) as call:
+        with patch("hushcrew.integrations.providers.complete", return_value=("Review completed.", 1)) as call:
             self.post("draft", id=second)
             self.assertIn("Review access approval dates", call.call_args.args[2]["approvedNotes"])
         self.post("restrictSharing", id=first)
@@ -146,10 +146,10 @@ class Controls(unittest.TestCase):
         self.connect_model()
         self.post("modelAccess", policy=dict(self.state["modelAccess"], setup="off"))
         cid = self.create(auto=False)
-        with patch("providers.complete", return_value=('{"action":"share","recipient":"elsewhere"}', 3)) as call:
+        with patch("hushcrew.integrations.providers.complete", return_value=('{"action":"share","recipient":"elsewhere"}', 3)) as call:
             self.post("draft", id=cid, expect=400)
             self.assertFalse(any(call.call_args.args[2]["profile"].values()))
-        with patch("providers.complete", return_value=('[{"command":"bad"}]', 3)):
+        with patch("hushcrew.integrations.providers.complete", return_value=('[{"command":"bad"}]', 3)):
             self.post("planTasks", id=cid, expect=400)
         self.assertFalse(self.state["cases"][0]["followups"])
         self.assertFalse(self.state["cases"][0]["work"])
@@ -231,7 +231,7 @@ class Identity(unittest.TestCase):
         self.sync()
         self.assertEqual(self.client.get("/api/state",headers=self.headers()).status_code,403)
         self.assertTrue(self.client.get("/api/state",headers=self.headers(version=2)).json()["locked"])
-        with patch("alerts.scan") as scan:
+        with patch("hushcrew.integrations.alerts.scan") as scan:
             self.assertFalse(asyncio.run(watch.cycle(key, "a")))
             scan.assert_not_called()
         self.assertFalse(watch.authorized(key,"a"))

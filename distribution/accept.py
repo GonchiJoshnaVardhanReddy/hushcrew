@@ -30,11 +30,11 @@ def verify(name):
 
 def exercise(app,py,release):
     run(py,"-E","-s","-B",app/"check_install.py")
-    for path in app.glob("*.py"):
+    for path in app.rglob("*.py"):
         if path.name=="check_install.py":
             continue
-        if path.read_bytes().replace(b"\r\n",b"\n")!=(release/path.name).read_bytes().replace(b"\r\n",b"\n"):
-            raise RuntimeError("Installer differs from the published source for "+path.name)
+        if path.read_bytes().replace(b"\r\n",b"\n")!=(release/path.relative_to(app)).read_bytes().replace(b"\r\n",b"\n"):
+            raise RuntimeError("Installer differs from the published source for "+str(path.relative_to(app)))
     run(py,"-m","unittest","discover","-s","tests",cwd=release)
     run(py,"tests/check_native.py",cwd=release)
     run(py,"tests/rehearse.py",cwd=release)

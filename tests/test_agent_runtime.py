@@ -9,9 +9,9 @@ from unittest.mock import patch
 import httpx
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
-import domain
-import memory
-import vault
+from hushcrew.core import domain
+from hushcrew.agents import memory
+from hushcrew.core import vault
 
 
 class Checkpoints(unittest.TestCase):
@@ -32,6 +32,12 @@ class Checkpoints(unittest.TestCase):
 
 
 class LocalRecall(unittest.IsolatedAsyncioTestCase):
+    def test_scorer_diagnostics_match_the_selected_backend(self):
+        with patch.object(memory, "_native_scores", None):
+            self.assertEqual(memory.scorer_name(), "Python")
+        if memory._native_scores is not None:
+            self.assertEqual(memory.scorer_name(), "Rust (hushcrew-recall)")
+
     def test_equivalent_scores_and_rankings(self):
         rng = random.Random(514)
         for count, width in [(1, 1), (5, 64), (64, 768), (2, 8192)]:
@@ -69,9 +75,9 @@ class LocalRecall(unittest.IsolatedAsyncioTestCase):
             return httpx.Response(200, content=next(responses))
 
         with patch.dict(os.environ, HUSHCREW_LOCAL_EMBEDDINGS="fixture"), \
-                patch("providers.models", return_value=[dict(id="fixture")]), \
-                patch("memory.EMBEDDING_LIMIT", 64), \
-                patch("providers.client", side_effect=lambda: httpx.AsyncClient(
+                patch("hushcrew.integrations.providers.models", return_value=[dict(id="fixture")]), \
+                patch("hushcrew.agents.memory.EMBEDDING_LIMIT", 64), \
+                patch("hushcrew.integrations.providers.client", side_effect=lambda: httpx.AsyncClient(
                     transport=httpx.MockTransport(respond))):
             for expected in (None, None, {"ok": 1.0}):
                 scores = await memory.embedding_scores(dict(provider="ollama"), agent, case, "")

@@ -12,16 +12,16 @@ from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
-import alerts
-import app
-import boundaries
-import domain
-import memory
-import recovery
-import runtime
-import start
-import vault
-import watch
+from hushcrew.integrations import alerts
+from hushcrew.web import app
+from hushcrew.access import boundaries
+from hushcrew.core import domain
+from hushcrew.agents import memory
+from hushcrew.core import recovery
+from hushcrew.agents import runtime
+from hushcrew.core import workspace as start
+from hushcrew.core import vault
+from hushcrew.operations import watch
 
 
 class Boundaries(unittest.TestCase):
@@ -124,7 +124,7 @@ class Boundaries(unittest.TestCase):
         self.assertNotIn(code, str(result["state"]))
         self.assertNotIn(code, str(vault.load(key)))
         self.assertNotIn(b"Evidence <em>", (self.root / "workspace.sqlite").read_bytes())
-        with patch("vault.load", side_effect=AssertionError("reader must not load the full vault")):
+        with patch("hushcrew.core.vault.load", side_effect=AssertionError("reader must not load the full vault")):
             review = self.inspect(code)["review"]
         self.assertEqual(set(review), {"name", "expires", "evidence"})
         self.assertEqual(set(review["evidence"]), {"title", "group", "priority", "source", "notes"})
@@ -146,7 +146,7 @@ class Boundaries(unittest.TestCase):
         self.assertNotIn("reviews", recovery.decode(backup, key)["private"])
         self.post("lock")
         self.inspect(code)
-        with patch("boundaries.time.time", return_value=time.time() + 3601):
+        with patch("hushcrew.access.boundaries.time.time", return_value=time.time() + 3601):
             self.inspect(code, 400)
         self.post("unlock", password=self.password)
         self.post("amend", id=case, owner="Owner", note="Replacement evidence")
@@ -171,7 +171,7 @@ class Boundaries(unittest.TestCase):
         del case["spaceId"]
         with self.assertRaises(domain.Problem):
             domain.public(state)
-        with patch("memory.embedding_scores") as embeddings, self.assertRaises(domain.Problem):
+        with patch("hushcrew.agents.memory.embedding_scores") as embeddings, self.assertRaises(domain.Problem):
             asyncio.run(runtime.perform(state, key, case, state["agents"][0], "Brief", app.infer))
         embeddings.assert_not_called()
         self.assertFalse(asyncio.run(watch.cycle(key, None)))
@@ -184,8 +184,8 @@ class Boundaries(unittest.TestCase):
         state.update(provider="api", model="synthetic")
         case = state["cases"][0]
         agent = domain.pick(state["agents"], case["agent"])
-        with patch("memory.embedding_scores") as embeddings, patch("runtime.execute") as execute, \
-                patch("app.infer") as infer:
+        with patch("hushcrew.agents.memory.embedding_scores") as embeddings, patch("hushcrew.agents.runtime.execute") as execute, \
+                patch("hushcrew.web.app.infer") as infer:
             for stage, actor, fields in [("other", agent, {}), ("Brief", state["agents"][0], {}),
                                          ("Brief", agent, {"tools": "history"}),
                                          ("Case question", agent, {"question": "test", "role": "chief"})]:
@@ -201,7 +201,7 @@ class Boundaries(unittest.TestCase):
         s = vault.load(key)
         s.update(provider="api", model="test")
         ctx = dict(workflow="Test", task="Draft", review="Check", draft="Text")
-        with patch("providers.complete") as provider:
+        with patch("hushcrew.integrations.providers.complete") as provider:
             for purpose, payload in (("learning", dict(ctx, recipient="external")),
                                      ("learning", dict(ctx, draft={"command":"change"})),
                                      ("setup", ctx), ("chat", ctx), ("cases", ctx), ("other", ctx)):
@@ -225,8 +225,8 @@ class Boundaries(unittest.TestCase):
             state["policies"][agent["role"]]["version"] += 1
             return "untrusted request"
 
-        with patch("memory.embedding_scores",return_value=None), patch("app.infer") as infer, \
-                patch("runtime.execute", side_effect=change_policy) as execute, self.assertRaises(domain.Problem):
+        with patch("hushcrew.agents.memory.embedding_scores",return_value=None), patch("hushcrew.web.app.infer") as infer, \
+                patch("hushcrew.agents.runtime.execute", side_effect=change_policy) as execute, self.assertRaises(domain.Problem):
             asyncio.run(runtime.perform(state, key, case, agent, "Brief", infer))
         execute.assert_called_once()
         infer.assert_not_called()
@@ -282,7 +282,7 @@ class Boundaries(unittest.TestCase):
         key, _, blob = self.legacy()
         with watch.mutex("worker"), self.assertRaises(watch.Busy):
             vault.unlock(self.password, False, allow_upgrade=True)
-        with patch("recovery.snapshot", side_effect=OSError("full")), self.assertRaises(OSError):
+        with patch("hushcrew.core.recovery.snapshot", side_effect=OSError("full")), self.assertRaises(OSError):
             vault.unlock(self.password, False, allow_upgrade=True)
         with closing(vault.database()) as db:
             self.assertEqual(db.execute("SELECT payload FROM vault").fetchone()[0], blob)

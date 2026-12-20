@@ -9,8 +9,8 @@ from unittest.mock import patch
 from pydantic_core import to_json
 
 import rehearse
-import memory
-import vault
+from hushcrew.agents import memory
+from hushcrew.core import vault
 
 
 def measure(label, function):
@@ -28,7 +28,7 @@ def main():
             samples.append(json.loads(json.dumps(state)))
         return seal(state, key)
 
-    with patch("vault.seal", new=record):
+    with patch("hushcrew.core.vault.seal", new=record):
         asyncio.run(rehearse.exercise())
     state = samples[0]
     assert json.loads(to_json(state)) == state

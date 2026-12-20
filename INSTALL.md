@@ -1,6 +1,6 @@
 # hushcrew by rahasec
 
-Before upgrading, backing up or uninstalling, choose **Integrations → Stop monitoring** and wait for the worker to exit. Stop any separately configured service too. Closing a window or locking the workspace leaves an enabled worker running. See [operations](OPERATIONS.md).
+Before upgrading, backing up or uninstalling, choose **Integrations → Stop monitoring** and wait for the worker to exit. Stop any separately configured service too. Closing a window or locking the workspace leaves an enabled worker running. See [operations](documents/OPERATIONS.md).
 
 ## Web installation
 
@@ -15,6 +15,8 @@ The command pins a specific installer revision. Setup verifies the web bundle an
 | Linux | `~/.local/bin/hushcrew` | `~/.local/share/hushcrew-web` |
 
 If the shortcut is unavailable, run the launcher inside the application folder. On macOS and Linux its name is `hushcrew`. Leave the server window open while working. Press **Ctrl+C** there to stop the web server. Background monitoring has its own stop control in Integrations.
+
+**Native memory scoring.** On Windows x64, Apple Silicon and Linux x64 with glibc 2.34 or newer, setup verifies the bundled Rust module before publishing the launcher. It prints `Memory scorer: Rust (hushcrew-recall)` on success. Other targets use Python. This feature leaves your model and permissions unchanged. [How memory scoring works](rust/recall/README.md).
 
 **Update.** After stopping all workers and the server, back up the entire workspace. Use the command from the release you want. Repeating the same command reuses that release. Once the database upgrades, avoid opening it with an older build. [Workspace locations, backups and restore steps](documents/Workspace-Access.md).
 
@@ -89,4 +91,4 @@ Tests used a Linux offscreen Qt 5 desktop with PySide2 and preinstalled dependen
 
 ## Optional Windows startup
 
-After starting monitoring, open Integrations and choose Set up sign-in restart. This stores a copy of the workspace key protected by the Windows user account. Anyone able to run software under that account may gain access. Use only on a trusted personal account. See [recovery](OPERATIONS.md#recovery-on-a-desktop).
+After starting monitoring, open Integrations and choose Set up sign-in restart. This stores a copy of the workspace key protected by the Windows user account. Anyone able to run software under that account may gain access. Use only on a trusted personal account. See [recovery](documents/OPERATIONS.md#recovery-on-a-desktop).

@@ -9,12 +9,12 @@ from time import monotonic
 from unittest.mock import patch
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
-import alerts
-import domain
-import memory
-import recovery
-import vault
-import watch
+from hushcrew.integrations import alerts
+from hushcrew.core import domain
+from hushcrew.agents import memory
+from hushcrew.core import recovery
+from hushcrew.core import vault
+from hushcrew.operations import watch
 
 
 async def exercise(count=60):

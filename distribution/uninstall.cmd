@@ -29,10 +29,10 @@ if not "%ERRORLEVEL%"=="1" exit /b 0
 if not defined CLEANPY goto :error
 "%CLEANPY%" -E -s -B "%~dp0app\cleanup.py" || goto :error
 :remove
-if exist "%ROOT%\app\signin.py" (
+if exist "%ROOT%\app\hushcrew\operations\signin.py" (
     for /d %%D in ("%ROOT%\runtime-*") do (
         if exist "%%~fD\env\Scripts\python.exe" if exist "%%~fD\env\Lib\site-packages\win32" (
-            "%%~fD\env\Scripts\python.exe" -E -s -B "%ROOT%\app\signin.py" --remove || goto :error
+            "%%~fD\env\Scripts\python.exe" -E -s -B "%ROOT%\app\cleanup.py" --remove-signin || goto :error
         )
     )
 )

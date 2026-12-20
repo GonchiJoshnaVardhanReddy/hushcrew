@@ -10,3 +10,6 @@
 *.deb binary
 *.jpg binary
 *.exe binary
+*.whl binary
+docs/hushcrew-*.html linguist-generated=true
+static/shift.js linguist-generated=true

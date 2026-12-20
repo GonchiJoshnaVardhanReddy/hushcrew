@@ -10,10 +10,10 @@ import jwt
 from cryptography.hazmat.primitives.asymmetric import rsa
 from mcp.server.fastmcp import FastMCP
 
-import connectors
-import domain
-import providers
-import model_policy
+from hushcrew.integrations import connectors
+from hushcrew.core import domain
+from hushcrew.integrations import providers
+from hushcrew.access import model_policy
 
 
 class Connections(unittest.IsolatedAsyncioTestCase):
@@ -46,7 +46,7 @@ class Connections(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(payload["stream"])
             self.assertFalse(payload["store"])
             return httpx.Response(200,text='data: {"type":"response.output_text.delta","delta":"Test"}\n\ndata: {"type":"response.completed","response":{}}\n\n')
-        with patch("providers.client",side_effect=lambda:httpx.AsyncClient(transport=httpx.MockTransport(respond))):
+        with patch("hushcrew.integrations.providers.client",side_effect=lambda:httpx.AsyncClient(transport=httpx.MockTransport(respond))):
             await providers.exchange(plan,txn,"sample-code")
             self.assertEqual((await providers.models(s,"plan"))[0]["id"],"sample")
             self.assertEqual(plan["refresh_token"],"rotated")
@@ -54,7 +54,8 @@ class Connections(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("renewed",str(domain.public(s)))
 
     async def test_embedding_recall_is_local_scoped_and_optional(self):
-        import memory, os
+        from hushcrew.agents import memory
+        import os
         agent=dict(role="access",lessons=[
             dict(id="n",text="Manager confirmation",scope="All workflows",pinned=False),
             dict(id="x",text="Unrelated private note",scope="AI security",pinned=True),
@@ -69,24 +70,25 @@ class Connections(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(json.loads(request.content)["input"][1:],["Manager confirmation"])
             return httpx.Response(200,json={"embeddings":[[1,0],[.96,.02]]})
         with patch.dict(os.environ,HUSHCREW_LOCAL_EMBEDDINGS="local-test"),patch(
-                "providers.client",side_effect=lambda:httpx.AsyncClient(transport=httpx.MockTransport(respond))):
+                "hushcrew.integrations.providers.client",side_effect=lambda:httpx.AsyncClient(transport=httpx.MockTransport(respond))):
             self.assertIsNone(await memory.embedding_scores(dict(provider="api"),agent,case,""))
             self.assertFalse(calls)
             scores=await memory.embedding_scores(dict(provider="ollama"),agent,case,"")
             self.assertEqual([row["id"] for row in memory.recall(agent,case,scores=scores)],["n"])
             self.assertEqual(calls,["/api/tags","/api/embed"])
-            with patch("providers.models",return_value=[]):
+            with patch("hushcrew.integrations.providers.models",return_value=[]):
                 self.assertIsNone(await memory.embedding_scores(dict(provider="ollama"),agent,case,""))
 
     async def test_embedding_failure_falls_back_to_terms(self):
-        import memory, os
+        from hushcrew.agents import memory
+        import os
         agent=dict(role="access",lessons=[
             dict(id="n",text="Consent required",scope="All workflows",pinned=False)])
         case=dict(title="Consent",group="Access review",notes="Pending")
         for failure in (domain.Problem("Unavailable"),httpx.ConnectError("Offline"),TimeoutError()):
             with self.subTest(failure=type(failure).__name__),patch.dict(
                     os.environ,HUSHCREW_LOCAL_EMBEDDINGS="local-test"),patch(
-                    "providers.models",side_effect=failure):
+                    "hushcrew.integrations.providers.models",side_effect=failure):
                 scores=await memory.embedding_scores(dict(provider="ollama"),agent,case,"")
                 self.assertIsNone(scores)
                 self.assertEqual([n["id"] for n in memory.recall(agent,case,scores=scores)],["n"])
@@ -116,7 +118,7 @@ class Connections(unittest.IsolatedAsyncioTestCase):
     async def test_model_routes_refuse_unapproved_providers_before_io(self):
         s = domain.initial()
         s.update(provider="api", model="demo", modelAccess=dict(model_policy.DEFAULT, cases="local"))
-        with patch("providers.client") as client:
+        with patch("hushcrew.integrations.providers.client") as client:
             for provider in ("guided", "api", "plan", "", "unknown"):
                 with self.subTest(provider=provider), self.assertRaises(domain.Problem):
                     await providers.complete(dict(s, provider=provider, purpose="cases"), "test", {})
@@ -143,13 +145,14 @@ class Connections(unittest.IsolatedAsyncioTestCase):
                 return httpx.Response(200,json={"message":{"role":"user" if failure=="role" else "assistant",
                     "content":"draft","tool_calls":[{}] if failure=="tools" else []},"done":failure!="incomplete"})
 
-            with self.subTest(failure=failure), patch("providers.client",side_effect=lambda:
+            with self.subTest(failure=failure), patch("hushcrew.integrations.providers.client",side_effect=lambda:
                     httpx.AsyncClient(transport=httpx.MockTransport(respond))), self.assertRaises(domain.Problem):
                 await providers.complete(adapter, "test", {})
             self.assertEqual(len(calls), 1 if failure in ("changed","remote") else 2)
 
     async def test_embedding_permission_rechecked_before_sending_notes(self):
-        import memory, os
+        from hushcrew.agents import memory
+        import os
         agent = dict(lessons=[dict(id="n", text="Private", scope="All workflows")])
         case = dict(title="Record",group="Access review",notes="Sample")
         state = dict(provider="ollama",modelAccess=dict(model_policy.DEFAULT,embeddings=False))
@@ -157,7 +160,7 @@ class Connections(unittest.IsolatedAsyncioTestCase):
             state["modelAccess"]["notes"] = False
             return [{"id":"local"}]
         with patch.dict(os.environ,HUSHCREW_LOCAL_EMBEDDINGS="local"), patch(
-                "providers.models",side_effect=change) as models, patch("providers.client") as client:
+                "hushcrew.integrations.providers.models",side_effect=change) as models, patch("hushcrew.integrations.providers.client") as client:
             self.assertIsNone(await memory.embedding_scores(state,agent,case,""))
             models.assert_not_called()
             state["modelAccess"]["embeddings"] = True

@@ -92,7 +92,7 @@ Accounts without a link, including private workspace employees, require separate
 
 ### How the check works
 
-The [directory service](../staff_directory.py) stores names and the list of links inside the private encrypted vault. The branch SQLite table `staff_requests` stores request fingerprints. The private table `staff_links` contains fingerprints and an enabled flag. The private owner sees account labels, branch, department, login and link times. The directory does not include case text. Protect the files and operating system account against modification.
+The [directory service](../hushcrew/access/staff_directory.py) stores names and the list of links inside the private encrypted vault. The branch SQLite table `staff_requests` stores request fingerprints. The private table `staff_links` contains fingerprints and an enabled flag. The private owner sees account labels, branch, department, login and link times. The directory does not include case text. Protect the files and operating system account against modification.
 
 A branch checks the private vault identity and current decision on each protected operation. It holds the directory read transaction through a branch decision so a revocation cannot finish midway through that save. Keep the default SQLite DELETE journal mode. A missing or replaced directory blocks linked accounts. The private owner can sign out after approval. This setup provides no remote login, single sign-on or multi-factor authentication.
 
@@ -159,6 +159,6 @@ The same employee login and passphrase were tested on two local branches. Invita
 
 The [four-server browser test](../tests/check_directory.py) covers revocation of a signed-in employee and an unused invitation, a same-name independent login, destination-bound checklist sharing and revocation, sealed evidence and a narrow mobile view. Run `python tests/check_directory.py` with Playwright and a local Chromium binary specified by `CHROME`.
 
-Review [employee tests](../tests/test_members.py), [browser checks](../tests/check_browser.py) and [membership code](../members.py). Technical references include the OWASP [authorization](https://cheatsheetseries.owasp.org/cheatsheets/Authorization_Cheat_Sheet.html) and [password storage](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html) guides.
+Review [employee tests](../tests/test_members.py), [browser checks](../tests/check_browser.py) and [membership code](../hushcrew/access/members.py). Technical references include the OWASP [authorization](https://cheatsheetseries.owasp.org/cheatsheets/Authorization_Cheat_Sheet.html) and [password storage](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html) guides.
 
 See [Implementation-Plan.md](Implementation-Plan.md), [Verification-Plan.md](Verification-Plan.md) and [the access tests](../tests/test_boundaries.py).

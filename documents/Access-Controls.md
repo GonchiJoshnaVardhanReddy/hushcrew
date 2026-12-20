@@ -4,7 +4,7 @@
 
 An owner chooses who may read evidence, where a model may process it and which action may leave the workspace. These controls are separate. A user who can review a case cannot enable a connection or start a background job. An agent may draft an answer. A draft carries no authority to operate the application.
 
-[Technical guide](README.md) · [Workspace setup](Workspace-Access.md) · [Model access](Model-Access.md) · [Control tests](Verification-Plan.md) · [API](../API.md)
+[Technical guide](README.md) · [Workspace setup](Workspace-Access.md) · [Model access](Model-Access.md) · [Control tests](Verification-Plan.md) · [API](API.md)
 
 ## Protect a case
 
@@ -52,7 +52,7 @@ The recipient receives the workflow name, its built-in check and the expiry. The
 
 ## Confirm a sensitive action
 
-Read the action, workspace revision and applicable case, destination or account in the confirmation. Check the original form for details. Approval binds every submitted field, even those the summary omits. A different value, another session, a stale revision, an expired token or a replay cannot apply the same approval. A declined preview makes no change. The one-use token expires after 90 seconds and is cleared on lock. See [the action list](../approvals.py).
+Read the action, workspace revision and applicable case, destination or account in the confirmation. Check the original form for details. Approval binds every submitted field, even those the summary omits. A different value, another session, a stale revision, an expired token or a replay cannot apply the same approval. A declined preview makes no change. The one-use token expires after 90 seconds and is cleared on lock. See [the action list](../hushcrew/access/approvals.py).
 
 These checks establish that a current owner session authorized a particular request. They do not provide a second independent approver or protect a compromised owner device. Never grant agents the owner session, application API, passphrase or proxy signing key.
 
@@ -107,4 +107,4 @@ The assertion uses RS256 and the locally configured verification key. Required c
 | C1–C3 · inputs and replies | Controlled reads, MCP metadata changes, evidence lineage, malformed replies and task rejection | Review representative redacted records for misleading answers. |
 | C4–C6 · effects | Single-use approval, timeouts, interrupted delivery, local model restrictions and desktop pipe tests | Verify approved staging connections, Windows sign-in and independent review. |
 
-Run `python -m unittest discover -s tests`, `npm test`, `python tests/check_browser.py`, `python tests/check_directory.py`, `python evaluate_memory.py` and `python tests/rehearse.py`. Browser checks require Playwright and Chromium. Provide `CHROME` for a custom executable. Repeat backend tests with the optional Rust recall extension installed. Record the source revision, environment, results and responsible reviewer before opening a pilot.
+Run `python -m unittest discover -s tests`, `npm test`, `python tests/check_browser.py`, `python tests/check_directory.py`, `python -m tools.evaluate_memory` and `python tests/rehearse.py`. Browser checks require Playwright and Chromium. Provide `CHROME` for a custom executable. Repeat backend tests with the optional Rust recall extension installed. Record the source revision, environment, results and responsible reviewer before opening a pilot.

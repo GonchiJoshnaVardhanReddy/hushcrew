@@ -11,12 +11,12 @@ from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
-import app
-import domain
-import recovery
-import staff_directory
-import vault
-import watch
+from hushcrew.web import app
+from hushcrew.core import domain
+from hushcrew.core import recovery
+from hushcrew.access import staff_directory
+from hushcrew.core import vault
+from hushcrew.operations import watch
 
 
 class EmployeeSetup:
@@ -93,8 +93,8 @@ class Employees(EmployeeSetup, unittest.TestCase):
         self.post("memberDisconnect", 403, grant=self.grant)
         for extra in (dict(id=self.other), dict(actor="owner"), dict(role="owner"), dict(grant="x")):
             self.review(400, **extra)
-        with patch("app.infer", side_effect=AssertionError("model access")), \
-                patch("app.commands", side_effect=AssertionError("owner dispatch")):
+        with patch("hushcrew.web.app.infer", side_effect=AssertionError("model access")), \
+                patch("hushcrew.web.app.commands", side_effect=AssertionError("owner dispatch")):
             result = self.review()
         self.assertTrue(result["state"]["member"]["completed"])
         self.assertIsNone(result["state"]["member"]["task"])
@@ -125,7 +125,7 @@ class Employees(EmployeeSetup, unittest.TestCase):
 
     def test_expired_invite_and_wrong_location(self):
         self.invite()
-        with patch("members.time.time", return_value=time.time()+1801):
+        with patch("hushcrew.access.members.time.time", return_value=time.time()+1801):
             self.post("memberEnroll", 400, invite=self.code, **self.login)
         self.post("memberEnroll", invite=self.code, **self.login)
         with patch.dict(os.environ, HUSHCREW_BRANCH="west"):
@@ -326,7 +326,7 @@ class Directory(EmployeeSetup, unittest.TestCase):
         for bad in [ticket.replace("|sam.one|", "|other.name|"), ticket.replace("|east|", "|../west|")]:
             with self.assertRaises(domain.Problem):
                 self.manage("approveLink", name="Employee 1", linkRequest=bad)
-        with patch("staff_directory.time.time",return_value=time.time()+1850), self.assertRaises(domain.Problem):
+        with patch("hushcrew.access.staff_directory.time.time",return_value=time.time()+1850), self.assertRaises(domain.Problem):
             self.manage("approveLink", name="Employee 1", linkRequest=ticket)
         self.admin("revokeMember", **self.account)
         with self.assertRaises(domain.Problem):

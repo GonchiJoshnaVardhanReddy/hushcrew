@@ -14,15 +14,15 @@ from unittest.mock import patch
 import httpx
 from fastapi.testclient import TestClient
 
-import alerts
-import app
-import domain
-import memory
-import vault
-import watch
-import notifications
-import recovery
-import signin
+from hushcrew.integrations import alerts
+from hushcrew.web import app
+from hushcrew.core import domain
+from hushcrew.agents import memory
+from hushcrew.core import vault
+from hushcrew.operations import watch
+from hushcrew.integrations import notifications
+from hushcrew.core import recovery
+from hushcrew.operations import signin
 
 
 class Watch(unittest.TestCase):
@@ -87,7 +87,7 @@ class Watch(unittest.TestCase):
         alerts.connect(s, dict(feed="app", enabled=True))
         vault.save(s, self.key)
         self.event("held-for-policy")
-        with patch("providers.complete") as call, patch("memory.embedding_scores") as embeddings:
+        with patch("hushcrew.integrations.providers.complete") as call, patch("hushcrew.agents.memory.embedding_scores") as embeddings:
             self.cycle()
             self.cycle()
             call.assert_not_called()
@@ -183,7 +183,7 @@ class Watch(unittest.TestCase):
         alerts.connect(s,dict(feed="app",enabled=True))
         vault.save(s,self.key)
         self.event("x")
-        with patch("providers.complete",side_effect=[("Brief",1),TimeoutError(),TimeoutError(),TimeoutError()]) as model:
+        with patch("hushcrew.integrations.providers.complete",side_effect=[("Brief",1),TimeoutError(),TimeoutError(),TimeoutError()]) as model:
             self.cycle()
             self.cycle()
             self.assertEqual(model.call_count,2)
@@ -201,7 +201,7 @@ class Watch(unittest.TestCase):
         self.assertEqual(c["watchJob"]["attempts"],3)
         self.assertEqual(s["agents"],roster)
         self.assertEqual(len(c["work"]),1)
-        with patch("providers.complete",side_effect=[("Peer",1),("Handoff",1)]) as model:
+        with patch("hushcrew.integrations.providers.complete",side_effect=[("Peer",1),("Handoff",1)]) as model:
             result=self.post("teamReview",id=c["id"])
             self.assertEqual(model.call_count,2)
             self.assertFalse(result["state"]["operations"]["held"])
@@ -220,7 +220,7 @@ class Watch(unittest.TestCase):
         rows,limited=asyncio.run(watch.fetch_pager(pager,httpx.MockTransport(respond)))
         self.assertEqual(seen,["0","1"])
         self.assertFalse(limited)
-        with patch("watch.fetch_pager",return_value=(rows,False)):
+        with patch("hushcrew.operations.watch.fetch_pager",return_value=(rows,False)):
             data=self.post("pager",enabled=True,**pager)
             self.assertNotIn("example-only",str(data))
             self.cycle()
@@ -248,7 +248,7 @@ class Watch(unittest.TestCase):
         path=Path(os.environ["HUSHCREW_DIR"])/"worker.prom"
         watch.export_metrics(path,watch.health())
         self.assertIn("hushcrew_healthy 1\n",path.read_text())
-        with patch("watch.time.time",return_value=time.time()+200):
+        with patch("hushcrew.operations.watch.time.time",return_value=time.time()+200):
             watch.export_metrics(path,watch.health())
         self.assertIn("hushcrew_healthy 0\n",path.read_text())
         self.assertNotIn(self.password,path.read_text())
@@ -293,7 +293,7 @@ class Watch(unittest.TestCase):
             self.assertEqual(len(self.load()["cases"]), 1)
             self.assertEqual(watch.describe(self.load())["awaitingConsent"], 1)
             pending = watch.config(self.load())["queue"][0]
-            with patch("alerts.scan", return_value=([pending["row"]], [])), patch("app.route_case") as route:
+            with patch("hushcrew.integrations.alerts.scan", return_value=([pending["row"]], [])), patch("hushcrew.web.app.route_case") as route:
                 self.assertTrue(asyncio.run(alerts.process(self.load(), self.key, route))["unchanged"])
                 route.assert_not_called()
             self.post("authorizeQueue")
@@ -331,7 +331,7 @@ class Watch(unittest.TestCase):
 
     def test_disk_failure_is_visible_and_review_continues(self):
         self.event("delivery")
-        with patch("recovery.snapshot",side_effect=OSError("disk full")):
+        with patch("hushcrew.core.recovery.snapshot",side_effect=OSError("disk full")):
             self.cycle()
             self.assertTrue(watch.health()["backupError"])
             self.assertEqual(len(self.load()["cases"]),1)
@@ -369,7 +369,7 @@ class Watch(unittest.TestCase):
         self.assertEqual(len([e for e in self.load()["log"] if e["action"]=="Acknowledgment overdue"]),2)
 
     def test_full_queue_refills_from_source_without_duplicate(self):
-        with patch("watch.MAX_QUEUE",2):
+        with patch("hushcrew.operations.watch.MAX_QUEUE",2):
             for n in range(5):
                 self.event(str(n))
             self.cycle()
@@ -382,13 +382,13 @@ class Watch(unittest.TestCase):
 
     def test_continuous_resumes_only_missing_stage(self):
         self.post("continuous",enabled=True)
-        import runtime
+        from hushcrew.agents import runtime
         original=runtime.perform
         async def interrupted(s,key,c,agent,kind,*args,**kwargs):
             if kind=="Chief handoff":
                 raise TimeoutError()
             return await original(s,key,c,agent,kind,*args,**kwargs)
-        with patch("runtime.perform",side_effect=interrupted):
+        with patch("hushcrew.agents.runtime.perform",side_effect=interrupted):
             self.post("create",title="Access",group="Access review",priority="High",owner="Sam",notes="Confirm date",source="Record")
         s=self.load()
         c=s["cases"][0]
@@ -421,7 +421,7 @@ class Watch(unittest.TestCase):
         # Disposable service-manager test fixture.
         (root/"workspace").write_text(self.password)
         env=dict(os.environ,CREDENTIALS_DIRECTORY=str(root))
-        command=[sys.executable,"-E","-s","-B",str(Path(watch.__file__).resolve())]
+        command=[sys.executable,"-E","-s","-B",str(Path(__file__).resolve().parents[1]/"watch.py")]
         def invoke(*args):
             return subprocess.run([*command,*args],env=env,capture_output=True,timeout=18,check=True)
         invoke("--enable")
@@ -448,10 +448,10 @@ class Watch(unittest.TestCase):
         self.assertFalse(watch.running(self.load()))
 
     def test_cloud_failure_preserves_local_work(self):
-        with patch("watch.fetch_pager",return_value=([],False)):
+        with patch("hushcrew.operations.watch.fetch_pager",return_value=([],False)):
             self.post("pager",enabled=True,region="US",service="SERVICE1",token="example")
         self.event("local")
-        with patch("watch.fetch_pager",side_effect=TimeoutError()):
+        with patch("hushcrew.operations.watch.fetch_pager",side_effect=TimeoutError()):
             self.cycle()
         self.assertEqual(self.load()["cases"][0]["feed"],"app")
         self.assertTrue(watch.health()["pagerError"])
@@ -459,7 +459,7 @@ class Watch(unittest.TestCase):
 
     def test_encrypted_queue_survives_interruption(self):
         path=self.event("waiting")
-        with patch("watch.dispatch",side_effect=RuntimeError("interrupted")):
+        with patch("hushcrew.operations.watch.dispatch",side_effect=RuntimeError("interrupted")):
             with self.assertRaises(RuntimeError):self.cycle()
         path.unlink()
         self.assertEqual(watch.describe(self.load())["queued"],1)
@@ -484,7 +484,7 @@ class Watch(unittest.TestCase):
         def mock_client(**kwargs):
             kwargs["transport"]=httpx.MockTransport(respond)
             return client(**kwargs)
-        with patch("notifications.httpx.AsyncClient",side_effect=mock_client):
+        with patch("hushcrew.integrations.notifications.httpx.AsyncClient",side_effect=mock_client):
             self.cycle()
             self.cycle()
             self.assertEqual(len(out),1)
@@ -502,7 +502,7 @@ class Watch(unittest.TestCase):
     def test_uncertain_delivery_survives_restart_and_requires_current_decision(self):
         self.post("notifications",enabled=True,url="https://hooks.slack.com/services/A/B/example")
         self.event("delivery","Urgent")
-        with patch("notifications.deliver",return_value=False):
+        with patch("hushcrew.integrations.notifications.deliver",return_value=False):
             self.cycle()
         attempts=[]
         def interrupted(request):
@@ -523,7 +523,7 @@ class Watch(unittest.TestCase):
     def test_held_retry_rechecks_case_protection(self):
         self.post("notifications",enabled=True,url="https://hooks.slack.com/services/A/B/example")
         self.event("delivery","Urgent")
-        with patch("notifications.deliver",return_value=False):
+        with patch("hushcrew.integrations.notifications.deliver",return_value=False):
             self.cycle()
         mock=httpx.MockTransport(lambda request:httpx.Response(503))
         self.assertTrue(asyncio.run(notifications.deliver(self.load(),self.key,mock)))
@@ -554,7 +554,7 @@ class Watch(unittest.TestCase):
 
     def test_supervisor_backoff_and_stop(self):
         from unittest.mock import Mock
-        with patch("watch.launch",return_value=Mock(wait=lambda:1)) as launch,patch("watch.time.sleep"):
+        with patch("hushcrew.operations.watch.launch",return_value=Mock(wait=lambda:1)) as launch,patch("hushcrew.operations.watch.time.sleep"):
             watch.supervise(self.key,self.generation)
             self.assertEqual(launch.call_count,4)
             self.assertEqual(watch.health()["status"],"Error")
@@ -563,7 +563,7 @@ class Watch(unittest.TestCase):
             self.assertEqual(launch.call_count,4)
 
     def test_signin_requires_running_and_explicit_choice(self):
-        with patch("signin.supported",return_value=True),patch("signin.install") as install,patch("signin.remove") as remove:
+        with patch("hushcrew.operations.signin.supported",return_value=True),patch("hushcrew.operations.signin.install") as install,patch("hushcrew.operations.signin.remove") as remove:
             self.post("signIn",enabled="yes",expected=400)
             install.assert_not_called()
             self.post("signIn",enabled=True)
@@ -578,7 +578,7 @@ class Watch(unittest.TestCase):
         folder=Path(os.environ["HUSHCREW_DIR"])
         shortcut=folder/"Hushcrew test.lnk"
         bundle=folder/"test.bin"
-        with patch("signin.supported",return_value=True),patch("signin.ROOT",folder),patch("signin.BUNDLE",bundle),patch("signin.startup_path",return_value=shortcut):
+        with patch("hushcrew.operations.signin.supported",return_value=True),patch("hushcrew.operations.signin.ROOT",folder),patch("hushcrew.operations.signin.BUNDLE",bundle),patch("hushcrew.operations.signin.startup_path",return_value=shortcut):
             signin.install(self.key,self.generation)
             self.assertTrue(signin.status())
             self.assertEqual(signin.load(),(self.key,self.generation))

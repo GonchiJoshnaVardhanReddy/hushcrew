@@ -3,6 +3,8 @@ import hashlib
 import os
 from pathlib import Path
 import re
+import platform
+import sysconfig
 import shlex
 import shutil
 import subprocess
@@ -10,7 +12,7 @@ import sys
 import tempfile
 
 MARKER = "Hushcrew Web by RahaSec v1"
-REQUIRED = {"start.py", "app.py", "requirements.txt", "static/index.html", "static/shift.js"}
+REQUIRED = {"start.py", "watch.py", "hushcrew/web/app.py", "hushcrew/agents/memory.py", "requirements.txt", "static/index.html", "static/shift.js"}
 
 
 def folder():
@@ -95,15 +97,54 @@ def register(root, version):
     return link
 
 
+def native_wheel(app):
+    """Use only a wheel built for this Python's architecture and system ABI."""
+    system = sysconfig.get_platform()
+    if system == "win-amd64":
+        tag = "win_amd64"
+    elif sys.platform == "darwin" and platform.machine() == "arm64":
+        tag = "macosx_11_0_arm64"
+    elif system == "linux-x86_64":
+        libc, version = platform.libc_ver()
+        if libc != "glibc" or not re.fullmatch(r"\d+\.\d+", version) or tuple(map(int, version.split("."))) < (2, 34):
+            return None
+        tag = "linux_x86_64"
+    else:
+        return None
+    wheel = app/"wheels"/f"hushcrew_recall-0.1.0-cp311-abi3-{tag}.whl"
+    if not wheel.is_file() or linked(wheel):
+        raise RuntimeError(f"Missing native memory module for {tag}")
+    return wheel
+
+
 def verify(release):
+    """Check the new environment before replacing the user's launcher."""
     python = release/"env"/("Scripts/python.exe" if os.name == "nt" else "bin/python")
-    test = ("from importlib.metadata import version\nfrom pathlib import Path\n"
-            "for line in Path('requirements.txt').read_text().splitlines():\n"
-            "    if line.strip():\n"
-            "        name,pin=line.split('==')\n"
-            "        if version(name)!=pin: raise SystemExit('Wrong version of '+name)\n"
-            "import app, mcp, jwt, watch\n")
-    subprocess.run([python, "-E", "-s", "-B", "-c", test], cwd=release/"app", check=True)
+    test = """
+from importlib.metadata import version
+from pathlib import Path
+import sys
+
+for line in Path('requirements.txt').read_text().splitlines():
+    if line.strip():
+        name, pin = line.split('==')
+        if version(name) != pin:
+            raise SystemExit('Wrong version of ' + name)
+
+import mcp, jwt
+from hushcrew.web import app
+from hushcrew.operations import watch
+from hushcrew.agents import memory
+
+if sys.argv[1] == "native":
+    import hushcrew_recall as native
+    if (memory._native_scores is not native.cosine_scores or
+            native.cosine_scores(b'{"embeddings":[[1],[1]]}', 1) != [1.0]):
+        raise RuntimeError('Rust memory check failed')
+print('Memory scorer:', memory.scorer_name())
+"""
+    mode = "native" if native_wheel(release/"app") else "portable"
+    subprocess.run([python, "-E", "-s", "-B", "-c", test, mode], cwd=release/"app", check=True)
 
 
 def provision(release, uv):
@@ -116,6 +157,12 @@ def provision(release, uv):
                     "--only-binary", ":all:", "--python", python, "--default-index",
                     "https://pypi.org/simple", "-r", release/"app"/"requirements.txt"],
                    env=env, check=True)
+
+    wheel = native_wheel(release/"app")
+    if wheel:
+        subprocess.run([uv, "pip", "install", "--no-config", "--no-python-downloads",
+                        "--no-index", "--no-deps", "--python", python, wheel],
+                       env=env, check=True)
 
 
 def install(source, root, uv):

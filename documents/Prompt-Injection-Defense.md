@@ -36,9 +36,9 @@ flowchart TD
 
 ## 10. Make the application enforce each decision
 
-**Implemented for case runs.** [The runtime](../runtime.py) checks permitted steps and fields. Local code assigns roles and fixes the tool reads before generation. It rechecks the decision around each read and model call. Agent names are now context. This limits what a misled model can request. It cannot establish whether the answer is accurate.
+**Implemented for case runs.** [The runtime](../hushcrew/agents/runtime.py) checks permitted steps and fields. Local code assigns roles and fixes the tool reads before generation. It rechecks the decision around each read and model call. Agent names are now context. This limits what a misled model can request. It cannot establish whether the answer is accurate.
 
-**Current authority.** A case run records actor, workspace, source links, case version, appointment, model, permitted reads and expiry. Each step checks permissions and spending. Worker jobs also bind the case and authorization. [Owner confirmations](../approvals.py) bind the full request to a session, workspace and revision for 90 seconds. Neither prompts nor drafts contain grants.
+**Current authority.** A case run records actor, workspace, source links, case version, appointment, model, permitted reads and expiry. Each step checks permissions and spending. Worker jobs also bind the case and authorization. [Owner confirmations](../hushcrew/access/approvals.py) bind the full request to a session, workspace and revision for 90 seconds. Neither prompts nor drafts contain grants.
 
 ### Target checks for every operation
 
@@ -52,7 +52,7 @@ Rules belong in one shared application service, invoked by web, desktop and work
 
 ## 11. Inventory of paths to protect
 
-[Model access](Model-Access.md) checks each generation purpose. [Case controls](Access-Controls.md) trace dependent records, limit sharing and filter exports. [Slack delivery](../notifications.py) saves a batch before sending. Recheck each path against the actual deployment.
+[Model access](Model-Access.md) checks each generation purpose. [Case controls](Access-Controls.md) trace dependent records, limit sharing and filter exports. [Slack delivery](../hushcrew/integrations/notifications.py) saves a batch before sending. Recheck each path against the actual deployment.
 
 | Path | Required rule |
 | --- | --- |

@@ -4,9 +4,9 @@ from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT))
 os.environ.setdefault("QT_QPA_PLATFORM","offscreen")
-from desktop import Desk,BRAND,NAV
-from widgets import W,C,Form,theme,Qt,G
-from models import character
+from hushcrew.desktop.desktop import Desk,BRAND,NAV
+from hushcrew.desktop.widgets import W,C,Form,theme,Qt,G
+from hushcrew.desktop.models import character
 qt=W.QApplication([])
 theme(qt)
 python=sys.argv[1] if len(sys.argv)>1 else sys.executable
@@ -176,7 +176,7 @@ def main():
             assert d.s["studio"]["continuous"]
             click(d,"Stop continuous review")
             assert not d.s["studio"].get("continuous")
-        with patch("pages.show_text") as notice:
+        with patch("hushcrew.desktop.pages.show_text") as notice:
             click(d,"Create recovery copy")
             notice.assert_called_once()
         backup=next((Path(tmp)/"recovery").glob("manual-*.hcrew"))

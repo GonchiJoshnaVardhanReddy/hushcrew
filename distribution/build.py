@@ -3,6 +3,8 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import hashlib, json, os, plistlib, re, shutil, stat, subprocess, sys, tarfile, zipfile
 
+from manifest import WEB_MODULES, DESKTOP_ONLY
+
 HERE=Path(__file__).resolve().parent
 SRC=HERE.parent
 VER="0.11.1"
@@ -19,11 +21,17 @@ for key,mask in (("LNX64","manylinux2014_x86"),("LNARM","manylinux2014_aar"),
     assert row["url"].startswith("https://files.pythonhosted.org/packages/") and re.fullmatch("[a-f0-9]{64}",row["sha"])
     REPLACE[key+"_URL"]=row["url"]
     REPLACE[key+"_SHA"]=row["sha"]
-MODULES="approvals.py case_access.py bulletin.py gateway.py model_policy.py staff_directory.py members.py boundaries.py intelligence.py cleanup.py recovery.py signin.py notifications.py watch.py OPERATIONS.md alerts.py planning.py models.py voyage.py progression.py ocean.py engine.py widgets.py pages.py desktop-requirements.txt HELP.md app.py academy.py bridge.py connectors.py desktop.py domain.py handbook.py memory.py providers.py runtime.py start.py vault.py requirements.txt".split()
+MODULES = [
+    "start.py", "watch.py", "desktop.py", "cleanup.py", "engine.py",
+    "requirements.txt", "desktop-requirements.txt",
+    "documents/HELP.md", "documents/OPERATIONS.md",
+    *WEB_MODULES, *DESKTOP_ONLY,
+]
 ASSETS="members.js members.css coast.js coast.css shift.js shift.ts glass.css glass.js lora-welcome.png folds.jpg marks.png marks.json crew.png sky.png Inter_400Regular.ttf Inter_700Bold.ttf Lucide-LICENSE.txt OFL.txt app.js crew.js drawing.js harbor.css harbor.js icons.js index.html sky.js studio.css studio.js style.css team.js hushcrew.png".split()
 def cp(src, dest, files):
     dest.mkdir(exist_ok=True,parents=True)
     for name in files:
+        (dest/name).parent.mkdir(parents=True,exist_ok=True)
         shutil.copyfile(src/name,dest/name)
 
 def template(file, dest):
@@ -46,7 +54,8 @@ def payload(path, platform):
     (path/"hushcrew.release").write_text(f"hushcrew Desktop {platform} v1\n")
 
 def info(root, name):
-    cp(SRC,root,["HELP.md","INSTALL.md","OPERATIONS.md"])
+    cp(SRC,root,["INSTALL.md"])
+    cp(SRC/"documents",root,["HELP.md","OPERATIONS.md"])
     (root/"READ ME FIRST.txt").write_text((HERE/(name+".txt")).read_text()+"\n"+(HERE/"common.txt").read_text(),encoding="utf-8")
 
 def archive(root,name):
@@ -158,14 +167,19 @@ def build(work):
     if shutil.which("dpkg-deb"):
         files.append(deb(work/"deb"))
     source=work/"hushcrew"
-    cp(SRC,source,MODULES+["package.json","package-lock.json","evaluate_memory.py","Open-hushcrew.bat","Open-hushcrew.command","START-HERE.md","API.md","INSTALL.md"])
+    cp(SRC,source,MODULES+["package.json","package-lock.json","tools/__init__.py","tools/evaluate_memory.py","Open-hushcrew.bat","Open-hushcrew.command","INSTALL.md","install.ps1","install.sh"])
     (source/"Open-hushcrew.command").chmod(0o755)
     cp(SRC/"static",source/"static",ASSETS)
     for folder,extensions in (("tests",[".py",".js",".json",".mjs"]),("examples",[".py",".js"]),("docs",[".html"]),
                                ("distribution",[".service",".nsi",".js",".sh",".command",".txt",".cmd",".json",".ico",".icns",".py"])):
         root=SRC/folder
         cp(root,source/folder,[p.name for p in root.iterdir() if p.is_file() and p.suffix in extensions and not p.name.startswith("Wardline") and p.name!="terminal.command"])
-    cp(SRC,source,["README.md","design-qa.md"])
+    cp(SRC,source,["README.md", "Cargo.lock", "Cargo.toml", "rust/recall/Cargo.toml",
+                   "rust/recall/README.md", "rust/recall/pyproject.toml", "rust/recall/src/lib.rs", "downloads/web/hushcrew-web.zip"])
+    cp(SRC/"documents", source/"documents",
+       [p.name for p in (SRC/"documents").iterdir() if p.suffix in (".md",".pdf")])
+    for wheel in json.loads((HERE/"recall.json").read_text())["wheels"]:
+        cp(SRC,source,["downloads/web/wheels/"+wheel])
     cp(SRC/"docs/screens",source/"docs/screens",[p.name for p in (SRC/"docs/screens").iterdir() if p.suffix in (".jpg",".png")])
     files.append(archive(source,LABEL+"-Source"))
     sums="".join(hashlib.sha256(f.read_bytes()).hexdigest()+"  "+f.name+"\n" for f in files)

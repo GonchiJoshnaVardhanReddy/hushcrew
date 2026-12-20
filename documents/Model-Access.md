@@ -75,6 +75,6 @@ Server metadata is self-reported. A resource can change its contents while keepi
 
 ## What testing covers
 
-The [model policy](../model_policy.py), [provider adapters](../providers.py), [MCP client](../connectors.py) and [worker](../watch.py) share the local owner and workspace checks. See [provider and MCP tests](../tests/test_connections.py), [workspace tests](../tests/test_workspace.py), [worker tests](../tests/test_watch.py) and the [browser flow](../tests/check_browser.py).
+The [model policy](../hushcrew/access/model_policy.py), [provider adapters](../hushcrew/integrations/providers.py), [MCP client](../hushcrew/integrations/connectors.py) and [worker](../watch.py) share the local owner and workspace checks. See [provider and MCP tests](../tests/test_connections.py), [workspace tests](../tests/test_workspace.py), [worker tests](../tests/test_watch.py) and the [browser flow](../tests/check_browser.py).
 
 The local tests used simulated provider responses and disposable servers. [Control tests](../tests/test_controls.py) cover protection after note deletion and export filtering. Worker tests cover uncertain delivery. Citation quality, deployment with real services and independent assessment remain open.

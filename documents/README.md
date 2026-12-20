@@ -1,8 +1,10 @@
 # Hushcrew by RahaSec
 
-**Web source guide · 19 December 2026 · [b5ebd34](https://github.com/GonchiJoshnaVardhanReddy/hushcrew/tree/b5ebd34374223cba78ffa21db587418974e5f7d7)**
+**Web source guide · 20 December 2026**
 
-[Current technical guide PDF](Hushcrew-Technical-Guide.pdf) · [Agent engine](Agent-Engine.md) · [Implementation plan PDF](Hushcrew-Implementation-Plan.pdf)
+[Source map](../README.md#source-map) · [Getting started](START-HERE.md) · [Help](HELP.md) · [API](API.md) · [Operations](OPERATIONS.md) · [Rust memory scorer](../rust/recall/README.md)
+
+[Technical guide PDF from the previous layout](Hushcrew-Technical-Guide.pdf) · [Agent engine](Agent-Engine.md) · [Implementation plan PDF](Hushcrew-Implementation-Plan.pdf)
 
 ## Read this first
 
@@ -65,7 +67,7 @@ Keep the existing alert source and on-call service active. Hushcrew sees only th
 > Each local vault has one owner and ten role profiles. Branches run separately. The owner can grant employees limited access to one item. Directory links cover local revocation only. The 45 proposed job titles are a catalogue idea.
 
 **Source files**<br>
-[README.md](../README.md) · [HELP.md](../HELP.md) · [OPERATIONS.md](../OPERATIONS.md)
+[README.md](../README.md) · [HELP.md](HELP.md) · [OPERATIONS.md](OPERATIONS.md)
 
 <a id="s2"></a>
 
@@ -108,7 +110,7 @@ Uvicorn serves the application on 127.0.0.1, using port 8741 by default. JavaScr
 > Locking the owner interface ends employee sessions. Read-only codes remain valid until revoked or expired. A separately authorized monitoring process can retain the workspace key and continue reviewing.
 
 **Source files**<br>
-[start.py](../start.py) · [desktop.py](../desktop.py) · [engine.py](../engine.py) · [app.py](../app.py) · [watch.py](../watch.py) · [vault.py](../vault.py)
+[start.py](../start.py) · [desktop.py](../desktop.py) · [engine.py](../engine.py) · [app.py](../hushcrew/web/app.py) · [watch.py](../watch.py) · [vault.py](../hushcrew/core/vault.py)
 
 <a id="s3"></a>
 
@@ -179,7 +181,7 @@ Acknowledge records who took responsibility for a feed alert. Grade evaluates an
 > A source reporting “resolved” cannot close a Hushcrew case. The owner must record the final decision.
 
 **Source files**<br>
-[alerts.py](../alerts.py) · [watch.py](../watch.py) · [app.py](../app.py) · [domain.py](../domain.py)
+[alerts.py](../hushcrew/integrations/alerts.py) · [watch.py](../watch.py) · [app.py](../hushcrew/web/app.py) · [domain.py](../hushcrew/core/domain.py)
 
 <a id="s5"></a>
 
@@ -214,7 +216,7 @@ Choose Guided mode. In Integrations, connect Custom app and copy the displayed f
 Acknowledge the case. Ask the report owner for a dated receipt. Grade the draft and peer opinion against the source. If proof is missing, record Needs work. Once the evidence is available, update the case, request review as needed and record the final disposition.
 
 **Source files**<br>
-[alerts.py](../alerts.py) · [planning.py](../planning.py) · [watch.py](../watch.py) · [examples/send_alert.py](../examples/send_alert.py)
+[alerts.py](../hushcrew/integrations/alerts.py) · [planning.py](../hushcrew/agents/planning.py) · [watch.py](../watch.py) · [examples/send_alert.py](../examples/send_alert.py)
 
 <a id="s6"></a>
 
@@ -243,7 +245,7 @@ Turning off continuous review revokes its enrollment and disables automatic revi
 > To stop unattended work, choose Integrations → Stop monitoring and stop any separately managed service. Disconnect local sources too if you want foreground checks to stop.
 
 **Source files**<br>
-[bridge.py](../bridge.py) · [app.py](../app.py) · [watch.py](../watch.py) · [planning.py](../planning.py)
+[bridge.py](../hushcrew/agents/bridge.py) · [app.py](../hushcrew/web/app.py) · [watch.py](../watch.py) · [planning.py](../hushcrew/agents/planning.py)
 
 <a id="s7"></a>
 
@@ -272,7 +274,7 @@ An access reviewer with score −2 ranks below a governance analyst with score 0
 The peer must use a different eligible role. The highest-scoring alternative normally wins, counting a vacancy as zero. Urgent alerts prefer L2 when eligible. Both roles can share a model and data, so their agreement still needs evidence.
 
 **Source files**<br>
-[domain.py](../domain.py) · [app.py](../app.py) · [memory.py](../memory.py) · [bridge.py](../bridge.py)
+[domain.py](../hushcrew/core/domain.py) · [app.py](../hushcrew/web/app.py) · [memory.py](../hushcrew/agents/memory.py) · [bridge.py](../hushcrew/agents/bridge.py)
 
 <a id="s8"></a>
 
@@ -314,7 +316,7 @@ The server limits each step to [fixed reads](Agent-Engine.md#case-read-permissio
 > Agent runs shows stage, author, provider, model, tool activity and status. A completed run means text was produced. It does not prove the text is correct.
 
 **Source files**<br>
-[runtime.py](../runtime.py) · [memory.py](../memory.py) · [app.py](../app.py) · [providers.py](../providers.py)
+[runtime.py](../hushcrew/agents/runtime.py) · [memory.py](../hushcrew/agents/memory.py) · [app.py](../hushcrew/web/app.py) · [providers.py](../hushcrew/integrations/providers.py)
 
 <a id="s9"></a>
 
@@ -335,7 +337,7 @@ Knowledge stays in the encrypted workspace. The application selects a small port
 
 When permitted, recall filters expired or unrelated scopes. It ranks pins, similarity, workflow specificity and recency. Local Ollama embeddings are optional via `HUSHCREW_LOCAL_EMBEDDINGS`. If unavailable, matching uses related terms. Simple conflict rules withhold some contradictory guidance. Check the source when instructions disagree.
 
-For optional Rust scoring, run `python -m pip install ./rust/recall` with Rust and Cargo installed. Restart the app. Python still filters eligible notes before the local request. See the [agent engine](Agent-Engine.md) for timings and limits.
+The one-line web installer includes the Rust scorer on [supported platforms](../rust/recall/README.md). For a source checkout, run `python -m pip install ./rust/recall` with Rust and Cargo installed. Restart the app. Python still filters eligible notes before the local request. See the [agent engine](Agent-Engine.md) for timings and limits.
 
 ### How to change a memory
 
@@ -345,7 +347,7 @@ Open the agent’s Memory view to add or remove an approved note or clear workin
 > Context sent to a connected model may include selected memory and case content. Use sanitized records and choose a provider approved for the data.
 
 **Source files**<br>
-[memory.py](../memory.py) · [bridge.py](../bridge.py) · [academy.py](../academy.py) · [domain.py](../domain.py)
+[memory.py](../hushcrew/agents/memory.py) · [bridge.py](../hushcrew/agents/bridge.py) · [academy.py](../hushcrew/agents/academy.py) · [domain.py](../hushcrew/core/domain.py)
 
 <a id="s10"></a>
 
@@ -388,7 +390,7 @@ A qualifying grade can generate a pending procedure. The owner can edit, approve
 > Three unsuccessful worker attempts hold the job. The owner can inspect it and resume. A manual replacement carries over the remaining role budget. Personal lessons stay with the original agent.
 
 **Source files**<br>
-[domain.py](../domain.py) · [academy.py](../academy.py) · [memory.py](../memory.py)
+[domain.py](../hushcrew/core/domain.py) · [academy.py](../hushcrew/agents/academy.py) · [memory.py](../hushcrew/agents/memory.py)
 
 <a id="s11"></a>
 
@@ -414,7 +416,7 @@ Connect an approved incoming webhook in Integrations. Monitoring sends case numb
 > Each batch holds up to 20 updates from eligible Standard cases. Four rate limits hold delivery. Check unconfirmed batches in Slack before allowing a retry. A mistaken retry can duplicate a message. Maintain independent paging.
 
 **Source files**<br>
-[alerts.py](../alerts.py) · [watch.py](../watch.py) · [notifications.py](../notifications.py)
+[alerts.py](../hushcrew/integrations/alerts.py) · [watch.py](../watch.py) · [notifications.py](../hushcrew/integrations/notifications.py)
 
 <a id="s12"></a>
 
@@ -457,7 +459,7 @@ External MCP uses public HTTPS or explicit loopback ports above 1023. [Reconnect
 Skills add review guidance. Shipped plugins provide views such as workload or the decision register. Installing a handbook does not grant every role the checklist. Enable it in the role policy.
 
 **Source files**<br>
-[runtime.py](../runtime.py) · [connectors.py](../connectors.py) · [handbook.py](../handbook.py) · [memory.py](../memory.py) · [academy.py](../academy.py)
+[runtime.py](../hushcrew/agents/runtime.py) · [connectors.py](../hushcrew/integrations/connectors.py) · [handbook.py](../hushcrew/integrations/handbook.py) · [memory.py](../hushcrew/agents/memory.py) · [academy.py](../hushcrew/agents/academy.py)
 
 <a id="s13"></a>
 
@@ -488,7 +490,7 @@ The worker records each attempt before review, uses a 90-second attempt timeout 
 > If the brief and peer check succeeded but the handoff failed, resuming reuses those two records. After three unsuccessful attempts, the owner must inspect the held review.
 
 **Source files**<br>
-[watch.py](../watch.py) · [alerts.py](../alerts.py) · [notifications.py](../notifications.py)
+[watch.py](../watch.py) · [alerts.py](../hushcrew/integrations/alerts.py) · [notifications.py](../hushcrew/integrations/notifications.py)
 
 <a id="s14"></a>
 
@@ -530,7 +532,7 @@ The vault derives a 32-byte key with scrypt using a 16-byte salt, N = 65,536, r 
 > Health counters, source exports and process lock files live separately. Keep the workspace on a local disk under a trusted OS account.
 
 **Source files**<br>
-[members.py](../members.py) · [boundaries.py](../boundaries.py) · [vault.py](../vault.py) · [start.py](../start.py) · [app.py](../app.py) · [engine.py](../engine.py) · [watch.py](../watch.py)
+[members.py](../hushcrew/access/members.py) · [boundaries.py](../hushcrew/access/boundaries.py) · [vault.py](../hushcrew/core/vault.py) · [start.py](../start.py) · [app.py](../hushcrew/web/app.py) · [engine.py](../engine.py) · [watch.py](../watch.py)
 
 <a id="s15"></a>
 
@@ -557,7 +559,7 @@ A normal connected team review uses up to three requests for draft, peer check a
 > A selected cloud provider can receive the workspace profile, case notes, reviewer preferences, recalled notes, selected tool results and earlier drafts. Keep sensitive material out of unapproved connections.
 
 **Source files**<br>
-[model_policy.py](../model_policy.py) · [providers.py](../providers.py) · [runtime.py](../runtime.py) · [app.py](../app.py) · [domain.py](../domain.py)
+[model_policy.py](../hushcrew/access/model_policy.py) · [providers.py](../hushcrew/integrations/providers.py) · [runtime.py](../hushcrew/agents/runtime.py) · [app.py](../hushcrew/web/app.py) · [domain.py](../hushcrew/core/domain.py)
 
 <a id="s16"></a>
 
@@ -586,7 +588,7 @@ The web app separates owner sessions from employee assignments. The web interfac
 
 ### Writing changes
 
-For ordinary owner changes, send the current rev. Employee decisions require a valid grant for an unchanged task. Preserve the local origin, application header and JSON content type. The request boundary limits the declared body to 150,000 bytes. See [API.md](../API.md) for each command. A task can also specify a prerequisite ID in `requires`. The limits action accepts an optional `allocation` with enabled, cents and perCall.
+For ordinary owner changes, send the current rev. Employee decisions require a valid grant for an unchanged task. Preserve the local origin, application header and JSON content type. The request boundary limits the declared body to 150,000 bytes. See [API.md](API.md) for each command. A task can also specify a prerequisite ID in `requires`. The limits action accepts an optional `allocation` with enabled, cents and perCall.
 
 If another process has advanced the revision, reload and recheck the intended change. A model request may have committed a reservation or draft already. Inspect the case and runs before repeating an operation.
 
@@ -594,7 +596,7 @@ If another process has advanced the revision, reload and recheck the intended ch
 > Use a supported alert export or the PagerDuty connector for intake. Sensitive commands require an exact one-use confirmation within 90 seconds. See the internal contract for details.
 
 **Source files**<br>
-[API.md](../API.md) · [app.py](../app.py) · [engine.py](../engine.py) · [domain.py](../domain.py)
+[API.md](API.md) · [app.py](../hushcrew/web/app.py) · [engine.py](../engine.py) · [domain.py](../hushcrew/core/domain.py)
 
 <a id="s17"></a>
 
@@ -633,7 +635,7 @@ Stop the original worker. Place a copy named restore.hcrew in an empty workspace
 > Monitoring attempts one daily copy per UTC day and keeps up to seven for that vault. Manual copies remain until removed. The recovery file limit is 256 MiB.
 
 **Source files**<br>
-[recovery.py](../recovery.py) · [vault.py](../vault.py) · [signin.py](../signin.py) · [OPERATIONS.md](../OPERATIONS.md)
+[recovery.py](../hushcrew/core/recovery.py) · [vault.py](../hushcrew/core/vault.py) · [signin.py](../hushcrew/operations/signin.py) · [OPERATIONS.md](OPERATIONS.md)
 
 <a id="s18"></a>
 
@@ -665,7 +667,7 @@ python watch.py --health --metrics /path/to/collector/hushcrew.prom
 | Backup failed | Inspect free disk space, file size and folder permissions. Verify a new copy and perform a restore drill. |
 
 **Source files**<br>
-[INSTALL.md](../INSTALL.md) · [START-HERE.md](../START-HERE.md) · [OPERATIONS.md](../OPERATIONS.md) · [distribution/hushcrew-watch.service](../distribution/hushcrew-watch.service)
+[INSTALL.md](../INSTALL.md) · [START-HERE.md](START-HERE.md) · [OPERATIONS.md](OPERATIONS.md) · [distribution/hushcrew-watch.service](../distribution/hushcrew-watch.service)
 
 <a id="s19"></a>
 
