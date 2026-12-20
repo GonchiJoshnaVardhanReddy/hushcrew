@@ -80,6 +80,8 @@ def link(case, sources):
 
 def propagate(state):
     """A later restriction follows every saved dependency, even after a note is removed."""
+    from hushcrew.agents import note_index
+    note_index.discard(state)
     cases = {c["id"]: c for c in state["cases"]}
     dependants = {}
     for c in cases.values():
@@ -154,10 +156,24 @@ def reusable(state, source, target=None):
 
 
 def eligible_agent(state, agent, case):
-    # Never submit an out-of-scope candidate for ranking, including to a local embedder.
-    notes = [n for n in agent.get("lessons", []) if
-             (n["source"] == "Owner note" and not n.get("sourceCase"))
-             or reusable(state, n.get("sourceCase"), case["id"])]
+    from hushcrew.access import boundaries
+    boundaries.check(state, agent, case)
+    require(agent["active"], "This appointment is retired.")
+    notes = []
+    sources = None
+    for note in agent.get("lessons", ()):
+        require(note.get("spaceId") == agent["spaceId"], boundaries.DENIED)
+        origin = note.get("sourceCase")
+        if note["source"] == "Owner note" and not origin:
+            notes.append(note)
+        elif origin:
+            if sources is None:
+                sources = {c["id"]: c for c in state["cases"]}
+            source = sources.get(origin)
+            if (source and source.get("spaceId") == agent["spaceId"]
+                    and note.get("sourceVersion", 0) == source.get("evidenceVersion", 0)
+                    and (origin == case["id"] or shareable_source(source))):
+                notes.append(note)
     return dict(agent, lessons=notes)
 
 

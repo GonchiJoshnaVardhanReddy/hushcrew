@@ -543,6 +543,12 @@ async function click(action,id,origin) {
     case "trace": dialog("Run details",traceBody(state.runs.find(r=>r.id===id)));break;
     case "memory": dialog(agent(id).name+" · Memory",memoryBody(agent(id)));break;
     case "note": noteDialog(id);break;
+    case "editNote":{
+      const [who,key]=id.split(".");
+      const note=agent(who).lessons.find(n=>n.id===key);
+      if(!note) throw Error("Note changed. Reopen the agent’s memory.");
+      noteDialog(who,note);break;
+    }
     case "forget": case "clearContext":{
       const [who,key]=id.split(".");
       await post(action,{id:who,lesson:key,case:key});
@@ -690,7 +696,7 @@ async function submit(form) {
     case "configure":
       await post("configure",{id:form.dataset.id,format:data.format,tools:new FormData(form).getAll("tools")});
       render();agentDialog(form.dataset.id);break;
-    case "remember":
+    case "remember":case "reviseNote":
       await post(action,{...data,id:form.dataset.id,pinned:!!data.pinned});
       render();dialog(agent(form.dataset.id).name+" · Memory",memoryBody(agent(form.dataset.id)));break;
     case "ask":case "task":

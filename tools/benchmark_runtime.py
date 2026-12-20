@@ -9,7 +9,7 @@ from unittest.mock import patch
 import httpx
 from httpx_sse import EventSource
 
-from hushcrew.agents import intelligence, memory
+from hushcrew.agents import intelligence, memory, note_index
 from hushcrew.integrations import connectors, mcp_stream
 from hushcrew.operations import watch
 
@@ -69,11 +69,38 @@ def benchmark_events():
                   f"{native:.2f} us native  {portable/native:.2f}x vs Python")
 
 
+def benchmark_index():
+    """Time one lookup including validation, before conflict checks or model calls."""
+    state = {"boundary": {"workspace": "synthetic"}, "private": {}}
+    query = "Missing supplier approval Access review Check whether the supervisor signed the retention exception."
+    for size in (8, 64, 256):
+        notes = [dict(id=str(n), text=f"Request vendor authorization and manager signoff for account {n}. "
+                     "Keep evidence of the expected expiration date and responsible owner.") for n in range(size)]
+
+        def scan():
+            return list(intelligence.lexical_scores(query, [n["text"] for n in notes]))
+
+        def search():
+            return list(note_index.match(state, "access", query, notes))
+
+        def build():
+            note_index.discard(state)
+            return search()
+
+        if not scan() == build() == search() or note_index.KEY not in state["private"]:
+            raise AssertionError("Indexed lookup changed the result or skipped the cache")
+        timings = [median(repeat(fn, number=40, repeat=7)) * 1e6 / 40 for fn in (scan, build, search)]
+        full, cold, warm = timings
+        print(f"Index {size} notes: {full:.2f} us scan  {cold:.2f} us build + search  "
+              f"{warm:.2f} us reuse  {full/warm:.2f}x vs scan")
+
+
 def main():
-    if (intelligence._lexicon is None or connectors._native_text is None or
+    if (not note_index.native_available() or connectors._native_text is None or
             watch._native_rank is None or mcp_stream._native_events is None):
         raise SystemExit("Install ./rust/recall in this environment first.")
     benchmark_events()
+    benchmark_index()
     case = dict(id="current", group="Access review", title="Missing supplier approval",
                 notes="Check whether the supervisor signed the retention exception.", source="Forms",
                 protection="Standard")

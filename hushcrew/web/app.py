@@ -24,7 +24,7 @@ from hushcrew.integrations import alerts
 from hushcrew.agents import bridge
 from hushcrew.integrations import connectors
 from hushcrew.integrations import providers
-from hushcrew.agents import memory
+from hushcrew.agents import memory, note_index
 from hushcrew.agents import intelligence
 from hushcrew.agents import runtime
 from hushcrew.core import vault
@@ -387,6 +387,7 @@ async def case_action(s,key,action,data):
             case["notes"]+="\n\n"+note
             case["owner"]=field(data,"owner",100)
             case["evidenceVersion"]=case.get("evidenceVersion",0)+1
+            note_index.discard(s)
             case["state"]="Assigned"
             log(s,"Evidence added",case["id"])
             if watch.enrolled(s,case):
@@ -589,7 +590,7 @@ async def commands(s,key,action,data):
         elif action=="curation":
             s["curation"]["enabled"]=data.get("enabled") is True
             log(s,"Learning preferences changed","Enabled" if s["curation"]["enabled"] else "Suggestions paused")
-        elif action in ("remember","forget","clearContext"):
+        elif action in ("remember","reviseNote","forget","clearContext"):
             memory.memory_change(s,action,data)
         elif action=="modelOverride":
             target = pick(s["agents"],data.get("id"))

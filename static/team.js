@@ -44,24 +44,42 @@ function configDialog(id) {
     ${send("Save role settings","Check")}</form>`);
 }
 
-function noteDialog(id) {
+function noteDialog(id, note=null) {
   const a = agent(id);
   const scopes = Object.keys(state.groups).filter(group=>a.role==="chief"||state.groups[group].includes(a.role));
-  dialog("Save a note for " + a.name, `<form data-form="remember" data-id="${id}">
-    ${area("text","Long-term note","Example: Include the approval date in every access review.", "",600)}
-    ${select("scope","Recall for",[...scopes,"All workflows"])}
-    <label>Optional expiry · start of day UTC<input name="expires" type="date"></label>
-    <label class="check"><input type="checkbox" name="pinned">Prioritize this note</label>
+  const source = note?.sourceCase && workflowCase(note.sourceCase);
+  const version = source ? (source.evidenceVersion??0) : 0;
+  dialog((note?"Review note for ":"Save a note for ") + a.name, `<form data-form="${note?"reviseNote":"remember"}" data-id="${safe(id)}">
+    ${note?`<input type="hidden" name="lesson" value="${safe(note.id)}">`:""}
+    ${source?`<details class="trace" open><summary>${safe(note.source)} · Evidence v${version+1}</summary>
+      <p class="pre">${safe(source.notes)}</p></details>
+      <small>Check the note against this evidence before approving it again.</small>`:""}
+    ${area("text","Long-term note","Example: Include the approval date in every access review.",note?.text??"",600)}
+    ${select("scope","Recall for",[...scopes,"All workflows"],note?.scope)}
+    <label>Optional expiry · start of day UTC<input name="expires" type="date" value="${safe(note?.expires)}"></label>
+    <label class="check"><input type="checkbox" name="pinned" ${note?.pinned?"checked":""}>Prioritize this note</label>
     <small>This agent may send the note to the selected model when the scope matches. Keep sensitive case details in the case.</small>
-    ${send("Approve and save","Check")}</form>`);
+    ${note?"<small>Approval replaces this note for future reviews. Existing case records and working memory stay unchanged.</small>":""}
+    ${send(note?"Approve revision":"Approve and save","Check")}</form>`);
 }
 
 function memoryBody(a) {
-  const notes = a.lessons.slice().reverse().map(note=>`<section class="lesson">
-    <small>${note.pinned?"Priority · ":""}${safe(note.scope)} · ${safe(note.source)} · ${when(note.at)}${note.expires?" · "+(note.expires<=new Date().toISOString().slice(0,10)?"Expired ":"Expires ")+safe(note.expires):""}</small>
-    <p>${safe(note.text)}</p>
-    ${btn("forget","Remove","Trash2","bare",a.id+"."+note.id)}
-  </section>`);
+  const today = new Date().toISOString().slice(0,10);
+  const notes = a.lessons.slice().reverse().map(note=>{
+    const source = note.sourceCase && workflowCase(note.sourceCase);
+    const stale = note.sourceCase && (!source || (note.sourceVersion??0)!==(source.evidenceVersion??0));
+    const expired = note.expires && note.expires <= today;
+    const id = a.id+"."+note.id;
+    return `<section class="lesson">
+      <small>${note.pinned?"Priority · ":""}${safe(note.scope)} · ${safe(note.source)}${source?" v"+safe((note.sourceVersion??0)+1):""} · ${when(note.at)}${note.expires?" · "+(expired?"Expired ":"Expires ")+safe(note.expires):""}</small>
+      ${stale?"<p><strong>Recall paused</strong> · Source evidence changed. Review the latest evidence before approving this note again.</p>":""}
+      <p class="pre">${safe(note.text)}</p>
+      <div class="actions">
+        ${a.active?btn("editNote",stale||expired?"Review note":"Edit","Pencil","secondary",id):""}
+        ${btn("forget","Remove","Trash2","bare",id)}
+      </div>
+    </section>`;
+  });
   const working = Object.entries(a.working).reverse().map(([id,items])=>{
     const c=workflowCase(id);
     if(!c) return "";

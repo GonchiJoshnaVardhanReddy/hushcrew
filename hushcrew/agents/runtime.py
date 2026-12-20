@@ -109,7 +109,7 @@ def begin(state, case, agent, kind, extra, scores=None):
     policy = state["policies"][role]
     notes = []
     if kind != "Assignment" and state["provider"] != "guided" and model_policy.settings(state)["notes"]:
-        notes = memory.recall(case_access.eligible_agent(state, agent, case), case, extra.get("question",""),scores)
+        notes = memory.recall(agent, case, extra.get("question", ""), scores, state=state)
     notes, conflicts = intelligence.screen(notes)
     working = list(agent["working"].get(case["id"], []))
     record = {k:case[k] for k in ("title","source","priority","notes","owner","group")}

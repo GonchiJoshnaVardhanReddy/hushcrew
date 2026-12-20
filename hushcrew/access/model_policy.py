@@ -52,6 +52,8 @@ def configure(state, data):
     state["modelAccess"] = policy.copy()
     changed = old != case_policy(state)
     if changed:
+        from hushcrew.agents import note_index
+        note_index.discard(state)
         alerts.pause(state)
         state["studio"]["auto"] = False
         for row in state["private"].get("watch", {}).get("queue", []):
@@ -118,6 +120,13 @@ def validate_context(state, role, purpose, ctx, step):
         require(type(ctx["approvedNotes"]) is list and type(ctx.get("reviewGuidance", [])) is list
                 and all(isinstance(t, str) for t in ctx["approvedNotes"] + ctx.get("reviewGuidance", []))
                 and isinstance(ctx.get("reviewerFeedback", ""), str), BAD_CONTEXT)
+        if ctx["approvedNotes"]:
+            from hushcrew.access import case_access
+            from hushcrew.agents import memory
+            eligible = case_access.eligible_agent(state, agent, case)
+            approved = {n["text"] for n in memory.scoped_notes(eligible, case)}
+            require(len(ctx["approvedNotes"]) <= memory.RECALL and
+                    all(text in approved for text in ctx["approvedNotes"]), BAD_CONTEXT)
         require(type(ctx.get("olderExcerpts", {})) is dict and all(
             isinstance(v, str) for v in ctx.get("olderExcerpts", {}).values()), BAD_CONTEXT)
         require(ctx["recent"] == agent["working"].get(step.case, []), BAD_CONTEXT)

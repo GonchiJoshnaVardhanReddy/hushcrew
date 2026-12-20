@@ -9,7 +9,7 @@ from hushcrew.agents import bridge
 
 from hushcrew.core.domain import GROUPS, ROLES, RULES, field, log, now, pick, require, uid
 
-from hushcrew.agents import intelligence
+from hushcrew.agents import intelligence, note_index
 
 try:
     from hushcrew_recall import cosine_scores as _native_scores
@@ -167,7 +167,8 @@ def memory_change(state, action, data):
     if action == "forget":
         note = pick(agent["lessons"], data.get("lesson"))
         agent["lessons"].remove(note)
-        log(state, "Long-term note removed", agent["id"])
+        note_index.discard(state, agent["id"])
+        log(state, "Long-term note removed", f"{agent['id']} · {note['id']}")
     elif action == "clearContext":
         case = pick(state["cases"], data.get("case"))
         agent["working"].pop(case["id"], None)
@@ -180,13 +181,21 @@ def memory_change(state, action, data):
                 (agent["role"] == "chief" or agent["role"] in GROUPS[scope])),
                 "Select a workflow this agent can review.")
         text = field(data, "text", 600)
+        previous = None
+        if action == "reviseNote":
+            previous = pick(agent["lessons"], data.get("lesson"))
+            require("source" not in data, "A correction must keep its original source.")
+        origin = previous.get("sourceCase") if previous else data.get("source")
         source = "Owner note"
-        if data.get("source"):
-            case = pick(state["cases"], data["source"])
+        version = None
+        if origin:
+            case = pick(state["cases"], origin)
             require(any(row["author"] == agent["id"] for k in ("work","decisions","opinions","messages")
                         for row in case[k]), "This agent did not participate in that case.")
             source = f"SEC-{case['number']:03}"
-        require(not any(note["text"] == text and note["scope"] == scope for note in agent["lessons"]),
+            version = case.get("evidenceVersion", 0)
+        require(not any(note is not previous and note["text"] == text and note["scope"] == scope
+                        for note in agent["lessons"]),
                 "This note is already saved.")
         expiry=field(data,"expires",10,True)
         if expiry:
@@ -196,28 +205,43 @@ def memory_change(state, action, data):
                 require(False, "Choose a valid expiry date.")
             require(expiry_date>datetime.now(timezone.utc).date(),"Choose a future date.")
             expiry=expiry_date.isoformat()
-        note = dict(id=uid(), spaceId=state["boundary"]["workspace"], sourceCase=data.get("source") or None,
+        note = dict(id=uid(), spaceId=state["boundary"]["workspace"], sourceCase=origin or None,
                     text=text, scope=scope, source=source, at=now(), expires=expiry,
                     owner=state["profile"]["name"], pinned=data.get("pinned") is True)
+        if origin:
+            note["sourceVersion"] = version
+        if previous:
+            note["replaces"] = previous["id"]
+            agent["lessons"].remove(previous)
         agent["lessons"].append(note)
-        log(state, "Long-term note approved", f"{agent['id']} · {scope}")
+        note_index.discard(state, agent["id"])
+        event = "Long-term note revised" if previous else "Long-term note approved"
+        log(state, event, f"{agent['id']} · {scope} · {note['id']}")
 
 
 def keywords(content):
     return set(re.findall(r"\w{3,}", content.casefold()))
 
 
-def recall(agent, case, question="", scores=None):
+def scoped_notes(agent, case):
+    today = now()[:10]
+    return [note for note in agent.get("lessons", ())
+            if (not note.get("expires") or note["expires"] > today)
+            and note["scope"] in ("All workflows", case["group"])]
+
+
+def recall(agent, case, question="", scores=None, *, state=None):
     """Scope first, then prioritize pinned notes, explicit matches and recent approvals."""
     ensure_agent(agent)
     query = " ".join([case["title"], case["group"], case["notes"], question])
-    if not agent["lessons"]:
-        return []
-    today = now()[:10]
-    eligible = [note for note in agent["lessons"]
-                if (not note.get("expires") or note["expires"] > today)
-                and note["scope"] in ("All workflows", case["group"])]
-    matches = intelligence.lexical_scores(query, [note["text"] for note in eligible])
+    if state is not None:
+        from hushcrew.access import case_access
+        agent = case_access.eligible_agent(state, agent, case)
+    eligible = scoped_notes(agent, case)
+    if state is None:
+        matches = intelligence.lexical_scores(query, [note["text"] for note in eligible])
+    else:
+        matches = note_index.match(state, agent["id"], query, eligible)
     ranked = []
     for index, (note, (_, overlap)) in enumerate(zip(eligible, matches, strict=True)):
         semantic = (scores or {}).get(note.get("id"),0)
@@ -276,27 +300,31 @@ async def embedding_scores(state,agent,case,question):
     if (state["provider"]!="ollama" or not model or not model_policy.permits(state, "cases")
             or not all(model_policy.case_policy(state)[1:])):
         return None
-    if "boundary" in state:
-        from hushcrew.access import boundaries
-        boundaries.check(state, agent, case)
-        if not case_access.allows(case, "ollama"):
-            return None
-        agent = case_access.eligible_agent(state, agent, case)
-    candidates=[n for n in agent.get("lessons",[]) if
-                (not n.get("expires") or n["expires"]>now()[:10])
-                and n["scope"] in ("All workflows",case["group"])][-64:]
-    if not candidates:
+
+    def candidates_now():
+        if "boundary" in state:
+            if not case_access.allows(case, "ollama"):
+                return []
+            eligible = case_access.eligible_agent(state, agent, case)
+        else:
+            eligible = agent
+        return scoped_notes(eligible, case)[-64:]
+
+    if not candidates_now():
         return None
-    query=" ".join([case["title"],case["group"],question,case["notes"][:1200]])
-    texts=[query]+[n["text"] for n in candidates]
     try:
         async with asyncio.timeout(8):
             if model not in {row["id"] for row in await providers.models(state,"ollama")}:
                 return None
             if (state["provider"] != "ollama" or not model_policy.permits(state, "cases")
-                    or ("boundary" in state and not case_access.allows(case, "ollama"))
                     or not all(model_policy.case_policy(state)[1:])):
                 return None
+            # Model discovery can cross an expiry boundary or a change in source access.
+            candidates = candidates_now()
+            if not candidates:
+                return None
+            query = " ".join([case["title"], case["group"], question, case["notes"][:1200]])
+            texts = [query] + [n["text"] for n in candidates]
             async with providers.client() as http:
                 async with http.stream("POST", providers.OLLAMA + "/embed",
                                        headers={"Accept-Encoding": "identity"},

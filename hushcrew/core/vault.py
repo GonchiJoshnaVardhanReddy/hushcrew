@@ -14,7 +14,7 @@ from hushcrew.access import boundaries
 from hushcrew.access import case_access
 from hushcrew.web import bulletin
 from hushcrew.access import staff_directory
-from hushcrew.core.domain import initial, require, Problem
+from hushcrew.core.domain import initial, now, require, Problem
 from hushcrew.core.workspace import workspace_dir
 
 # Part of the stored encryption format. Never rename during a brand change.
@@ -135,6 +135,8 @@ def load(key):
 
 
 def save(state, key):
+    from hushcrew.agents import note_index
+    note_index.prune(state, now()[:10])
     prev = state["rev"]
     snapshot = dict(state, rev=prev+1, private=state["private"].copy())
     boundaries.validate(snapshot)

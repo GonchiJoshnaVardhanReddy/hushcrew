@@ -111,7 +111,7 @@ def native_wheel(app):
         tag = "linux_x86_64"
     else:
         return None
-    wheel = app/"wheels"/f"hushcrew_recall-0.4.1-cp311-abi3-{tag}.whl"
+    wheel = app/"wheels"/f"hushcrew_recall-0.5.0-cp311-abi3-{tag}.whl"
     if not wheel.is_file() or linked(wheel):
         raise RuntimeError(f"Missing native memory module for {tag}")
     return wheel
@@ -142,7 +142,9 @@ if sys.argv[1] == "native":
     if (memory._native_scores is not native.cosine_scores or
             native.cosine_scores(b'{"embeddings":[[1],[1]]}', 1) != [1.0]):
         raise RuntimeError('Rust memory check failed')
-    if (not isinstance(intelligence._lexicon, native.Lexicon) or
+    lexicon = intelligence._lexicon
+    if (not isinstance(lexicon, native.Lexicon) or
+            lexicon.indexed_scores("supplier", *lexicon.index(["vendor", "the"])) != [(1, 1.0), (0, 0.0)] or
             list(intelligence.lexical_scores('supplier', ['vendor'])) != [(1, 1.0)] or
             connectors._native_text is not native.resource_text or
             connectors.resource_preview(['z' * 65536, 'tail']) != ('z' * 12000, True)):
