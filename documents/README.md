@@ -129,7 +129,7 @@ The table maps a change request to its first implementation file. The desktop an
 | Integrations | alerts.py, connectors.py, handbook.py | Read exported alerts, browse MCP resources and run the bundled checklist. |
 | Operations | watch.py, notifications.py, signin.py | Queue work, supervise retries, send optional Slack summaries and resume on Windows. |
 | Persistence | vault.py, recovery.py | Encode state with Rust via pydantic-core. Encrypt and restore offline copies. |
-| Optional Rust scoring | rust/recall/src/lib.rs | Decode local embedding responses and score candidate notes. |
+| Native processing | [rust/recall](../rust/recall/README.md) | Compare eligible note and case text, score Ollama embeddings and bound large MCP previews. |
 
 ### Runtime choices
 

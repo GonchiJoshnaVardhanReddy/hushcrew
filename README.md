@@ -2,7 +2,7 @@
 
 A local workspace for reviewing security alerts. Your chief assigns a specialist, a teammate checks the findings and you decide what happens next.
 
-**[Install](#start-in-the-browser)** · [Try the offline demo](docs/hushcrew-Preview.html) · [Source map](#source-map) · [Rust memory engine](rust/recall/README.md) · [Technical guide](documents/README.md)
+**[Install](#start-in-the-browser)** · [Try the offline demo](docs/hushcrew-Preview.html) · [Source map](#source-map) · [Rust components](rust/recall/README.md) · [Technical guide](documents/README.md)
 
 ![Hushcrew web inbox with the case queue, evidence and team handoff](docs/screens/Inbox.jpg)
 
@@ -17,13 +17,13 @@ A local workspace for reviewing security alerts. Your chief assigns a specialist
 ### Windows PowerShell
 
 ```powershell
-& { $p=New-TemporaryFile -ErrorAction Stop; try { Invoke-WebRequest -UseBasicParsing 'https://raw.githubusercontent.com/GonchiJoshnaVardhanReddy/hushcrew/2d89a0a34b33f8894ecb7f2201272a03489eed15/install.ps1' -OutFile $p.FullName -ErrorAction Stop; if ((Get-FileHash $p.FullName).Hash -ne '617a1c2f249f0fddc1ae3eb41feb75458abdec7ca395228ca1e80069cbdca96f') { throw 'Checksum mismatch' }; & ([scriptblock]::Create([IO.File]::ReadAllText($p.FullName))) } finally { Remove-Item -LiteralPath $p.FullName -Force } }
+& { $p=New-TemporaryFile -ErrorAction Stop; try { Invoke-WebRequest -UseBasicParsing 'https://raw.githubusercontent.com/GonchiJoshnaVardhanReddy/hushcrew/fa5f5f5a426ac7f6068ce27b1fbe50a661dd9b08/install.ps1' -OutFile $p.FullName -ErrorAction Stop; if ((Get-FileHash $p.FullName).Hash -ne 'd82d2b921cd2df08090d093a0ea845d4bb4f8c512c25fca42eee93a2eaf6e6b0') { throw 'Checksum mismatch' }; & ([scriptblock]::Create([IO.File]::ReadAllText($p.FullName))) } finally { Remove-Item -LiteralPath $p.FullName -Force } }
 ```
 
 ### macOS and Linux Terminal
 
 ```sh
-(set -e; p=$(mktemp); trap 'rm -f "$p"' EXIT; curl -fsSL 'https://raw.githubusercontent.com/GonchiJoshnaVardhanReddy/hushcrew/2d89a0a34b33f8894ecb7f2201272a03489eed15/install.sh' -o "$p"; if command -v sha256sum >/dev/null; then sum=$(sha256sum < "$p"); else sum=$(shasum -a 256 < "$p"); fi; [ "${sum%% *}" = 'e6b8cc70be1df539d4d46ca727019400835f912173822accca1dfd009d20af29' ] || { echo 'Checksum mismatch' >&2; exit 1; }; sh "$p")
+(set -e; p=$(mktemp); trap 'rm -f "$p"' EXIT; curl -fsSL 'https://raw.githubusercontent.com/GonchiJoshnaVardhanReddy/hushcrew/fa5f5f5a426ac7f6068ce27b1fbe50a661dd9b08/install.sh' -o "$p"; if command -v sha256sum >/dev/null; then sum=$(sha256sum < "$p"); else sum=$(shasum -a 256 < "$p"); fi; [ "${sum%% *}" = 'd302095319f8bb679d7f3a4d5c7a611a12c7463444b590655b10bbd36922c5b5' ] || { echo 'Checksum mismatch' >&2; exit 1; }; sh "$p")
 ```
 
 The app opens at [127.0.0.1:8741](http://127.0.0.1:8741/). Keep the server window open. Reopen from **Hushcrew Web** in Windows Start, **Hushcrew Web.command** in your Mac’s Applications folder or `~/.local/bin/hushcrew` on Linux. [Installation, updates and removal](INSTALL.md#web-installation).
@@ -39,7 +39,7 @@ Press **Ctrl K** or **⌘ K** to find a page, case or active agent. In Inbox, pr
 | If you want to change… | Start here |
 | --- | --- |
 | Agent plans, roles, memory or task execution | [hushcrew/agents](hushcrew/agents) |
-| Native memory scoring | [rust/recall/src/lib.rs](rust/recall/src/lib.rs) · [Cargo workspace](Cargo.toml) |
+| Rust components | [Note and case matching](rust/recall/src/lexical.rs) · [Vector scores](rust/recall/src/lib.rs) · [MCP previews](rust/recall/src/resource.rs) |
 | The browser interface | [static](static) · [TypeScript inbox](static/shift.ts) |
 | The local API | [hushcrew/web](hushcrew/web) |
 | Case protection, people or model permissions | [hushcrew/access](hushcrew/access) |
@@ -50,7 +50,7 @@ Press **Ctrl K** or **⌘ K** to find a page, case or active agent. In Inbox, pr
 | Packaging or installation | [distribution](distribution) · [Release bundles](downloads) |
 | Tests and evaluations | [tests](tests) · [tools](tools) · [Examples](examples) |
 
-Python coordinates reviews and enforces access rules. For eligible Ollama memory searches, Rust validates the embedding response and scores related notes. The web installer includes native builds for Windows x64, Apple Silicon and Linux x64 with glibc 2.34 or later. Other targets use the Python scorer. Setup prints the selected scorer. From a source checkout, run `python start.py --runtime-info` in the environment you use to launch the app.
+Python coordinates reviews, checks permissions and talks to MCP servers. The [Rust extension](rust/recall/README.md) compares eligible note and case text, scores local embeddings and prepares large multipart MCP previews. The web installer bundles it on Windows x64, Apple Silicon and Linux x64 with glibc 2.34 or later. Other platforms retain the portable Python implementation. Use `python start.py --runtime-info` in a source checkout to see which components are available.
 
 [How agents work](documents/Agent-Engine.md) · [User guide](documents/HELP.md) · [API](documents/API.md) · [Operations](documents/OPERATIONS.md)
 
@@ -128,7 +128,7 @@ Each event creates one case. The specialist prepares a brief, a peer checks it a
 
 Use Python 3.12 in a virtual environment. Install dependencies with `python -m pip install -r requirements.txt`, then run `python start.py --web`. Open [the local workspace](http://127.0.0.1:8741/) on the same computer. For native desktop startup use `python start.py`. Close one before starting the other. Both use the same encrypted local workspace.
 
-Agent checkpoints use a Rust-backed JSON encoder by default. With Rust and Cargo installed, run `python -m pip install ./rust/recall` in the same environment to accelerate optional Ollama memory scoring. Restart the app and any worker. The Python scorer remains available. See [setup and benchmarks](documents/Agent-Engine.md#where-rust-helps).
+Agent checkpoints use the Rust-backed pydantic-core encoder. To include Hushcrew's native processing in a source checkout, install Rust and Cargo and run `python -m pip install ./rust/recall` in the app's environment. Restart the web service and any worker. [Setup and measurements](documents/Agent-Engine.md#where-rust-helps)
 
 To try the interface without a workspace, download [hushcrew-Preview.html](docs/hushcrew-Preview.html) and open the saved file in your browser. **Open sample inbox** shows a populated example. **Try setup** lets you name the chief and answer the setup questions. The demo simulates work in memory and excludes real connections, signing in, and some editing actions. Reloading clears your demo changes.
 

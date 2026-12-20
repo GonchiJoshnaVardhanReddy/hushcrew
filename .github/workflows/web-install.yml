@@ -72,7 +72,7 @@ jobs:
         if: runner.os == 'Windows'
         shell: powershell
         run: |
-          & { $p=New-TemporaryFile -ErrorAction Stop; try { Invoke-WebRequest -UseBasicParsing 'https://raw.githubusercontent.com/GonchiJoshnaVardhanReddy/hushcrew/2d89a0a34b33f8894ecb7f2201272a03489eed15/install.ps1' -OutFile $p.FullName -ErrorAction Stop; if ((Get-FileHash $p.FullName).Hash -ne '617a1c2f249f0fddc1ae3eb41feb75458abdec7ca395228ca1e80069cbdca96f') { throw 'Checksum mismatch' }; & ([scriptblock]::Create([IO.File]::ReadAllText($p.FullName))) } finally { Remove-Item -LiteralPath $p.FullName -Force } }
+          & { $p=New-TemporaryFile -ErrorAction Stop; try { Invoke-WebRequest -UseBasicParsing 'https://raw.githubusercontent.com/GonchiJoshnaVardhanReddy/hushcrew/fa5f5f5a426ac7f6068ce27b1fbe50a661dd9b08/install.ps1' -OutFile $p.FullName -ErrorAction Stop; if ((Get-FileHash $p.FullName).Hash -ne 'd82d2b921cd2df08090d093a0ea845d4bb4f8c512c25fca42eee93a2eaf6e6b0') { throw 'Checksum mismatch' }; & ([scriptblock]::Create([IO.File]::ReadAllText($p.FullName))) } finally { Remove-Item -LiteralPath $p.FullName -Force } }
           .\install.ps1
           $name = Join-Path ([Environment]::GetFolderPath('Programs')) 'Hushcrew Web.lnk'
           if (-not (Test-Path -LiteralPath $name)) { throw 'No Start menu shortcut' }
@@ -90,7 +90,7 @@ jobs:
         if: runner.os != 'Windows'
         shell: bash
         run: |
-          (set -e; p=$(mktemp); trap 'rm -f "$p"' EXIT; curl -fsSL 'https://raw.githubusercontent.com/GonchiJoshnaVardhanReddy/hushcrew/2d89a0a34b33f8894ecb7f2201272a03489eed15/install.sh' -o "$p"; if command -v sha256sum >/dev/null; then sum=$(sha256sum < "$p"); else sum=$(shasum -a 256 < "$p"); fi; [ "${sum%% *}" = 'e6b8cc70be1df539d4d46ca727019400835f912173822accca1dfd009d20af29' ] || { echo 'Checksum mismatch' >&2; exit 1; }; sh "$p")
+          (set -e; p=$(mktemp); trap 'rm -f "$p"' EXIT; curl -fsSL 'https://raw.githubusercontent.com/GonchiJoshnaVardhanReddy/hushcrew/fa5f5f5a426ac7f6068ce27b1fbe50a661dd9b08/install.sh' -o "$p"; if command -v sha256sum >/dev/null; then sum=$(sha256sum < "$p"); else sum=$(shasum -a 256 < "$p"); fi; [ "${sum%% *}" = 'd302095319f8bb679d7f3a4d5c7a611a12c7463444b590655b10bbd36922c5b5' ] || { echo 'Checksum mismatch' >&2; exit 1; }; sh "$p")
           sh install.sh
           app="$HOME/.local/bin/hushcrew"
           if [[ "$RUNNER_OS" = macOS ]]; then app="$HOME/Applications/Hushcrew Web.command"; fi
