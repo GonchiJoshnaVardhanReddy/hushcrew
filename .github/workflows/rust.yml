@@ -28,19 +28,20 @@ jobs:
           python-version: '3.12'
       - name: Check the Rust workspace
         run: |
-          cargo fmt --all --check
           cargo test --workspace --locked
           cargo clippy --workspace --locked --all-targets -- -D warnings
       - name: Build and exercise the Python binding
         run: |
           python -m pip wheel --no-deps --wheel-dir dist ./rust/recall
-          python -m pip install --no-index --find-links dist hushcrew-recall==0.1.0
+          python -m pip install --no-index --find-links dist hushcrew-recall==0.2.0
           python -c "import hushcrew_recall as r, json; assert r.cosine_scores(json.dumps(dict(embeddings=[[1],[1]])).encode(),1)==[1.0]"
       - name: Compare native and Python memory results
         run: |
           python -m pip install -r requirements.txt
           python -c "from hushcrew.agents import memory; import hushcrew_recall; assert memory._native_scores is hushcrew_recall.cosine_scores"
           python -m unittest discover -s tests -p test_agent_runtime.py
+      - name: Verify Rust formatting
+        run: cargo fmt --all --check
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: recall-${{ matrix.os }}

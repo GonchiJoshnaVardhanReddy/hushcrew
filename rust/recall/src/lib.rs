@@ -1,4 +1,7 @@
-//! Local cosine scores only. Processes the embedding reply without workspace access or I/O.
+//! Bounded local data processing. No workspace access, tools or network I/O.
+mod lexical;
+mod resource;
+
 use pyo3::{exceptions::PyValueError, prelude::*};
 use serde::de::{self, Deserialize, Deserializer, SeqAccess, Visitor};
 use std::{fmt, marker::PhantomData};
@@ -90,6 +93,8 @@ fn cosine_scores(py: Python<'_>, body: &[u8], count: usize) -> PyResult<Vec<f64>
 
 #[pymodule]
 fn hushcrew_recall(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    module.add_class::<lexical::Lexicon>()?;
+    module.add_function(wrap_pyfunction!(resource::resource_text, module)?)?;
     module.add_function(wrap_pyfunction!(cosine_scores, module)?)
 }
 
