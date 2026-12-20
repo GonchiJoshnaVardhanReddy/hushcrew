@@ -14,7 +14,7 @@ struct Preview {
 impl Preview {
     fn new() -> Self {
         Self {
-            text: String::new(),
+            text: String::with_capacity(PREVIEW),
             remaining: PREVIEW,
             truncated: false,
         }
@@ -22,23 +22,27 @@ impl Preview {
 
     fn append(&mut self, part: &str) -> Result<(), &'static str> {
         // Check every part, even after the preview is full.
-        if part.as_bytes().contains(&0) {
+        if memchr::memchr(0, part.as_bytes()).is_some() {
             return Err("Invalid resource text");
         }
         if self.remaining == 0 {
             self.truncated |= !part.is_empty();
             return Ok(());
         }
-        let end = if part.is_ascii() {
-            self.remaining.min(part.len())
+        let bytes = self.remaining.min(part.len());
+        if part.as_bytes()[..bytes].is_ascii() {
+            self.text.push_str(&part[..bytes]);
+            self.remaining -= bytes;
+            self.truncated |= bytes < part.len();
         } else {
-            part.char_indices()
+            let end = part
+                .char_indices()
                 .nth(self.remaining)
-                .map_or(part.len(), |(i, _)| i)
-        };
-        self.text.push_str(&part[..end]);
-        self.remaining -= part[..end].chars().count();
-        self.truncated |= end < part.len();
+                .map_or(part.len(), |(i, _)| i);
+            self.text.push_str(&part[..end]);
+            self.remaining -= part[..end].chars().count();
+            self.truncated |= end < part.len();
+        }
         Ok(())
     }
 }

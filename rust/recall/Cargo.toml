@@ -9,6 +9,7 @@ name = "hushcrew_recall"
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
+memchr = "2"
 pyo3 = { version = "0.30", features = ["abi3-py311"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
