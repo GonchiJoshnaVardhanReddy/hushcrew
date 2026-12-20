@@ -112,7 +112,7 @@ Each event creates one case. The specialist prepares a brief, a peer checks it a
 
 Use Python 3.12 in a virtual environment. Install dependencies with `python -m pip install -r requirements.txt`, then run `python start.py --web`. Open [the local workspace](http://127.0.0.1:8741/) on the same computer. For native desktop startup use `python start.py`. Close one before starting the other. Both use the same encrypted local workspace.
 
-Agent checkpoints use a Rust-backed JSON encoder by default. With Rust and Cargo installed, run `python -m pip install ./native/recall` in the same environment to accelerate optional Ollama memory scoring. Restart the app and any worker. The Python scorer remains available. See [setup and benchmarks](documents/Agent-Engine.md#where-rust-helps).
+Agent checkpoints use a Rust-backed JSON encoder by default. With Rust and Cargo installed, run `python -m pip install ./rust/recall` in the same environment to accelerate optional Ollama memory scoring. Restart the app and any worker. The Python scorer remains available. See [setup and benchmarks](documents/Agent-Engine.md#where-rust-helps).
 
 To try the interface without a workspace, download [hushcrew-Preview.html](docs/hushcrew-Preview.html) and open the saved file in your browser. **Open sample inbox** shows a populated example. **Try setup** lets you name the chief and answer the setup questions. The demo simulates work in memory and excludes real connections, signing in, and some editing actions. Reloading clears your demo changes.
 

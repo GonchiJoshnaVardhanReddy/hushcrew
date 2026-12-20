@@ -39,4 +39,4 @@ out/
 Thumbs.db
 .idea/
 .vscode/
-/native/recall/target/
+/target/

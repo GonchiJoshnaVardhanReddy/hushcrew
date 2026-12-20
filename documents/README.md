@@ -127,7 +127,7 @@ The table maps a change request to its first implementation file. The desktop an
 | Integrations | alerts.py, connectors.py, handbook.py | Read exported alerts, browse MCP resources and run the bundled checklist. |
 | Operations | watch.py, notifications.py, signin.py | Queue work, supervise retries, send optional Slack summaries and resume on Windows. |
 | Persistence | vault.py, recovery.py | Encode state with Rust via pydantic-core. Encrypt and restore offline copies. |
-| Optional Rust scoring | native/recall/src/lib.rs | Decode local embedding responses and score candidate notes. |
+| Optional Rust scoring | rust/recall/src/lib.rs | Decode local embedding responses and score candidate notes. |
 
 ### Runtime choices
 
@@ -335,7 +335,7 @@ Knowledge stays in the encrypted workspace. The application selects a small port
 
 When permitted, recall filters expired or unrelated scopes. It ranks pins, similarity, workflow specificity and recency. Local Ollama embeddings are optional via `HUSHCREW_LOCAL_EMBEDDINGS`. If unavailable, matching uses related terms. Simple conflict rules withhold some contradictory guidance. Check the source when instructions disagree.
 
-For optional Rust scoring, run `python -m pip install ./native/recall` with Rust and Cargo installed. Restart the app. Python still filters eligible notes before the local request. See the [agent engine](Agent-Engine.md) for timings and limits.
+For optional Rust scoring, run `python -m pip install ./rust/recall` with Rust and Cargo installed. Restart the app. Python still filters eligible notes before the local request. See the [agent engine](Agent-Engine.md) for timings and limits.
 
 ### How to change a memory
 

@@ -63,7 +63,7 @@ Hushcrew uses its own Python 3.12 orchestration code. An agent is a saved role, 
 | Python MCP SDK 1.29.0 | Connect tools through Model Context Protocol and expose handbook capabilities |
 | watch.py | Process monitored work, scheduled reviews and reminders |
 | vault.py and recovery.py | Use the Rust encoder in pydantic-core for JSON before encryption. Retain the existing reader for old workspaces. |
-| native/recall | Optional Rust extension for validating local embedding responses and comparing vectors |
+| rust/recall | Optional Rust extension for validating local embedding responses and comparing vectors |
 
 The engine does not require LangGraph, CrewAI, AutoGen or the OpenAI Agents SDK. A skill supplies reusable instructions. MCP supplies an interface for tool calls. Installing a tool does not give it control over the workflow.
 
@@ -113,7 +113,7 @@ The optional Rust module works on the local model response. It receives the resp
 ### Enable or remove local scoring
 
 1. Install `requirements.txt` in the app’s Python environment. This includes the Rust-backed checkpoint encoder. The default scorer works without a local Rust compiler.
-2. For native scoring, install a stable Rust toolchain with Cargo and your platform’s build tools. From the repository root run `python -m pip install ./native/recall`. Restart the app and any active worker. Use the same environment for both.
+2. For native scoring, install a stable Rust toolchain with Cargo and your platform’s build tools. From the repository root run `python -m pip install ./rust/recall`. Restart the app and any active worker. Use the same environment for both.
 3. Verify the extension with `python -c "import hushcrew_recall as r; print(r.cosine_scores)"`. Enable Ollama embeddings as described above. The extension does not turn on embeddings or start a model.
 4. To return to Python scoring, run `python -m pip uninstall hushcrew-recall` in the same environment and restart. No workspace migration is required.
 
@@ -130,7 +130,7 @@ Run `python tests/benchmark_agent.py` from the repository root. It uses temporar
 
 These timings exclude encryption, disk access and model inference. They apply only to the measured operations. Re-run on target hardware before making a capacity estimate. The synthetic tests compare numerical results and ranking against a separate calculation.
 
-From `native/recall`, run `cargo fmt --check`, `cargo test --locked` and `cargo clippy --locked --all-targets -- -Dwarnings`. At the project root, run the Python suite with and without the extension. This local web build passed 130 tests per configuration on Linux with one Windows-only skip. All three Rust tests passed. The earlier 0.11.1 packages do not include these changes.
+From `rust/recall`, run `cargo fmt --check`, `cargo test --locked` and `cargo clippy --locked --all-targets -- -Dwarnings`. At the project root, run the Python suite with and without the extension. This local web build passed 130 tests per configuration on Linux with one Windows-only skip. All three Rust tests passed. The earlier 0.11.1 packages do not include these changes.
 
 ## Validation and limits
 

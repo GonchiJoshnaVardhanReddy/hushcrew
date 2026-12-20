@@ -233,7 +233,7 @@ def _embedding_object(pairs):
 
 
 def _python_scores(body, count):
-    """Portable equivalent of native/recall. Reject the whole batch on error."""
+    """Portable equivalent of rust/recall. Reject the whole batch on error."""
     data = json.loads(body.decode("utf-8"), object_pairs_hook=_embedding_object)
     rows = data.get("embeddings") if isinstance(data, dict) else None
     if not 1 <= count <= 64 or not isinstance(rows, list) or len(rows) != count + 1:
