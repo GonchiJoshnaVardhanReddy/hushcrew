@@ -1,5 +1,7 @@
 """Run with a Qt Python. Pass the engine's Python path as argv[1] when different."""
 import json,os,sys,tempfile,time,traceback
+from contextlib import contextmanager
+from unittest.mock import patch
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT))
@@ -123,6 +125,19 @@ def first_boarding(d):
     click(d,"Open   0")
     assert d.page=="overview"
 
+@contextmanager
+def approve_sample(desk, expected):
+    """Handle exactly one engine confirmation in the disposable Guided fixture."""
+    def respond(parent, title, summary, buttons, default):
+        assert parent is desk and title == "Confirm workspace change"
+        assert expected in summary and "Model connection" in summary
+        assert default == W.QMessageBox.StandardButton.No
+        return W.QMessageBox.StandardButton.Yes
+    with patch.object(W.QMessageBox, "question", side_effect=respond) as question:
+        yield
+        question.assert_called_once()
+
+
 def main():
     with tempfile.TemporaryDirectory() as tmp:
         os.environ["HUSHCREW_DIR"]=tmp
@@ -170,9 +185,9 @@ def main():
         click(d,"Add note")
         assert d.chief()["lessons"][0]["pinned"]
         click(d,"Settings")
-        from unittest.mock import patch
         with patch.object(d,"confirm",side_effect=lambda txt,action,data:d.send(action,data)):
-            click(d,"Enable continuous review")
+            with approve_sample(d, "Enable automatic review for future cases"):
+                click(d,"Enable continuous review")
             assert d.s["studio"]["continuous"]
             click(d,"Stop continuous review")
             assert not d.s["studio"].get("continuous")
@@ -196,8 +211,9 @@ def main():
         settle(d)
         toggle="Dark mode" if any(w.text()=="Dark mode" for w in d.body.findChildren(W.QPushButton)) else "Light mode"
         click(d,toggle)
-        d.send("alertSource",dict(feed="app",enabled=True))
-        settle(d)
+        with approve_sample(d, "Read new alerts and run reviews with the current model"):
+            d.send("alertSource",dict(feed="app",enabled=True))
+            settle(d)
         source=d.s["alertSources"][0]
         (Path(source["path"])/"one.json").write_text(json.dumps(source["sample"]))
         last=d.last
