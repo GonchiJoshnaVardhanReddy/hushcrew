@@ -111,7 +111,7 @@ def native_wheel(app):
         tag = "linux_x86_64"
     else:
         return None
-    wheel = app/"wheels"/f"hushcrew_recall-0.3.0-cp311-abi3-{tag}.whl"
+    wheel = app/"wheels"/f"hushcrew_recall-0.4.0-cp311-abi3-{tag}.whl"
     if not wheel.is_file() or linked(wheel):
         raise RuntimeError(f"Missing native memory module for {tag}")
     return wheel
@@ -135,7 +135,7 @@ import mcp, jwt
 from hushcrew.web import app
 from hushcrew.operations import watch
 from hushcrew.agents import intelligence, memory
-from hushcrew.integrations import connectors
+from hushcrew.integrations import connectors, mcp_stream
 
 if sys.argv[1] == "native":
     import hushcrew_recall as native
@@ -151,7 +151,11 @@ if sys.argv[1] == "native":
             watch.rank_deadlines([('1970-01-01T00:00:00+00:00', 60),
                                   ('1970-01-01T00:00:00+00:00', 15)]) != ([(900.0, 1), (3600.0, 0)], 0.0)):
         raise RuntimeError('Rust review scheduler check failed')
-    print('Rust keyword matching, review deadlines and MCP preview verified.')
+    events = mcp_stream.event_reader()
+    if (not isinstance(events, native.McpEvents) or events.feed(b'data: one\\r') or
+            events.feed(b'\\n\\r\\n') != b'data: one\\n\\n'):
+        raise RuntimeError('Rust MCP stream check failed')
+    print('Rust keyword matching, review deadlines, MCP streams and previews verified.')
 print('Memory scorer:', memory.scorer_name())
 """
     mode = "native" if native_wheel(release/"app") else "portable"

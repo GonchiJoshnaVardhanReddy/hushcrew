@@ -13,6 +13,9 @@ on:
       - 'tests/test_native_runtime.py'
       - 'hushcrew/agents/intelligence.py'
       - 'hushcrew/integrations/connectors.py'
+      - 'hushcrew/integrations/mcp_stream.py'
+      - 'tests/test_connections.py'
+      - 'tests/test_mcp_stream.py'
       - 'tools/benchmark_runtime.py'
       - '.github/workflows/rust.yml'
 permissions:
@@ -45,10 +48,19 @@ jobs:
         run: |
           python -m pip install -r requirements.txt
           python -c "from hushcrew.agents import memory; import hushcrew_recall; assert memory._native_scores is hushcrew_recall.cosine_scores"
+      - name: Run all tests with the Rust extension
+        if: runner.os == 'Linux'
+        run: python -m unittest discover -s tests
+      - name: Test native integrations
+        if: runner.os != 'Linux'
+        run: |
           python -m unittest discover -s tests -p test_agent_runtime.py
+          python -m unittest discover -s tests -p test_connections.py -k http_connector
+          python -m unittest discover -s tests -p test_mcp_stream.py
           python -m unittest discover -s tests -p test_native_runtime.py
           python -m unittest discover -s tests -p test_watch.py -k schedule_batch
-          python -m tools.benchmark_runtime
+      - name: Benchmark local processing
+        run: python -m tools.benchmark_runtime
       - name: Verify Rust formatting
         run: cargo fmt --all --check
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02

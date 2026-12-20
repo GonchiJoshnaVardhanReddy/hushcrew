@@ -1,9 +1,9 @@
 {
-  "source": "dfddcd50bd20718fee6455c63f34be59564ef0ae",
-  "run": 50639966299,
+  "source": "2f4dff59e8077b59ffff77e9ef88bbb8dc3d892f",
+  "run": 50667382139,
   "wheels": {
-    "hushcrew_recall-0.3.0-cp311-abi3-linux_x86_64.whl": "2de68195a17c7e228297f2935999817561e1326412ccec64b6fac2185f2a5bf7",
-    "hushcrew_recall-0.3.0-cp311-abi3-macosx_11_0_arm64.whl": "be080b263d20a99b2d359ba37b21a12066c53a50cca8470f0367b745f9572eb6",
-    "hushcrew_recall-0.3.0-cp311-abi3-win_amd64.whl": "e469c63cc3e158c005ad403b5ba9e5282023984d4d343678e889658fd6995185"
+    "hushcrew_recall-0.4.0-cp311-abi3-linux_x86_64.whl": "4598e3386b298a8ed4ac785fadd4bb6dff75e917a7a5aad9075448a3e15a4ff3",
+    "hushcrew_recall-0.4.0-cp311-abi3-macosx_11_0_arm64.whl": "bdb927ad3315dd7f5e0d2a08cf1bc4f68672b201a1406e95317ab13e9c75919a",
+    "hushcrew_recall-0.4.0-cp311-abi3-win_amd64.whl": "9c955a5b5e81da2ab40bcf5067e65727edca41da2e0e3d86ff70d23221c8bdd8"
   }
 }

@@ -12,6 +12,7 @@ from mcp import ClientSession, StdioServerParameters, stdio_client
 from mcp.client.streamable_http import streamable_http_client
 
 from hushcrew.access import gateway
+from hushcrew.integrations.mcp_stream import LimitedStream, SESSION_BYTES
 from hushcrew.core.domain import Problem, require
 
 
@@ -78,29 +79,22 @@ def endpoint(raw):
         raise Problem("Enter a valid MCP URL.")
 
 
-class LimitedStream(httpx.AsyncByteStream):
-    def __init__(self, stream, transport):
-        self.stream = stream
-        self.transport = transport
-
-    async def __aiter__(self):
-        async for chunk in self.stream:
-            self.transport.remaining -= len(chunk)
-            require(self.transport.remaining >= 0, "MCP session is too large.")
-            yield chunk
-
-    async def aclose(self):
-        await self.stream.aclose()
-
-
 class ResourceTransport(httpx.AsyncHTTPTransport):
     """Connect to the validated address. Keep the original name for TLS and Host."""
     def __init__(self, approved):
         super().__init__(trust_env=False)
         self.approved = approved
-        self.remaining = 2 * 1024 * 1024
+        self.remaining = SESSION_BYTES
+        self.rejected = asyncio.Event()
+
+    async def stop_on_rejection(self):
+        # The SDK can reconnect a broken SSE stream. A policy rejection must
+        # end this browse, including any other open stream, before a retry.
+        await self.rejected.wait()
+        raise Problem("MCP session rejected.")
 
     async def handle_async_request(self, request):
+        require(not self.rejected.is_set(), "MCP session rejected.")
         url = endpoint(str(request.url))
         require(url == self.approved and request.method in ("GET", "POST", "DELETE"),
                 "The MCP endpoint changed.")
@@ -112,13 +106,33 @@ class ResourceTransport(httpx.AsyncHTTPTransport):
                     "Use a public HTTPS host or the explicit local loopback address.")
             request.extensions["sni_hostname"] = url.raw_host.decode("ascii")
             request.url = url.copy_with(host=str(addresses[0]))
-        require(gateway.owner(gateway.current()), "Access ended.")
+        require(not self.rejected.is_set() and gateway.owner(gateway.current()), "Access ended.")
         response = await super().handle_async_request(request)
-        if (response.is_redirect or response.headers.get("Content-Encoding", "identity").lower() != "identity"):
+        try:
+            self.check_response(request, response)
+        except (ValueError, OverflowError):
+            self.rejected.set()
             await response.aclose()
-            raise Problem("MCP responses must be direct and uncompressed.")
-        response.stream = LimitedStream(response.stream, self)
+            raise Problem("Invalid MCP response.") from None
         return response
+
+    def check_response(self, request, response):
+        headers = response.headers
+        require(not response.is_redirect and headers.get("Content-Encoding", "identity").lower() == "identity",
+                "MCP responses must be direct and uncompressed.")
+        if "Content-Length" in headers:
+            declared = headers["Content-Length"]
+            require(declared.isascii() and declared.isdecimal() and int(declared) <= self.remaining,
+                    "Invalid MCP response length.")
+        require(len(headers.get_list("Content-Type")) <= 1, "Ambiguous MCP response type.")
+        media = headers.get("Content-Type", "").partition(";")[0].strip().lower()
+        events = media == "text/event-stream"
+        if response.is_success and response.status_code not in (202, 204) and request.method in ("GET", "POST"):
+            require(events or (request.method == "POST" and media == "application/json"),
+                    "Expected an MCP response.")
+        if events:
+            response.encoding = "utf-8"
+        response.stream = LimitedStream(response.stream, self, events=events)
 
 
 def text_type(value):
@@ -193,10 +207,17 @@ async def browse(connector, selection="", expected=""):
             else:
                 url = endpoint(connector["url"])
                 auth = {"Authorization":"Bearer "+connector["bearer"]} if connector["bearer"] else {}
-                async with httpx.AsyncClient(headers=auth,timeout=18,trust_env=False,
-                        transport=ResourceTransport(url),follow_redirects=False) as http:
-                    async with streamable_http_client(str(url), http_client=http) as streams:
-                        result = await catalog(streams, selection, connector, expected)
+                transport = ResourceTransport(url)
+                async with httpx.AsyncClient(headers=auth, timeout=18, trust_env=False,
+                        transport=transport, follow_redirects=False) as http:
+                    async with asyncio.TaskGroup() as group:
+                        guard = group.create_task(transport.stop_on_rejection())
+                        try:
+                            async with streamable_http_client(str(url), http_client=http) as streams:
+                                result = await catalog(streams, selection, connector, expected)
+                        finally:
+                            guard.cancel()
+                    require(not transport.rejected.is_set() and gateway.owner(gateway.current()), "Access ended.")
     except Exception:
         raise Problem("MCP read failed. Check the endpoint, server version, access and text format.") from None
     require(result and (not selection or result.get("text")), "Refresh the catalog and select a listed text resource.")

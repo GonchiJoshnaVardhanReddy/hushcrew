@@ -16,6 +16,21 @@ from hushcrew.integrations import providers
 from hushcrew.access import model_policy
 
 
+class SplitReply(httpx.AsyncByteStream):
+    """Send the test server's actual JSON-RPC response as a fragmented SSE message."""
+
+    def __init__(self, body):
+        self.body = body
+
+    async def __aiter__(self):
+        yield b": ready\r"
+        yield b"\nevent: message\r\ndata: "
+        for i in range(0, len(self.body), 7):
+            yield self.body[i:i+7]
+        yield b"\r\n\r"
+        yield b"\n"
+
+
 class Connections(unittest.IsolatedAsyncioTestCase):
     async def test_plan_exchange_refresh_catalog_and_inference(self):
         s=domain.initial()
@@ -94,6 +109,11 @@ class Connections(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual([n["id"] for n in memory.recall(agent,case,scores=scores)],["n"])
 
     async def test_http_connector(self):
+        for json_response in (True, False):
+            with self.subTest(json_response=json_response):
+                await self.exercise_http_connector(json_response)
+
+    async def exercise_http_connector(self, json_response):
         server=FastMCP("Policies",stateless_http=True,json_response=True,log_level="ERROR")
 
         @server.resource("demo://records/access")
@@ -107,7 +127,20 @@ class Connections(unittest.IsolatedAsyncioTestCase):
         service=server.streamable_http_app()
         conn=dict(url="http://127.0.0.1:9000/mcp",id="test",bearer="")
         async with server.session_manager.run():
-            with patch.object(connectors,"ResourceTransport",return_value=httpx.ASGITransport(app=service)):
+            local = httpx.ASGITransport(app=service)
+
+            async def serve(request):
+                response = await local.handle_async_request(request)
+                if json_response or response.status_code != 200:
+                    return response
+                try:
+                    payload = await response.aread()
+                finally:
+                    await response.aclose()
+                return httpx.Response(200, headers={"Content-Type": "text/event-stream"},
+                                      stream=SplitReply(payload))
+
+            with patch.object(httpx.AsyncHTTPTransport, "handle_async_request", side_effect=serve):
                 catalog=await connectors.browse(conn)
                 self.assertEqual(catalog["tools"],["display_only"])
                 resource = catalog["resources"][0]
@@ -223,6 +256,9 @@ class Connections(unittest.IsolatedAsyncioTestCase):
             send.return_value = httpx.Response(307,headers={"Location":str(url)+"/new"})
             with self.assertRaises(domain.Problem):
                 await transport.handle_async_request(httpx.Request("GET",url))
+        self.assertTrue(transport.rejected.is_set())
+        transport = connectors.ResourceTransport(url)
+        self.addAsyncCleanup(transport.aclose)
         transport.remaining = 6
         stream = connectors.LimitedStream(httpx.ByteStream(b"one"), transport)
         self.assertEqual([b async for b in stream], [b"one"])

@@ -27,6 +27,7 @@ WEB_MODULES = (
     "hushcrew/integrations/alerts.py",
     "hushcrew/integrations/connectors.py",
     "hushcrew/integrations/handbook.py",
+    "hushcrew/integrations/mcp_stream.py",
     "hushcrew/integrations/notifications.py",
     "hushcrew/integrations/providers.py",
     "hushcrew/operations/__init__.py",

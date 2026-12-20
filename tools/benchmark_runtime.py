@@ -1,11 +1,16 @@
 """Offline comparison of the complete Python and native paths on identical synthetic inputs."""
+import asyncio
 from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
 from statistics import median
 from timeit import repeat
 from unittest.mock import patch
 
+import httpx
+from httpx_sse import EventSource
+
 from hushcrew.agents import intelligence, memory
-from hushcrew.integrations import connectors
+from hushcrew.integrations import connectors, mcp_stream
 from hushcrew.operations import watch
 
 
@@ -22,9 +27,53 @@ def compare(label, call, module, symbol, iterations):
     print(f"{label:30} {portable:9.2f} us Python  {native:9.2f} us native  {portable/native:5.2f}x")
 
 
+class Chunks(httpx.AsyncByteStream):
+    def __init__(self, parts):
+        self.parts = parts
+
+    async def __aiter__(self):
+        for chunk in self.parts:
+            yield chunk
+
+
+async def receive(parts, framed):
+    session = SimpleNamespace(remaining=mcp_stream.SESSION_BYTES, rejected=asyncio.Event())
+    stream = mcp_stream.LimitedStream(Chunks(parts), session, events=framed)
+    response = httpx.Response(200, headers={"content-type": "text/event-stream"}, stream=stream)
+    return [(event.id, event.data) async for event in EventSource(response).aiter_sse()]
+
+
+def benchmark_events():
+    # Same HTTPX decoder in every run. The unframed baseline only processes valid fixtures.
+    with asyncio.Runner() as runner:
+        for width, chunk, iterations in ((380, 1024, 100), (262144, 4096, 10), (262144, 128, 4)):
+            wire = (b'id: 1\r\ndata: {"jsonrpc":"2.0","id":1,"result":{"contents":[{"uri":"demo://a",'
+                    b'"text":"' + b'x' * width + b'"}]}}\r\n\r\n')
+            parts = [wire[i:i+chunk] for i in range(0, len(wire), chunk)]
+
+            def measure(framed):
+                def read():
+                    return runner.run(receive(parts, framed))
+                if read() != expected:
+                    raise AssertionError("MCP event changed")
+                return median(repeat(read, number=iterations, repeat=7)) * 1e6 / iterations
+
+            expected = runner.run(receive(parts, False))
+            if len(expected) != 1 or expected[0][0] != "1":
+                raise AssertionError("Missing MCP event")
+            raw = measure(False)
+            with patch.object(mcp_stream, "_native_events", None):
+                portable = measure(True)
+            native = measure(True)
+            print(f"SSE {width} B / {chunk} B chunks: {raw:.2f} us unframed  {portable:.2f} us Python  "
+                  f"{native:.2f} us native  {portable/native:.2f}x vs Python")
+
+
 def main():
-    if intelligence._lexicon is None or connectors._native_text is None or watch._native_rank is None:
+    if (intelligence._lexicon is None or connectors._native_text is None or
+            watch._native_rank is None or mcp_stream._native_events is None):
         raise SystemExit("Install ./rust/recall in this environment first.")
+    benchmark_events()
     case = dict(id="current", group="Access review", title="Missing supplier approval",
                 notes="Check whether the supervisor signed the retention exception.", source="Forms",
                 protection="Standard")

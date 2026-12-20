@@ -26,11 +26,12 @@ if __name__ == "__main__":
         sys.exit("Use Python 3.12.")
     if sys.argv[1:] == ["--runtime-info"]:
         from hushcrew.agents import intelligence, memory
-        from hushcrew.integrations import connectors
+        from hushcrew.integrations import connectors, mcp_stream
         from hushcrew.operations import watch
         print("Memory scorer:", memory.scorer_name())
         print("Note and case matching:", "Rust + Python" if intelligence._lexicon is not None else "Python")
         print("MCP text handling:", "Rust + Python" if connectors._native_text is not None else "Python")
+        print("MCP event streams:", "Rust" if mcp_stream._native_events is not None else "Python")
         print("Review deadlines:", "Rust + Python" if watch._native_rank is not None else "Python")
         print("Local embeddings configured:", "yes" if os.getenv("HUSHCREW_LOCAL_EMBEDDINGS", "").strip() else "no")
     elif "--check-idle" in sys.argv:
