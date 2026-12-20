@@ -17,13 +17,13 @@ A local workspace for reviewing security alerts. Your chief assigns a specialist
 ### Windows PowerShell
 
 ```powershell
-& { $p=New-TemporaryFile -ErrorAction Stop; try { Invoke-WebRequest -UseBasicParsing 'https://raw.githubusercontent.com/GonchiJoshnaVardhanReddy/hushcrew/aae4cecf7a1f69a9cbf468cc6db9f4d67da6a358/install.ps1' -OutFile $p.FullName -ErrorAction Stop; if ((Get-FileHash $p.FullName).Hash -ne 'f5bb2f5dfd4e8d95ec8c74ef05c5fabe881004792277a167aa2777bfd86ca9cf') { throw 'Checksum mismatch' }; & ([scriptblock]::Create([IO.File]::ReadAllText($p.FullName))) } finally { Remove-Item -LiteralPath $p.FullName -Force } }
+& { $p=New-TemporaryFile -ErrorAction Stop; try { Invoke-WebRequest -UseBasicParsing 'https://raw.githubusercontent.com/GonchiJoshnaVardhanReddy/hushcrew/2d89a0a34b33f8894ecb7f2201272a03489eed15/install.ps1' -OutFile $p.FullName -ErrorAction Stop; if ((Get-FileHash $p.FullName).Hash -ne '617a1c2f249f0fddc1ae3eb41feb75458abdec7ca395228ca1e80069cbdca96f') { throw 'Checksum mismatch' }; & ([scriptblock]::Create([IO.File]::ReadAllText($p.FullName))) } finally { Remove-Item -LiteralPath $p.FullName -Force } }
 ```
 
 ### macOS and Linux Terminal
 
 ```sh
-(set -e; p=$(mktemp); trap 'rm -f "$p"' EXIT; curl -fsSL 'https://raw.githubusercontent.com/GonchiJoshnaVardhanReddy/hushcrew/aae4cecf7a1f69a9cbf468cc6db9f4d67da6a358/install.sh' -o "$p"; if command -v sha256sum >/dev/null; then sum=$(sha256sum < "$p"); else sum=$(shasum -a 256 < "$p"); fi; [ "${sum%% *}" = '53c7f7a1b2588ef0760a6e77ba1842ee2e2898386ff729933ac0798a23ce5820' ] || { echo 'Checksum mismatch' >&2; exit 1; }; sh "$p")
+(set -e; p=$(mktemp); trap 'rm -f "$p"' EXIT; curl -fsSL 'https://raw.githubusercontent.com/GonchiJoshnaVardhanReddy/hushcrew/2d89a0a34b33f8894ecb7f2201272a03489eed15/install.sh' -o "$p"; if command -v sha256sum >/dev/null; then sum=$(sha256sum < "$p"); else sum=$(shasum -a 256 < "$p"); fi; [ "${sum%% *}" = 'e6b8cc70be1df539d4d46ca727019400835f912173822accca1dfd009d20af29' ] || { echo 'Checksum mismatch' >&2; exit 1; }; sh "$p")
 ```
 
 The app opens at [127.0.0.1:8741](http://127.0.0.1:8741/). Keep the server window open. Reopen from **Hushcrew Web** in Windows Start, **Hushcrew Web.command** in your Mac’s Applications folder or `~/.local/bin/hushcrew` on Linux. [Installation, updates and removal](INSTALL.md#web-installation).
