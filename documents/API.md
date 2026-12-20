@@ -162,13 +162,13 @@ The model context is built on each run. Working entries are the last eight per c
 | assign | `role` within the case workflow. Owner override has no grade. |
 | amend | `owner` and `note` (3000), subject to combined size. Advances the evidence revision. |
 | draft | Produces a brief. Grade the last draft first. The application selects permitted reads. `plan: true` is rejected. |
-| peer | Requests a second opinion on the latest current draft. A draft has at most one peer opinion. |
-| teamReview | Runs or resumes a brief, second opinion and chief handoff. Completed stages are checkpointed. |
+| peer | Requests an independent assessment of the latest brief’s source. The peer receives no draft. The server saves one opinion per draft with `sourceOnly: true`. |
+| teamReview | Runs or resumes a brief, independent assessment and chief comparison. Completed stages carry a `checkpoint` digest for the current case and evidence. |
 | ask | `to` equal to `chief` or `agent`, `question` (800). Reads are fixed by step and role. `plan: true` is rejected. |
 | task | `title` (160), `owner` (100), `due`. |
 | toggleTask | `task` ID. Changes open to done or done to open. Avoid blind retries. |
 | review | `kind` naming an output collection, `item` ID, `verdict` in `correct`, `escalate`, `blocked`, `error` and `reason` (400). Optionally set `saveLesson` and `lesson` (600). Each item accepts one grade. |
-| resolve | `outcome` equal to `Verified`, `Risk accepted`, `Needs work` or `Inconclusive`. Include `signer` (100), `evidence` (600) and `detail` (200). Use a future expiry date for accepted risk. |
+| resolve | `outcome` equal to `Verified`, `Risk accepted`, `Needs work` or `Inconclusive`. Include `signer` (100), `evidence` (600) and `detail` (200). Use a future expiry date for accepted risk. For team verification, all three current grades must be correct, all follow-ups finished and all connected findings cited. Submit the ordered list of `state.verification[id].checks[].id` in `checkedClaims` after individual human checks. A Guided-only review uses an empty list. |
 | reopen | Reopens a terminal decision. If needed, assigns an active successor to the previous role. |
 
 Example payload for `create`, with an illustrative revision

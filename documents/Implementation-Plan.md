@@ -1,6 +1,6 @@
 # Hushcrew implementation plan
 
-**21 December 2026 · Web first · A complete · B and C implemented locally · E in progress · Deployment checks open**
+**21 December 2026 · Web first · A complete · B and C implemented locally · D implemented for local team reviews · E in progress · Deployment checks open**
 
 [Printable plan including controls and tests](Hushcrew-Implementation-Plan.pdf) · [Current system](README.md) · [Trust boundaries](Prompt-Injection-Defense.md) · [Release checks](Verification-Plan.md)
 
@@ -15,7 +15,7 @@ The first useful outcome is an evidence-backed case draft that an analyst can ch
 | A · Complete | Preserve agents and record the synthetic baseline | A1 and A2 passed in local tests. |
 | B · Implemented locally | Separate vaults, case levels, revocable sharing and signed identities | Test the real issuer, service boundaries and revocation. |
 | C · Implemented locally | Fixed workflows, provenance, confirmation and controlled output | Verify live staging routes and obtain independent review. |
-| D · P0 | Run a bounded review with independent checks | Correct citations, no duplicate effects and an owner decision. |
+| D · Local team reviews | Run a bounded review with independent checks | Correct citations, no duplicate effects and an owner decision. |
 | E · In progress | Improve memory and establish evaluation | Correct updates, expiry, abstention and isolation. |
 | F · P1 | Improve skills, staffing and learning | Changes earn promotion on unseen cases. |
 | G · P1 | Route models and control spend | Comparable results and enforceable limits. |
@@ -101,9 +101,11 @@ Keep present read-only limits. Use fixed application workflows first. A model ma
 | Handoff | Differences, source links, open questions and named owner | Sensitive or disputed cases stay open. |
 | Decide | Human actor, time, decision, rationale and version | Explicit owner action. |
 
-The existing peer can see the first draft. In the proposed version, the reviewer first reads the same permitted source records in a fresh context. Freeze that assessment before showing the draft. Compare both views. A second role using the same model can still make a correlated error.
+The [web review flow](Agent-Engine.md#independent-team-review) now saves each stage against the current evidence. The reviewer reads the source in a fresh context. The chief compares both saved reviews. The owner checks all model findings against linked passages before team verification. A second role using the same model can still make a correlated error.
 
 Check that each reference exists, belongs to this case and supports the claim. Keep the distinction between a valid label and a supported statement. Withhold unsupported claims from verified summaries. Never infer safety from an empty lookup.
+
+**Remaining validation.** Exercise provider outages with a live staging account, compare reviewer accuracy on representative cases and measure recovery under sustained load. Local tests cover simulated providers and controlled interruptions.
 
 **Exit D.** Retry from each checkpoint without a duplicated task, grade or notification. A newer evidence version, policy change, revocation or expired budget holds work for reauthorization. An uncompleted verification cannot become an owner sign-off.
 

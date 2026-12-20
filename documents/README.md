@@ -304,7 +304,7 @@ flowchart TD
 
 ### What the model sees
 
-The runtime combines defensive rules, role duties, review focus, format, voice and the current task. It supplies the source, case notes, owner, plan, working context and approved guidance separately. A peer receives the draft. The chief receives both opinions. A separate first read is planned.
+The runtime combines defensive rules, role duties, review focus, format, voice and the current task. It supplies the source, case notes, owner, plan, working context and approved guidance separately. The independent reviewer gets the current source, a fixed one-step plan and permitted record or date reads. It receives no draft, profile, private memory or earlier feedback. The chief receives both saved reviews. [How verification works](Agent-Engine.md#independent-team-review)
 
 For model briefs, peer checks, handoffs and case answers, each [E1]-style label references a 360-character passage. Unknown passage numbers block the draft. Accepted runs store cited extracts and an evidence hash. A matching label can still support the wrong claim. Review the original text.
 
@@ -553,7 +553,7 @@ Choose **Settings → Model access** to limit tasks to Ollama or disable generat
 
 The initial limits are 100 model requests per workspace and 40 per role per UTC month. Requests are reserved and saved before inference. Failed attempts can consume the limit. Reported tokens are tracked separately. The optional API allowance reserves fixed US cents per attempt. For example, 100 cents with a 5-cent reservation permits 20 attempts under this control. This is an internal estimate. Invoice amounts may differ.
 
-A normal connected team review uses up to three requests for draft, peer check and handoff. With four requests available, a correction can consume the last one while drafting. The next step pauses. Check both caps before resuming. Task suggestions can consume an additional request. Routing and read selection run locally.
+A normal connected team review uses up to three requests for draft, peer assessment and handoff. The monitoring worker checks the remaining stages against workspace, role and API budgets before starting an attempt. Direct owner requests still check limits per call. Check all limits before resuming. Task suggestions can consume an additional request. Routing and read selection run locally.
 
 > **What may leave the device**<br>
 > A selected cloud provider can receive the workspace profile, case notes, reviewer preferences, recalled notes, selected tool results and earlier drafts. Keep sensitive material out of unapproved connections.

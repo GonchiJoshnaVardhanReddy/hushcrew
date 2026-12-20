@@ -3,6 +3,8 @@ Web update · For previous desktop instructions see below
 
 Choose **Settings → Case protection** before importing alerts. Standard follows workspace permissions. Local permits local Ollama or Guided. Sealed uses Guided only. In a case, **Tighten protection** also restricts cases that relied on its saved notes or procedures. This cannot be reversed. Review the confirmation before changing access, connecting a service or closing a case. If a Slack delivery is uncertain, check the channel before allowing another attempt.
 
+**Verify a team case.** The second reviewer reads the evidence without seeing the first draft. Check all three reviews, grade each and complete follow-ups. The Verification card lists anything missing. Choose **Record decision → Verified** only when the evidence supports the findings. Compare each cited statement with its source and check its box. If a finding is wrong or lacks a source, request a new brief. **Risk accepted** is a different decision and requires an expiry date.
+
 **Correct an agent’s memory.** Open Security team, select an agent, then choose Memory. Select **Edit** to update the text, scope, priority or expiry date. Select **Review note** if the source changed or the note expired. Check the evidence and choose **Approve revision**. To renew an expired note, choose a future date or clear the date. These changes affect future recall. Previous records and backups can still contain earlier information.
 
 [Step-by-step web guide](Access-Controls.md) · [How memory works](Agent-Engine.md#how-memory-works)

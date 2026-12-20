@@ -129,3 +129,13 @@ This is a controlled pilot. Validate the real source and model with approved dat
 ## Restricted cases and identity service
 
 Follow the [operator guide](Access-Controls.md) for a named workspace, the optional signed proxy policy, a revocation drill and delivery reconciliation. Restarting a service without its proxy environment selects local mode. Keep the listener on loopback and verify the service environment before starting. A changed owner identity needs fresh sign-in and worker authorization. Do not enroll a proxy-backed installation in Windows sign-in startup.
+
+## Review checkpoints and budget
+
+On a scheduled, continuous or queued worker review, Hushcrew checks the evidence, owner scope, assignment, provider and model choices, role policies, installed capabilities and limits against the saved job. A missing or changed policy snapshot puts a pending job on hold. Older pending jobs can need manual review after upgrading. A changed source or expired permission must be reconciled before restarting automation.
+
+The worker checks the remaining generation count against workspace and role limits and any enabled API allowance. A shortfall pauses the job before a new attempt or request reservation. For example, a saved brief and independent assessment need only one remaining chief request. A fresh team review needs three. Individual requests still enforce the actual limits. Direct owner actions are checked per request.
+
+When a review is held, inspect the case, permissions, evidence and usage. Reconnect an approved source if required. The owner can explicitly resume from the case under current permissions. A saved peer opinion is used only when it matches the current brief and evidence. An interrupted provider request may have consumed budget even when the result was never saved. No job can mark the case verified.
+
+Run `python tests/rehearse.py` to check the disposable 60-case queue, 10 duplicate inputs, two tasks per case, independent reviews and offline restore. The fixture checks the saved digests after restore and requires the owner’s decisions to remain pending. It uses Guided mode. Live provider recovery, external delivery and sustained production load require separate validation.

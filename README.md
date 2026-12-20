@@ -17,13 +17,13 @@ A local workspace for reviewing security alerts. Your chief assigns a specialist
 ### Windows PowerShell
 
 ```powershell
-& { $p=New-TemporaryFile -ErrorAction Stop; try { Invoke-WebRequest -UseBasicParsing 'https://raw.githubusercontent.com/GonchiJoshnaVardhanReddy/hushcrew/9b30b3fa855d2b0a08867097632a60b67e15125b/install.ps1' -OutFile $p.FullName -ErrorAction Stop; if ((Get-FileHash $p.FullName).Hash -ne 'dcc829c0f16e9dbadc2d9f9c56126f950f5f4876f71b2a5d80bc9f071b9e23a3') { throw 'Checksum mismatch' }; & ([scriptblock]::Create([IO.File]::ReadAllText($p.FullName))) } finally { Remove-Item -LiteralPath $p.FullName -Force } }
+& { $p=New-TemporaryFile -ErrorAction Stop; try { Invoke-WebRequest -UseBasicParsing 'https://raw.githubusercontent.com/GonchiJoshnaVardhanReddy/hushcrew/03ac3575af5222af06d12e402596062c9518a4b4/install.ps1' -OutFile $p.FullName -ErrorAction Stop; if ((Get-FileHash $p.FullName).Hash -ne 'd9ea071ca56104153a2935563948a03614ae8d407894504befd25fae03b30e5c') { throw 'Checksum mismatch' }; & ([scriptblock]::Create([IO.File]::ReadAllText($p.FullName))) } finally { Remove-Item -LiteralPath $p.FullName -Force } }
 ```
 
 ### macOS and Linux Terminal
 
 ```sh
-(set -e; p=$(mktemp); trap 'rm -f "$p"' EXIT; curl -fsSL 'https://raw.githubusercontent.com/GonchiJoshnaVardhanReddy/hushcrew/9b30b3fa855d2b0a08867097632a60b67e15125b/install.sh' -o "$p"; if command -v sha256sum >/dev/null; then sum=$(sha256sum < "$p"); else sum=$(shasum -a 256 < "$p"); fi; [ "${sum%% *}" = '96a8b7581fe9cd0081c1b539ac8eb8fd89814d8c709e7ca30d8e847bc8b4655c' ] || { echo 'Checksum mismatch' >&2; exit 1; }; sh "$p")
+(set -e; p=$(mktemp); trap 'rm -f "$p"' EXIT; curl -fsSL 'https://raw.githubusercontent.com/GonchiJoshnaVardhanReddy/hushcrew/03ac3575af5222af06d12e402596062c9518a4b4/install.sh' -o "$p"; if command -v sha256sum >/dev/null; then sum=$(sha256sum < "$p"); else sum=$(shasum -a 256 < "$p"); fi; [ "${sum%% *}" = '5e0c45ed0d9225c1a649a0c3fb921d643bc9cb93805f2054ffd4805f05ba876b' ] || { echo 'Checksum mismatch' >&2; exit 1; }; sh "$p")
 ```
 
 The app opens at [127.0.0.1:8741](http://127.0.0.1:8741/). Keep the server window open. Reopen from **Hushcrew Web** in Windows Start, **Hushcrew Web.command** in your Mac’s Applications folder or `~/.local/bin/hushcrew` on Linux. [Installation, updates and removal](INSTALL.md#web-installation).
@@ -55,6 +55,8 @@ Python coordinates reviews, checks permissions and talks to MCP servers. The [Ru
 [How agents work](documents/Agent-Engine.md) · [User guide](documents/HELP.md) · [API](documents/API.md) · [Operations](documents/OPERATIONS.md)
 
 ## Workspace controls
+
+**Independent team reviews.** The specialist and a second role assess the evidence separately. The chief compares the saved results. Open **Verification** in the case to see missing steps and compare findings with their source passages. [Review workflow and sign-off](documents/Agent-Engine.md#independent-team-review)
 
 **Agent memory.** Open **Security team → agent → Memory** to edit approved notes or renew an expiry. If the source evidence changes, recall pauses for that note until you review it. [How the encrypted index and corrections work](documents/Agent-Engine.md#saved-notes-and-corrections)
 

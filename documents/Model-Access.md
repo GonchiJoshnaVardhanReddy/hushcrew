@@ -31,6 +31,8 @@ The chief’s chat retains up to 50 turns locally. The model can receive matchin
 
 **Local vector ranking** allows an optional local comparison using the installed model named in `HUSHCREW_LOCAL_EMBEDDINGS`. It requires an allowed case request, enabled notes and a selected Ollama connection. When local ranking is disabled or unavailable, recall can still compare terms locally if notes are allowed. No embeddings are stored by Hushcrew.
 
+**Independent assessment exception.** The second reviewer receives only case metadata, numbered passages, a fixed assessment step and enabled record or date reads. Hushcrew excludes prior drafts, recalled notes, embeddings, earlier messages, profile and custom preferences. The server compares this request against the current source before charging. The chief receives both saved texts only after the independent assessment is complete.
+
 ## How a decision is enforced
 
 ```mermaid

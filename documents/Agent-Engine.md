@@ -10,7 +10,7 @@
 | --- | --- | --- |
 | Roles | Ten defined roles and seven workflows per local vault | Verify hosted identity and end-to-end access boundaries. |
 | Grading | Grades affect points. Automatic firing is disabled. Earlier counts stay frozen. | Evaluate performance separately from staffing decisions. |
-| Verification | Peer sees the draft. Reference validation checks labels. | Check original sources independently before comparing conclusions. |
+| Verification | The peer reviews the current source independently. Owners check cited findings before verifying a team case. | Evaluate agreement, missed contradictions and unsupported claims on real pilot cases. |
 | Tool use | Fixed role and step reads, manual access to selected MCP text resources | Enforce a separate application decision for each authorized data flow. |
 | Feedback | The owner or an assigned learning approver can approve pending procedures | Compare proposed changes on held-out cases before approval. |
 
@@ -32,7 +32,7 @@ The application chooses the assignment locally. The owner can override it with a
 | --- | --- |
 | Assignment | None. No provider call. |
 | Brief | Record summary, dates, sign-off history, open tasks, checklist |
-| Second opinion | Record summary, dates, sign-off history, checklist |
+| Second opinion | Record summary and dates from the current source only |
 | Chief handoff | Record summary, sign-off history, open tasks, team capacity |
 | Case question | Record summary, dates, sign-off history, open tasks, checklist, team capacity |
 | Plan to-dos | Record summary, open tasks |
@@ -78,14 +78,44 @@ flowchart TD
   D -->|Yes| F[Select scoped memory]
   F --> G[Prepare brief]
   G --> H[Check references]
-  H --> I[Second opinion and chief handoff]
-  I --> J[Owner decision]
+  H --> I[Save specialist brief]
+  I --> M[Assess source separately]
+  M --> N[Freeze independent review]
+  N --> O[Chief compares reviews]
+  O --> P{Owner checks complete?}
+  P -->|No| Q[Keep verification open]
+  P -->|Yes| J[Owner decision]
   J --> K[Follow-up tasks]
   J --> L[Owner-approved lessons]
   L --> F
 ```
 
 This is a typical review path. The owner can request individual steps. The worker starts one eligible review at a time and up to ten in a background cycle. It does not grant permission to close an incident, accept risk or change external systems.
+
+## Independent team review
+
+A team review uses three stages. Guided mode uses local checklists. With a connected model the normal path uses up to three generation requests. A retry can incur a new charge for an interrupted request. An agent never signs a human decision.
+
+| Stage | Information available | Saved result |
+| --- | --- | --- |
+| Specialist | Current source, permitted memory, plan and enabled reads | Brief linked to the evidence revision and run |
+| Independent reviewer | Numbered source passages, case metadata, a one-step assessment plan and permitted record or date reads | Separate opinion linked to the brief ID after generation |
+| Chief | The saved brief and independent opinion, source and usual permitted chief context | Comparison linked to both record IDs |
+
+The [peer request](../hushcrew/agents/verification.py) omits the draft, past chat, working context, profile, custom Markdown preferences, saved guidance, tools that expose history, and embeddings. The application validates the exact peer payload before reserving a request. The role instructions and configured voice still apply. Two roles can share the same underlying model and make similar errors. A reviewer cannot unsee text already present in the supplied evidence.
+
+The server saves the brief before requesting the second opinion, and both records before requesting the chief’s comparison. A content digest binds each output to its case, evidence, author, run and stage links. Grading leaves that digest unchanged. The server rechecks the saved pair before sending it for comparison. A digest detects changed records inside the application. It is not an external audit signature. A previous release’s peer review cannot serve as a new independent assessment. Grade any pending old draft and start a fresh brief.
+
+### Verification and decisions
+
+1. Grade the current brief, independent review and chief handoff. All three must be correct. Finish open follow-ups. A missing or changed stage blocks verification.
+2. For connected stages, the model is asked for up to eight findings, one per line. Each nonblank line must reference one to four valid passages. Unknown labels reject the output. Missing citations leave a visible draft for correction and prevent team verification.
+3. Choose **Record decision → Verified**. Read each finding beside its actual source text. Confirm each one individually. A valid label only identifies a passage. The owner decides whether it supports the statement. If a finding is wrong, choose **Needs work** or **Inconclusive**, then review a fresh brief.
+4. The server reconstructs the checklist using the latest workspace revision. It records the owner, signer, timestamp, evidence version, source digest, review IDs and confirmed finding IDs. **Risk accepted** remains a separate human decision with a future expiry. It does not certify the evidence.
+
+The three-stage gate applies to team cases. An owner may still handle a manual case without requesting a team. If a manual case has a brief or a second opinion, verification requires current evidence and a correct grade for the latest assessments. The app does not retroactively change closed cases.
+
+[Tests](../tests/test_verification.py) cover partial retries, invalid source bindings, missing citations, payload isolation and held jobs. [Worker controls](OPERATIONS.md#review-checkpoints-and-budget) describe retry timing and budget checks.
 
 ## Run and try it
 
