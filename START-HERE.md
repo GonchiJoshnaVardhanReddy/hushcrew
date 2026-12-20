@@ -1,6 +1,12 @@
 # hushcrew by rahasec
 
-**Desktop 0.11.0** uses real Qt controls. The application menu opens the workspace directly, with no webview, browser tab or always-on web server. Read [INSTALL.md](INSTALL.md) to use the release installers or migrate from Wardline. [HELP.md](HELP.md) explains the workflow.
+## Hushcrew Web
+
+[Install and open the website with one command](README.md#start-in-the-browser). For an existing installation, stop monitoring, close all Hushcrew processes and back up your workspace first. See [the web setup guide](INSTALL.md#web-installation) to reopen, update or remove the web app. Try **Integrations → Send test alert** in Guided mode, then open Inbox to see the next review step.
+
+## Legacy desktop preview
+
+**Desktop 0.11.1** uses real Qt controls. The application menu opens the workspace directly, with no webview, browser tab or always-on web server. Read [INSTALL.md](INSTALL.md) to use the release installers or migrate from Wardline. [HELP.md](HELP.md) explains the workflow.
 
 ## Run from source
 

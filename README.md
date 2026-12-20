@@ -2,7 +2,9 @@
 
 A local security review workspace for a small team. Give your chief a record, an owner and a question. A specialist prepares a brief, a teammate checks it and the chief returns a handoff. You review the evidence and make the decision.
 
-**Web source update · 19 December 2026.** Set a case minimum in **Settings → Case protection**. Local permits Guided and local Ollama. Sealed permits Guided only. Both block evidence downloads, shared reviews and Slack. [Case levels, confirmations, branch checklists and signed identity setup](documents/Access-Controls.md).
+**[Install Hushcrew Web](#start-in-the-browser) · [Windows](#windows-powershell) · [macOS and Linux](#macos-and-linux-terminal)**
+
+**Web update · 20 December 2026.** Set a case minimum in **Settings → Case protection**. Local permits Guided and local Ollama. Sealed permits Guided only. Both block evidence downloads, shared reviews and Slack. [Case levels, confirmations, branch checklists and signed identity setup](documents/Access-Controls.md).
 
 [Agent framework, memory and scheduling](documents/Agent-Engine.md)
 
@@ -14,13 +16,31 @@ A local security review workspace for a small team. Give your chief a record, an
 
 ## Start in the browser
 
-Open the offline demo and choose **Open sample inbox** for a tour with fictional records. Reloading clears your changes. To use the review engine with persistent data, [run the web app locally](#run-the-web-app-locally).
+**Install Hushcrew Web** with the command for your computer. Use a regular account with internet access. Setup installs Python and the app dependencies for you. Each command checks the installer’s SHA-256 before running it. [Review the Windows script](install.ps1) or [the Mac and Linux script](install.sh).
 
-Press **Ctrl K** or **⌘ K** to find a page, case or active agent. Use the arrow keys and Enter to open a result, or Escape to close search. The inbox search filters the current queue. On narrow screens, swipe across the case cards to change the preview.
+**Upgrading an existing workspace?** First stop monitoring in Integrations, close all Hushcrew processes and back up the whole workspace. The database upgrade is one way. [Check your data location and restore options](documents/Workspace-Access.md).
+
+### Windows PowerShell
+
+```powershell
+& { $p=New-TemporaryFile -ErrorAction Stop; try { Invoke-WebRequest -UseBasicParsing 'https://raw.githubusercontent.com/GonchiJoshnaVardhanReddy/hushcrew/aae4cecf7a1f69a9cbf468cc6db9f4d67da6a358/install.ps1' -OutFile $p.FullName -ErrorAction Stop; if ((Get-FileHash $p.FullName).Hash -ne 'f5bb2f5dfd4e8d95ec8c74ef05c5fabe881004792277a167aa2777bfd86ca9cf') { throw 'Checksum mismatch' }; & ([scriptblock]::Create([IO.File]::ReadAllText($p.FullName))) } finally { Remove-Item -LiteralPath $p.FullName -Force } }
+```
+
+### macOS and Linux Terminal
+
+```sh
+(set -e; p=$(mktemp); trap 'rm -f "$p"' EXIT; curl -fsSL 'https://raw.githubusercontent.com/GonchiJoshnaVardhanReddy/hushcrew/aae4cecf7a1f69a9cbf468cc6db9f4d67da6a358/install.sh' -o "$p"; if command -v sha256sum >/dev/null; then sum=$(sha256sum < "$p"); else sum=$(shasum -a 256 < "$p"); fi; [ "${sum%% *}" = '53c7f7a1b2588ef0760a6e77ba1842ee2e2898386ff729933ac0798a23ce5820' ] || { echo 'Checksum mismatch' >&2; exit 1; }; sh "$p")
+```
+
+The app opens at [127.0.0.1:8741](http://127.0.0.1:8741/). Keep the server window open. Reopen from **Hushcrew Web** in Windows Start, **Hushcrew Web.command** in your Mac’s Applications folder or `~/.local/bin/hushcrew` on Linux. [Installation, updates and removal](INSTALL.md#web-installation).
+
+### Explore the workspace
+
+Open the [offline demo](docs/hushcrew-Preview.html) and choose **Open sample inbox** for a tour with fictional records. Reloading clears your changes.
+
+Press **Ctrl K** or **⌘ K** to find a page, case or active agent. In Inbox, press **/** to search the queue, **↓** to focus results, then **↑** or **↓** to preview cases and **Enter** to open one. On a phone, swipe through the case cards and tap to preview. Filter by review stage to see who needs to act next. Search Settings to jump straight to the matching controls.
 
 [Mobile inbox](docs/screens/Inbox-mobile.jpg) · [Team directory](docs/screens/Team.jpg) · [Integrations](docs/screens/Integrations.jpg)
-
-**Before upgrading**, stop previous workers and make an independent backup. The web build can now isolate local branches and departments. The upgrade is one way. See [Workspace access](documents/Workspace-Access.md) for separate server commands, limited review codes and restore steps.
 
 **Local branch directory.** [Link each branch account](documents/Workspace-Access.md#link-an-employee-across-branches) to a verified person for one-step revocation on this computer. Use **Settings → Workspace access → Restrict sharing** to permanently block employee review and review codes for a case. Model and notification settings are separate.
 
@@ -30,9 +50,9 @@ Press **Ctrl K** or **⌘ K** to find a page, case or active agent. Use the arro
 
 **Local employee sign-in.** Open **Settings → Employee access → Invite employee** to delegate one case assessment, one proposed rule decision or disconnection of one Slack destination. [Employee setup and revocation](documents/Workspace-Access.md#invite-an-employee) covers personal passphrases and supervised handoff. This feature requires the running web app on a trusted local machine.
 
-**Grading policy.** Grades change a score without triggering replacement. Historical strike counts are frozen. Older desktop 0.11.1 packages below still use the previous policy. Use this source for reviews and avoid opening the same workspace in older builds. See the [implementation plan](documents/Implementation-Plan.md).
+**Grading policy.** Grades change a score without triggering replacement. Historical strike counts are frozen. Older desktop 0.11.1 packages below still use the previous policy. Use the web app for reviews and avoid opening the same workspace in older builds. See the [implementation plan](documents/Implementation-Plan.md).
 
-## Install the desktop preview
+## Legacy desktop preview
 
 **Version 0.11.1** is an unsigned preview. Setup downloads a private runtime and needs internet access. Use fictional records to try it. See the [installation and removal guide](INSTALL.md) before upgrading.
 
@@ -45,7 +65,7 @@ Press **Ctrl K** or **⌘ K** to find a page, case or active agent. Use the arro
 
 [Windows ZIP](downloads/0.11.1/hushcrew-0.11.1-Windows.zip) · [Source archive](downloads/0.11.1/hushcrew-0.11.1-Source.zip) · [Checksums](downloads/0.11.1/hushcrew-0.11.1-SHA256.txt)
 
-Windows and macOS have not been run on their native systems in this build. Follow your device policy. Never disable operating system protections to run a preview.
+Desktop acceptance uses GitHub-hosted runners and offscreen Qt. Follow your device policy. Never disable operating system protections to run a preview.
 
 ## Continuous review
 

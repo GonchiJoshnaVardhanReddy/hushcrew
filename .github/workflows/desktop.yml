@@ -2,11 +2,12 @@ name: Desktop acceptance
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [web-agent-intelligence, main]
     paths:
       - '.github/workflows/desktop.yml'
       - 'downloads/**'
-      - 'tests/**'
+      - '!downloads/web/**'
+      - 'package.json'
       - 'distribution/accept.py'
 permissions:
   contents: read
@@ -25,7 +26,7 @@ jobs:
       QT_QPA_PLATFORM: offscreen
       PYTHONUTF8: '1'
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
       - name: Set up desktop libraries on minimal Linux host

@@ -2,6 +2,26 @@
 
 Before upgrading, backing up or uninstalling, choose **Integrations → Stop monitoring** and wait for the worker to exit. Stop any separately configured service too. Closing a window or locking the workspace leaves an enabled worker running. See [operations](OPERATIONS.md).
 
+## Web installation
+
+[Copy the one-line command for your platform](README.md#start-in-the-browser). Run it as your normal user in PowerShell on Windows or Terminal on macOS and Linux. Setup requires internet access and a 64-bit x86 or ARM system. Mac and Linux need `curl`, `unzip`, `mktemp`, `find` and either `sha256sum` or `shasum`. Follow your device’s software policy. If verification fails, stop and check the published command and download.
+
+The command pins a specific installer revision. Setup verifies the web bundle and the uv download, prepares Python 3.12 and installs dependencies in a private environment. No browser extension or system service is required. To try a first review, open [the local site](http://127.0.0.1:8741/), set your passphrase, select Guided mode and send a test alert in Integrations.
+
+| System | Reopen the app | Application folder |
+| --- | --- | --- |
+| Windows | Start → Hushcrew Web or `Hushcrew Web.cmd` in the application folder | `%LOCALAPPDATA%\Programs\HushcrewWeb` |
+| macOS | `~/Applications/Hushcrew Web.command` | `~/Library/Application Support/HushcrewWeb` |
+| Linux | `~/.local/bin/hushcrew` | `~/.local/share/hushcrew-web` |
+
+If the shortcut is unavailable, run the launcher inside the application folder. On macOS and Linux its name is `hushcrew`. Leave the server window open while working. Press **Ctrl+C** there to stop the web server. Background monitoring has its own stop control in Integrations.
+
+**Update.** After stopping all workers and the server, back up the entire workspace. Use the command from the release you want. Repeating the same command reuses that release. Once the database upgrades, avoid opening it with an older build. [Workspace locations, backups and restore steps](documents/Workspace-Access.md).
+
+**Remove the web app.** Stop the server and workers, then remove the Hushcrew Web shortcut and the application folder listed above. Remove only shortcuts pointing to this installation. This keeps your workspace and shared uv runtimes and caches. New workspaces default to `~/.hushcrew`. Check Settings for a custom or legacy location before removing any data. Deleting that folder permanently erases its records and can affect other installations.
+
+## Legacy desktop installation
+
 **Native desktop preview 0.11.1** for a single local owner. Use one edition for your computer. The normal installation downloads a private Python runtime and the required packages. No separate Python installation is needed. Once installed, Guided mode works offline.
 
 ## Full removal

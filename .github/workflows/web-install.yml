@@ -7,11 +7,43 @@ on:
       - 'install.ps1'
       - 'install.sh'
       - 'distribution/setup_web.py'
+      - 'distribution/build_web.py'
+      - 'distribution/uv.json'
+      - 'README.md'
+      - '*.py'
+      - 'static/**'
+      - 'tests/**'
+      - 'package*.json'
+      - 'requirements.txt'
+      - 'examples/build_playground.py'
+      - 'docs/hushcrew-Preview.html'
       - 'downloads/web/**'
       - '.github/workflows/web-install.yml'
 permissions:
   contents: read
 jobs:
+  source:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Test the web UI and offline preview
+        run: |
+          npm ci --ignore-scripts
+          npm test
+      - name: Test current application and packaged web assets
+        run: |
+          python -m pip install -r requirements.txt
+          python -m unittest discover -s tests
   smoke:
     strategy:
       fail-fast: false
@@ -24,14 +56,14 @@ jobs:
       HUSHCREW_NO_BROWSER: '1'
       HUSHCREW_DIR: ${{ github.workspace }}/.web-smoke
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
       - name: Install and reopen on Windows
         if: runner.os == 'Windows'
         shell: powershell
         run: |
-          .\install.ps1
+          & { $p=New-TemporaryFile -ErrorAction Stop; try { Invoke-WebRequest -UseBasicParsing 'https://raw.githubusercontent.com/GonchiJoshnaVardhanReddy/hushcrew/aae4cecf7a1f69a9cbf468cc6db9f4d67da6a358/install.ps1' -OutFile $p.FullName -ErrorAction Stop; if ((Get-FileHash $p.FullName).Hash -ne 'f5bb2f5dfd4e8d95ec8c74ef05c5fabe881004792277a167aa2777bfd86ca9cf') { throw 'Checksum mismatch' }; & ([scriptblock]::Create([IO.File]::ReadAllText($p.FullName))) } finally { Remove-Item -LiteralPath $p.FullName -Force } }
           .\install.ps1
           $name = Join-Path ([Environment]::GetFolderPath('Programs')) 'Hushcrew Web.lnk'
           if (-not (Test-Path -LiteralPath $name)) { throw 'No Start menu shortcut' }
@@ -49,7 +81,7 @@ jobs:
         if: runner.os != 'Windows'
         shell: bash
         run: |
-          sh install.sh
+          (set -e; p=$(mktemp); trap 'rm -f "$p"' EXIT; curl -fsSL 'https://raw.githubusercontent.com/GonchiJoshnaVardhanReddy/hushcrew/aae4cecf7a1f69a9cbf468cc6db9f4d67da6a358/install.sh' -o "$p"; if command -v sha256sum >/dev/null; then sum=$(sha256sum < "$p"); else sum=$(shasum -a 256 < "$p"); fi; [ "${sum%% *}" = '53c7f7a1b2588ef0760a6e77ba1842ee2e2898386ff729933ac0798a23ce5820' ] || { echo 'Checksum mismatch' >&2; exit 1; }; sh "$p")
           sh install.sh
           app="$HOME/.local/bin/hushcrew"
           if [[ "$RUNNER_OS" = macOS ]]; then app="$HOME/Applications/Hushcrew Web.command"; fi
