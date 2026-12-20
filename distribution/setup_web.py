@@ -111,7 +111,7 @@ def native_wheel(app):
         tag = "linux_x86_64"
     else:
         return None
-    wheel = app/"wheels"/f"hushcrew_recall-0.4.0-cp311-abi3-{tag}.whl"
+    wheel = app/"wheels"/f"hushcrew_recall-0.4.1-cp311-abi3-{tag}.whl"
     if not wheel.is_file() or linked(wheel):
         raise RuntimeError(f"Missing native memory module for {tag}")
     return wheel
