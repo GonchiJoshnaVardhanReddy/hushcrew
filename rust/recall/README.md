@@ -55,7 +55,15 @@ Restart the web server and any background worker after changing the environment.
 
 Run `python -m tools.benchmark_runtime` from the project root with the extension installed. The benchmark compares the current Python fallback with the native path on the same synthetic data, verifies identical outputs, then reports the median of seven batches. The non-streaming batches run 150 note searches, 30 case comparisons, 100 deadline rankings or 100 preview operations.
 
-The stream benchmark reads identical synthetic messages through HTTPX and the SSE decoder. It compares direct delivery of valid input, Python framing and Rust framing. It times one small reply and a 256 KiB text field split into 4 KiB or 128-byte chunks. Each batch repeats those cases 100, 10 and 4 times respectively. There is no network or model call. Framing adds validation work and can take longer on replies with few fragments. Check the workflow logs for results by platform.
+The stream benchmark reads identical synthetic messages through HTTPX and the SSE decoder. It compares direct delivery of valid input, Python framing and Rust framing. It times one small reply and a 256 KiB text field split into 4 KiB or 128-byte chunks. Each batch repeats those cases 100, 10 and 4 times respectively. There is no network or model call. Framing adds validation work and can take longer on replies with few fragments. The 0.4.1 reader checks only newly arrived line breaks for separators. In [the release build](https://github.com/GonchiJoshnaVardhanReddy/hushcrew/actions/runs/50668773154), the following times include the HTTPX and SSE decoder stages. Values are microseconds per 256 KiB message, split into 128-byte chunks.
+
+| Runner | Direct delivery | Python framing | Rust framing |
+| --- | ---: | ---: | ---: |
+| Windows x64 | 3,090.62 | 2,100.00 | 1,193.25 |
+| Linux x64 | 6,760.44 | 4,028.33 | 1,889.16 |
+| Apple Silicon | 3,118.47 | 2,319.84 | 879.47 |
+
+Chunk size matters. With 4 KiB chunks on Linux, direct delivery took 472.15 µs, Python framing took 967.16 µs and Rust framing took 950.29 µs. Direct delivery in this benchmark omits the new event checks. The application always validates streamed events.
 
 The following historical measurements used CPython 3.12 and the [0.3.0 Linux x64 wheel](https://github.com/GonchiJoshnaVardhanReddy/hushcrew/actions/runs/50639966299). Values are microseconds per call. The deadline fixture includes extracting timestamps and priority targets for a mixed queue. It excludes consent checks and review execution. The case fixture scans all 500 titles. The MCP numbers include Python dispatch and text checks. They exclude transport and JSON decoding.
 
@@ -73,6 +81,6 @@ These figures describe individual local operations. Model response times, queue 
 
 ## Release provenance
 
-The [Rust workflow](../../.github/workflows/rust.yml) builds the Python wheels from a locked Cargo workspace. [Build 50667382139](https://github.com/GonchiJoshnaVardhanReddy/hushcrew/actions/runs/50667382139) produced the three [bundled wheels](../../downloads/web/wheels). The [manifest](../../distribution/recall.json) records the source commit, workflow and SHA-256 of each wheel. The web builder checks these hashes before packaging.
+The [Rust workflow](../../.github/workflows/rust.yml) builds the Python wheels from a locked Cargo workspace. [Build 50668773154](https://github.com/GonchiJoshnaVardhanReddy/hushcrew/actions/runs/50668773154) produced the three [bundled wheels](../../downloads/web/wheels). The [manifest](../../distribution/recall.json) records the source commit, workflow and SHA-256 of each wheel. The web builder checks these hashes before packaging.
 
 When changing Rust, run the workflow, review the native and Python tests, verify the artifact digests and update the wheels and manifest together. Rebuild with `python distribution/build_web.py` and update the pinned installer links and verification hashes before publishing.
