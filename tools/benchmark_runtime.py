@@ -1,10 +1,12 @@
 """Offline comparison of the complete Python and native paths on identical synthetic inputs."""
+from datetime import datetime, timedelta, timezone
 from statistics import median
 from timeit import repeat
 from unittest.mock import patch
 
 from hushcrew.agents import intelligence, memory
 from hushcrew.integrations import connectors
+from hushcrew.operations import watch
 
 
 def compare(label, call, module, symbol, iterations):
@@ -21,7 +23,7 @@ def compare(label, call, module, symbol, iterations):
 
 
 def main():
-    if intelligence._lexicon is None or connectors._native_text is None:
+    if intelligence._lexicon is None or connectors._native_text is None or watch._native_rank is None:
         raise SystemExit("Install ./rust/recall in this environment first.")
     case = dict(id="current", group="Access review", title="Missing supplier approval",
                 notes="Check whether the supervisor signed the retention exception.", source="Forms",
@@ -40,6 +42,12 @@ def main():
                         for i in range(500)])
     compare("Compare 500 case titles", lambda: intelligence.related(state, case),
             intelligence, "_lexicon", 30)
+    epoch = datetime(2026, 2, 27, tzinfo=timezone.utc)
+    for size in (1, 64, 500):
+        entries = [dict(received=(epoch + timedelta(seconds=i*1639 % 130000)).isoformat(),
+                        row=[tuple(watch.SLA)[i % 4]]) for i in range(size)]
+        compare(f"Rank {size} review deadlines", lambda: watch.rank_deadlines(watch.queue_times(entries)),
+                watch, "_native_rank", 100)
     for size, width in ((32, 4096), (128, 8192)):
         parts = [str(n).ljust(width, "a") for n in range(size)]
         compare(f"MCP {size} x {width} chars", lambda: connectors.resource_preview(parts),

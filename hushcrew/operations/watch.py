@@ -29,6 +29,11 @@ from hushcrew.core import vault
 from hushcrew.core.domain import CLOSED, Problem, field, log, now, require, uid
 from hushcrew.core.workspace import workspace_dir
 
+try:
+    from hushcrew_recall import rank_deadlines as _native_rank
+except ImportError:
+    _native_rank = None
+
 MAX_QUEUE=500
 WINDOW=30
 SLA={"Urgent":15,"High":60,"Normal":240,"Low":1440}
@@ -93,31 +98,54 @@ def health():
     return {"status":"Offline"}
 
 
-def due_at(received,priority):
-    return datetime.fromisoformat(received).timestamp()+SLA[priority]*60
+def rank_deadlines(rows):
+    """Return stable (deadline, input index) pairs and the earliest receipt time."""
+    if _native_rank is not None and 0 < len(rows) <= 4096:
+        try:
+            return _native_rank(rows)
+        except ValueError:
+            # Older vaults may have fractional seconds or another UTC offset.
+            # Parse the whole batch together. Invalid dates still fail closed.
+            pass
+    order = []
+    oldest = None
+    for index, (stamp, minutes) in enumerate(rows):
+        received = datetime.fromisoformat(stamp).timestamp()
+        order.append((received + minutes * 60, index))
+        if oldest is None or received < oldest:
+            oldest = received
+    order.sort()
+    return order, oldest
 
 
-def queue_deadline(entry):
-    return due_at(entry["received"],entry["row"][-1])
+def queue_times(queue):
+    return [(entry["received"], SLA[entry["row"][-1]]) for entry in queue]
 
 
-def queue_metrics(s,clock):
-    queue=config(s).get("queue",[])
+def queue_metrics(s, clock):
+    queue = config(s).get("queue", [])
+    order, oldest = rank_deadlines(queue_times(queue))
     return dict(queued=len(queue),
-                suspended=sum(not approved(s,x) for x in queue),
-                queueOverdue=sum(queue_deadline(x)<=clock for x in queue),
-                oldestWait=max([0]+[int(clock-datetime.fromisoformat(x["received"]).timestamp()) for x in queue]))
+                suspended=len(queue) - sum(1 for _ in approved_entries(s, queue)),
+                queueOverdue=sum(deadline <= clock for deadline, _ in order),
+                oldestWait=0 if oldest is None else max(0, int(clock - oldest)))
 
 
-def attention(s,clock):
-    rows=[]
-    for c in s["cases"]:
-        if c.get("feed") in (None,"sample") or c["state"] in CLOSED or c.get("acknowledged"):
-            continue
-        deadline=due_at(c.get("received",c["created"]),c["priority"])
-        rows.append(dict(id=c["id"],number=c["number"],priority=c["priority"],
-                         deadline=deadline,overdue=clock>=deadline))
-    return sorted(rows,key=lambda r:r["deadline"])
+def attention(s, clock):
+    cases = [c for c in s["cases"] if c.get("feed") not in (None, "sample")
+             and c["state"] not in CLOSED and not c.get("acknowledged")]
+    order, _ = rank_deadlines([(c.get("received", c["created"]), SLA[c["priority"]]) for c in cases])
+    rows = []
+    for deadline, index in order:
+        c = cases[index]
+        rows.append(dict(id=c["id"], number=c["number"], priority=c["priority"],
+                         deadline=deadline, overdue=clock >= deadline))
+    return rows
+
+
+def held_cases(s):
+    return [c["id"] for c in s["cases"] if c.get("watchJob", {}).get("held")
+            and c["state"] not in CLOSED and c.get("automation") == "Paused"]
 
 
 def describe(s):
@@ -134,8 +162,7 @@ def describe(s):
                 awaitingConsent=sum(needs_consent(e) for e in cfg.get("queue", [])),signIn=signin.status(),slack=notifications.status(s),queued=len(cfg.get("queue",[])),
                 pager=bool(pager),connected=pager_ready(s),service=pager.get("service",""),
                 region=pager.get("region","US"),attention=attention(s,time.time()),
-                held=[c["id"] for c in s["cases"] if c.get("watchJob",{}).get("held")
-                      and c["state"] not in CLOSED and c.get("automation")=="Paused"])
+                held=held_cases(s))
 
 
 def safe_text(text):
@@ -204,31 +231,41 @@ async def connect_pager(s,data):
     log(s,"PagerDuty connected",service+" · "+region)
 
 
-def scope(s,kind):
-    if kind=="pagerduty":
-        if not pager_ready(s):
-            return None
-        pager=config(s)["pager"]
-        return [alerts.binding(s),pager["region"],pager["service"]]
-    if s.get("feeds",{}).get(kind)==alerts.binding(s):
-        return [alerts.binding(s)]
-    return None
+def source_scopes(s):
+    """Snapshot source settings for a single synchronous pass. Never cache grants."""
+    binding = alerts.binding(s)
+    scopes = {kind: [binding] for kind in alerts.SOURCES if s.get("feeds", {}).get(kind) == binding}
+    pager = config(s).get("pager", {})
+    if pager.get("binding") == binding:
+        scopes["pagerduty"] = [binding, pager["region"], pager["service"]]
+    return scopes
+
+
+def scope(s, kind):
+    return source_scopes(s).get(kind)
 
 
 def needs_consent(row):
     return bool(row.get("pendingConsent")) or not gateway.owner(row.get("principal"))
 
 
-def approved(s, row):
-    return (row.get("spaceId") == boundaries.workspace(s) and not needs_consent(row)
-            and bool(row.get("scope")) and row["scope"] == scope(s, row["row"][0]))
+def approved_entries(s, queue):
+    if not queue:
+        return
+    workspace = boundaries.workspace(s)
+    scopes = source_scopes(s)
+    for row in queue:
+        if (row.get("spaceId") == workspace and not needs_consent(row)
+                and row.get("scope") and row["scope"] == scopes.get(row["row"][0])):
+            yield row
 
 
 def authorize_queue(s):
+    scopes = source_scopes(s)
     count = 0
     for entry in config(s).get("queue", ()):
         boundaries.check(s, entry)
-        if needs_consent(entry) and entry.get("scope") and entry["scope"] == scope(s, entry["row"][0]):
+        if needs_consent(entry) and entry.get("scope") and entry["scope"] == scopes.get(entry["row"][0]):
             entry.pop("pendingConsent", None)
             entry["principal"] = gateway.current()
             count += 1
@@ -241,18 +278,21 @@ def add_queue(s,rows):
     queue=cfg.setdefault("queue",[])
     known={c.get("alertKey") for c in s["cases"]}|{x["row"][1] for x in queue}
     overflow=False
+    scopes = source_scopes(s)
+    workspace = boundaries.workspace(s)
     for row in sorted(rows,key=lambda x:SLA[x[-1]]):
         if row[1] in known:
             continue
-        consent=scope(s,row[0])
+        consent=scopes.get(row[0])
         if not consent:
             continue
         if len(queue)>=MAX_QUEUE:
             overflow=True
             break
-        queue.append(dict(spaceId=boundaries.workspace(s), protection=s["defaultProtection"], principal=gateway.current(), row=list(row),scope=consent,received=now()))
+        queue.append(dict(spaceId=workspace, protection=s["defaultProtection"], principal=gateway.current(), row=list(row),scope=consent,received=now()))
         known.add(row[1])
-    queue.sort(key=queue_deadline)
+    order, _ = rank_deadlines(queue_times(queue))
+    queue[:] = [queue[i] for _, i in order]
     return overflow
 
 
@@ -354,6 +394,14 @@ async def run_job(s,key,c,clock):
     vault.save(s,key)
 
 
+def ready_jobs(s, clock):
+    for case in s["cases"]:
+        job = case.get("watchJob")
+        if (job and case.get("automation") in ("Assigned", "Paused")
+                and not job.get("held") and job["next"] <= clock and retryable(s, case)):
+            yield case
+
+
 async def dispatch(s,key,clock):
     """Commit assignment and queue removal together before reviews consume budget."""
     from hushcrew.web import app
@@ -361,16 +409,18 @@ async def dispatch(s,key,clock):
     queue=config(s).get("queue",[])
     existing={c.get("alertKey") for c in s["cases"]}
     queue[:]=[e for e in queue if e["row"][1] not in existing]
-    work=[(due_at(c.get("received",c["created"]),c["priority"]),0,c) for c in s["cases"] if retryable(s,c)
-          and not c["watchJob"].get("held") and c["watchJob"]["next"]<=clock]
-    for entry in queue:
-        if approved(s,entry):
-            work.append((queue_deadline(entry),1,entry))
-            break
-    if not work:
+    jobs = list(ready_jobs(s, clock))
+    times = [(c.get("received", c["created"]), SLA[c["priority"]]) for c in jobs]
+    # The waiting queue is already in deadline order. On ties, retry existing work first.
+    entry = next(approved_entries(s, queue), None)
+    if entry is not None:
+        times.append((entry["received"], SLA[entry["row"][-1]]))
+    if not times:
         return False
-    _,new,item=min(work,key=lambda t:t[:2])
-    if new:
+    order, _ = rank_deadlines(times)
+    index = order[0][1]
+    if index == len(jobs):
+        item = entry
         kind,token,event,title,note,priority=item["row"]
         data=dict(group="Alert review",title=title,notes=note,priority=priority,auto=False,
                   protection=item.get("protection", "Standard"),
@@ -381,7 +431,7 @@ async def dispatch(s,key,clock):
         c.update(received=item["received"],automation="Assigned",watchJob=dict(principal=gateway.current(),spaceId=boundaries.workspace(s),sourceCase=c["id"],attempts=0,next=0,scope=item["scope"],
                  agent=c["agent"],version=0,held=False))
     else:
-        c=item
+        c = jobs[index]
     await run_job(s,key,c,clock)
     return True
 
@@ -445,7 +495,7 @@ async def run_cycle(key, generation, drain, s):
         if changed:
             vault.save(s,key)
         metrics=dict(**queue_metrics(s,clock),invalid=len(issues),pagerError=failed,capacity=limited or overflow,
-                     overdue=len(overdue),sourcesReady=enabled(s),held=len(describe(s)["held"]))
+                     overdue=len(overdue),sourcesReady=enabled(s),held=len(held_cases(s)))
         heartbeat("Reviewing",**metrics)
         old=len(queue)
         worked=await dispatch(s,key,clock)
@@ -455,7 +505,9 @@ async def run_cycle(key, generation, drain, s):
     if drain:
         start=time.monotonic()
         for _ in range(9):
-            if not queue or not worked or time.monotonic()-start>20:
+            if not worked or time.monotonic()-start>20:
+                break
+            if not queue and next(ready_jobs(s, time.time()), None) is None:
                 break
             await asyncio.sleep(.1)
             with mutex("writer"):
@@ -474,7 +526,7 @@ async def run_cycle(key, generation, drain, s):
         clock=time.time()
         late={r["id"] for r in attention(fresh,clock) if r["overdue"]}
         changed=mark_overdue(fresh,late)
-        metrics.update(**queue_metrics(fresh,clock),held=len(describe(fresh)["held"]),
+        metrics.update(**queue_metrics(fresh,clock),held=len(held_cases(fresh)),
                        overdue=len(late),sourcesReady=enabled(fresh))
         if await notifications.deliver(fresh,key) or changed:
             vault.save(fresh,key)

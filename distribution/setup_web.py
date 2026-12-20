@@ -111,7 +111,7 @@ def native_wheel(app):
         tag = "linux_x86_64"
     else:
         return None
-    wheel = app/"wheels"/f"hushcrew_recall-0.2.0-cp311-abi3-{tag}.whl"
+    wheel = app/"wheels"/f"hushcrew_recall-0.3.0-cp311-abi3-{tag}.whl"
     if not wheel.is_file() or linked(wheel):
         raise RuntimeError(f"Missing native memory module for {tag}")
     return wheel
@@ -147,7 +147,11 @@ if sys.argv[1] == "native":
             connectors._native_text is not native.resource_text or
             connectors.resource_preview(['z' * 65536, 'tail']) != ('z' * 12000, True)):
         raise RuntimeError('Rust matching or resource check failed')
-    print('Rust keyword matching and MCP preview verified.')
+    if (watch._native_rank is not native.rank_deadlines or
+            watch.rank_deadlines([('1970-01-01T00:00:00+00:00', 60),
+                                  ('1970-01-01T00:00:00+00:00', 15)]) != ([(900.0, 1), (3600.0, 0)], 0.0)):
+        raise RuntimeError('Rust review scheduler check failed')
+    print('Rust keyword matching, review deadlines and MCP preview verified.')
 print('Memory scorer:', memory.scorer_name())
 """
     mode = "native" if native_wheel(release/"app") else "portable"

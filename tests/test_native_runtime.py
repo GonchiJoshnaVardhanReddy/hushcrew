@@ -1,4 +1,5 @@
 """Contract checks for offline matching and bounded MCP resource handling."""
+from datetime import datetime, timedelta, timezone
 import random
 import unittest
 from types import SimpleNamespace as Obj
@@ -7,12 +8,70 @@ from unittest.mock import AsyncMock, Mock, patch
 from hushcrew.agents import intelligence, memory
 from hushcrew.core.domain import Problem
 from hushcrew.integrations import connectors
+from hushcrew.operations import watch
 
 
 def baseline(query, rows):
     left = intelligence.vector(query)
     return [(len(left & right), intelligence.similarity(left, right))
             for right in map(intelligence.vector, rows)]
+
+
+class DeadlineTests(unittest.TestCase):
+    @staticmethod
+    def reference(rows):
+        times = [datetime.fromisoformat(stamp).timestamp() for stamp, _ in rows]
+        order = sorted((times[i] + minutes * 60, i) for i, (_, minutes) in enumerate(rows))
+        return order, min(times, default=None)
+
+    def test_utc_dates_match_datetime_including_century_boundaries(self):
+        rng = random.Random(573)
+        times = [datetime(year, month, 1, tzinfo=timezone.utc) - timedelta(seconds=1)
+                 for year in (4, 400, 1600, 1900, 1969, 1970, 2000, 2024, 2100, 2400, 9999)
+                 for month in range(1, 13)]
+        times.extend([datetime.min.replace(tzinfo=timezone.utc),
+                      datetime.max.replace(tzinfo=timezone.utc, microsecond=0)])
+        while len(times) < 4096:
+            times.append(datetime.fromordinal(rng.randrange(1, datetime.max.toordinal()))
+                         .replace(tzinfo=timezone.utc) + timedelta(seconds=rng.randrange(86400)))
+        rows = [(t.isoformat(), rng.choice(tuple(watch.SLA.values()))) for t in times]
+        for size in (0, 1, 8, 500, 4096):
+            batch = rows[:size]
+            expected = self.reference(batch)
+            if watch._native_rank is not None:
+                self.assertEqual(watch._native_rank(batch), expected)
+            with patch.object(watch, "_native_rank", None):
+                self.assertEqual(watch.rank_deadlines(batch), expected)
+
+    def test_ties_and_legacy_formats_use_whole_batch(self):
+        rows = [("2024-02-29T23:15:00+00:00", 60), ("2024-03-01T00:00:00+00:00", 15)] * 8
+        self.assertEqual([i for _, i in watch.rank_deadlines(rows)[0]], list(range(16)))
+        rows[2] = ("2024-03-01T05:30:00.125+05:30", 15)
+        rows[7] = ("2024-02-29T23:15:00Z", 60)
+        if watch._native_rank is not None:
+            with self.assertRaises(ValueError):
+                watch._native_rank(rows)
+        self.assertEqual(watch.rank_deadlines(rows), self.reference(rows))
+        rows[-1] = ("2100-02-29T00:00:00+00:00", 15)
+        with self.assertRaises(ValueError):
+            watch.rank_deadlines(rows)
+
+    def test_batch_limits_and_metadata_only(self):
+        rows = [("2026-01-01T00:00:00+00:00", 60)] * 4097
+        if watch._native_rank is not None:
+            with self.assertRaises(ValueError):
+                watch._native_rank(rows)
+        with patch.object(watch, "_native_rank") as native:
+            self.assertEqual(watch.rank_deadlines(rows), self.reference(rows))
+            native.assert_not_called()
+        case = dict(feed="app", id="private", number=42, created=rows[0][0], priority="High",
+                    state="Assigned", notes="Do not send the evidence")
+        cases = [dict(case, acknowledged=True), dict(case, feed="sample"), dict(case, state="Verified"), case]
+        order, oldest = self.reference(rows[:1])
+        with patch.object(watch, "_native_rank", return_value=(order, oldest)) as native:
+            self.assertEqual(watch.attention({"cases": cases}, oldest + 3600),
+                             [dict(id="private", number=42, priority="High", deadline=oldest + 3600, overdue=True)])
+            native.assert_called_once_with(rows[:1])
 
 
 class MatchTests(unittest.TestCase):

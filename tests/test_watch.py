@@ -404,6 +404,79 @@ class Watch(unittest.TestCase):
         self.cycle()
         self.assertEqual(self.load()["cases"][0]["watchJob"]["attempts"],2)
 
+    def schedule_cases(self, priorities):
+        s = self.load()
+        for priority in priorities:
+            case_id = self.post("create", group="Access review", title=f"Review {priority}", priority=priority,
+                                owner="Sam", notes="Check date", source="Register", auto=False)["case"]
+            s = self.load()
+            case = next(c for c in s["cases"] if c["id"] == case_id)
+            watch.schedule(s, case, {"at": int(time.time()) + 3600})
+            case["watchJob"]["next"] = case["watchJob"]["scheduled"] = int(time.time()) - 1
+            vault.save(s, self.key)
+        return s
+
+    def test_schedule_batch_without_new_intake(self):
+        s = self.schedule_cases(["Urgent", "Normal", "Low", "High"])
+        for c in s["cases"]:
+            if c["priority"] == "Low":
+                c["watchJob"]["held"] = True
+            if c["priority"] == "Normal":
+                c["watchJob"]["next"] = time.time() + 3600
+        vault.save(s, self.key)
+        with patch.object(watch, "run_job", wraps=watch.run_job) as run:
+            self.assertTrue(asyncio.run(watch.cycle(self.key, self.generation, drain=True)))
+            self.assertEqual([call.args[2]["priority"] for call in run.await_args_list], ["Urgent", "High"])
+        result = self.load()
+        self.assertEqual(sum(len(c["work"]) for c in result["cases"]), 2)
+        self.assertEqual(sum("watchJob" in c for c in result["cases"]), 2)
+        self.assertFalse(asyncio.run(watch.dispatch(result, self.key, time.time())))
+
+    def test_schedule_batch_stops_between_jobs_when_generation_changes(self):
+        self.schedule_cases(["High", "Urgent"])
+
+        async def stop(_):
+            fresh = self.load()
+            watch.config(fresh).pop("generation")
+            vault.save(fresh, self.key)
+
+        with patch.object(watch.asyncio, "sleep", side_effect=stop):
+            self.assertFalse(asyncio.run(watch.cycle(self.key, self.generation, drain=True)))
+        self.assertEqual([c["priority"] for c in self.load()["cases"] if c["work"]], ["Urgent"])
+
+    def test_schedule_batch_scopes_refresh_and_each_grant_is_checked(self):
+        s = self.load()
+        rows = [("app", str(i), str(i), "Title", "Summary", "High") for i in range(500)]
+        with patch.object(alerts, "binding", wraps=alerts.binding) as binding:
+            watch.add_queue(s, rows)
+            self.assertEqual(binding.call_count, 1)
+        q = watch.config(s)["queue"]
+        q[1]["pendingConsent"] = True
+        q[2]["spaceId"] = "another"
+        q[3]["scope"] = [["different model"]]
+        q[4]["principal"] = {"login": "revoked"}
+        with patch.object(alerts, "binding", wraps=alerts.binding) as binding:
+            report = watch.queue_metrics(s, time.time() - 60)
+            self.assertEqual(binding.call_count, 1)
+            self.assertEqual(report, dict(queued=500, suspended=4, oldestWait=0, queueOverdue=0))
+        s["model"] = "changed"
+        self.assertEqual(watch.queue_metrics(s, time.time())["suspended"], 500)
+        s["model"] = s["feeds"]["app"][1]
+        s["feeds"].clear()
+        self.assertFalse(list(watch.approved_entries(s, q)))
+
+    def test_schedule_batch_existing_case_wins_equal_deadline_then_waiting_record(self):
+        s = self.schedule_cases(["High"])
+        watch.add_queue(s, [("app", "new", "new", "Title", "Summary", "High")])
+        watch.config(s)["queue"][0]["received"] = s["cases"][0]["created"]
+        vault.save(s, self.key)
+        self.assertTrue(asyncio.run(watch.dispatch(s, self.key, time.time())))
+        self.assertEqual(len(s["cases"]), 1)
+        self.assertEqual(len(s["cases"][0]["work"]), 1)
+        self.assertTrue(asyncio.run(watch.dispatch(s, self.key, time.time())))
+        self.assertEqual(s["cases"][0]["alertKey"], "new")
+        self.assertFalse(watch.config(s)["queue"])
+
     def test_burst(self):
         for i in range(12):
             self.event(str(i))
