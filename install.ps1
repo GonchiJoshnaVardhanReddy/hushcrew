@@ -2,8 +2,8 @@
 & {
     $ErrorActionPreference = 'Stop'
     $ProgressPreference = 'SilentlyContinue'
-    $bundle = 'https://raw.githubusercontent.com/GonchiJoshnaVardhanReddy/hushcrew/2479b590959eff3a9c82eb0a6e673768c91b6f69/downloads/web/hushcrew-web.zip'
-    $checksum = '80152957799ee9e908de0e1eea5449b753b78e0de6a5d17926bb96162da3433f'
+    $bundle = 'https://raw.githubusercontent.com/GonchiJoshnaVardhanReddy/hushcrew/21d597876d2cdafde62d4c1edbcfb862a84b8416/downloads/web/hushcrew-web.zip'
+    $checksum = '8d12c50c7e25f4ea2083b4a3139c03c37148fa303fe851c4f7a77d858dace977'
     $arch = if ($env:PROCESSOR_ARCHITEW6432) { $env:PROCESSOR_ARCHITEW6432 } else { $env:PROCESSOR_ARCHITECTURE }
     switch ($arch) {
         'AMD64' { $platform = 'win-x64' }
