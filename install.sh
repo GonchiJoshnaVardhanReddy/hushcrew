@@ -2,8 +2,8 @@
 # Hushcrew Web by RahaSec. No superuser privileges or shell profile edits.
 set -eu
 umask 077
-bundle='https://raw.githubusercontent.com/GonchiJoshnaVardhanReddy/hushcrew/566d5aab65979c5ab61bee4fa8305322c435387d/downloads/web/hushcrew-web.zip'
-checksum='dc492782564b578406cc2ab5dd82eda5d352ed295009d6d40b7b0c0e6d7fd072'
+bundle='https://raw.githubusercontent.com/GonchiJoshnaVardhanReddy/hushcrew/65393393a3c8621e7928518fe38d0cad5eaab3ff/downloads/web/hushcrew-web.zip'
+checksum='8370914b473c7b9bdd45195437a4f99c0bedaef788c81e4ae8452ec8da515252'
 fail() { printf '%s\n' "$*" >&2; exit 1; }
 [ -n "$HOME" ] && [ "$HOME" != / ] || fail 'Use your regular user account.'
 case "$(uname -s):$(uname -m)" in
