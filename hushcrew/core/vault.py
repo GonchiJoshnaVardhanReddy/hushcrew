@@ -135,7 +135,8 @@ def load(key):
 
 
 def save(state, key):
-    from hushcrew.agents import note_index
+    from hushcrew.agents import lineage, note_index
+    lineage.prune(state)
     note_index.prune(state, now()[:10])
     prev = state["rev"]
     snapshot = dict(state, rev=prev+1, private=state["private"].copy())

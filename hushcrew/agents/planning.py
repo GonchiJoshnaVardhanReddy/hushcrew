@@ -2,7 +2,7 @@
 from hushcrew.core.domain import CLOSED, GROUPS, active, month, pick
 from hushcrew.agents import verification
 
-def plan(s,c):
+def plan(s,c, *, for_model=False):
     chief=active(s,"chief")
     specialist=pick(s["agents"],c["agent"])
     work=c["work"][-1] if c["work"] else None
@@ -31,7 +31,8 @@ def plan(s,c):
     if pending and next_step==steps[-1]:
         waiting={t["id"] for t in pending}
         first=next((t for t in pending if t.get("requires") not in waiting),None)
-        next_step=dict(title=first["title"],owner=first["owner"],done=False) if first else dict(
+        next_step=dict(title="Review outstanding to-dos" if for_model else first["title"],
+                       owner=first["owner"],done=False) if first else dict(
             title="Review outstanding to-dos",owner=c["owner"],done=False)
     return dict(steps=steps,next=None if decision else next_step,outstanding=len(pending),
                 version=c.get("evidenceVersion",0)+1)

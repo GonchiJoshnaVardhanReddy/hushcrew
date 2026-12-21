@@ -203,7 +203,7 @@ class SavedNotes(unittest.TestCase):
         agent, case = domain.pick(state["agents"], self.who), state["cases"][0]
         step = runtime.authorize(state, case, agent, "Brief")
         context, _, _ = runtime.begin(state, case, agent, "Brief", {})
-        context["toolResults"] = dict.fromkeys(step.reads, "ok")
+        context["toolResults"] = {name: runtime.tool_result(state, case, name) for name in step.reads}
         context["approvedNotes"] = ["Funding policy_6"]
         model_policy.validate_context(state, agent["role"], "cases", context, step)
         memory.memory_change(state, "forget", dict(id=self.who, lesson=agent["lessons"][6]["id"]))

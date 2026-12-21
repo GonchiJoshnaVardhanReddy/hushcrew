@@ -54,7 +54,9 @@ def stages(case):
 
 def require_peer(state, case, role):
     draft, peer, _ = stages(case)
+    from hushcrew.agents import lineage
     require(current(case, draft), "Prepare a new brief against the current evidence first.")
+    require(lineage.View(state).reusable(case, draft["run"], draft["author"]), lineage.STALE)
     author = pick(state["agents"], draft["author"])
     require(role in GROUPS[case["group"]] and role != author["role"] and not peer,
             "A different qualified role must make the first independent assessment.")
@@ -70,6 +72,8 @@ def comparison(state, case):
     draft, peer, handoff = stages(case)
     require(not handoff and pair_ready(state, case, draft, peer),
             "The chief needs two unchanged reviews of this evidence. Start a fresh review.")
+    from hushcrew.agents import lineage
+    lineage.View(state).parents(case, "Chief handoff", ())
     return dict(specialistBrief=draft["text"], secondOpinion=peer["text"])
 
 
@@ -94,9 +98,11 @@ def findings(record, passages):
     return items
 
 
-def status(state, case, runs):
+def status(state, case, runs, view=None):
     """Build an owner-only checklist. Never pass this projection back to the peer."""
     draft, peer, handoff = stages(case)
+    from hushcrew.agents import lineage
+    view = view or lineage.View(state)
     blockers, checks = [], []
     passages = intelligence.evidence(case)
     if not current(case, draft):
@@ -118,6 +124,10 @@ def status(state, case, runs):
                 or run.get("sourceKey") != source_key(case)):
             blockers.append(f"{label} is missing a valid run. Prepare a fresh review.")
             continue
+        if not view.reusable(case, item["run"], item["author"]):
+            if lineage.STALE not in blockers:
+                blockers.append(lineage.STALE)
+            continue
         if not item["grade"]:
             blockers.append(f"{label} needs your grade.")
         elif item["grade"]["verdict"] != "correct":
@@ -129,13 +139,14 @@ def status(state, case, runs):
             checks.extend(dict(row, stage=label) for row in rows)
     if any(not t["done"] for t in case.get("followups", ())):
         blockers.append("Finish the outstanding follow-ups.")
-    return dict(blockers=blockers, checks=checks,
+    return dict(blockers=blockers, checks=checks, staleMemory=lineage.STALE in blockers,
                 passages={ref: passages[ref] for row in checks for ref in row["refs"]})
 
 
 def owner_checks(state):
-    runs = {r["id"]: r for r in state.get("runs", [])}
-    return {case["id"]: status(state, case, runs) for case in state["cases"] if team_case(case)}
+    from hushcrew.agents import lineage
+    view = lineage.View(state)
+    return {case["id"]: status(state, case, view.runs, view) for case in state["cases"] if team_case(case)}
 
 
 def confirmation(state, case, data):

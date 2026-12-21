@@ -103,7 +103,7 @@ def propagate(state):
                 restricted.append(child)
     for case in cases.values():
         if standard(case):
-            case["related"] = [i for i in case.get("related", []) if i in cases and standard(cases[i])]
+            case["related"] = [i for i in case.get("related", []) if i in cases and shareable_source(cases[i])]
             continue
         case.update(sharing="Owner", related=[])
         case.pop("continuous", None)
@@ -178,7 +178,21 @@ def eligible_agent(state, agent, case):
 
 
 def rules_allowed(state, rule, target=None):
-    return bool(rule.get("sources")) and all(reusable(state, src["case"], target) for src in rule["sources"])
+    from hushcrew.agents import lineage
+    cases = {c["id"]: c for c in state["cases"]}
+    view = None
+    for src in rule.get("sources", ()):
+        case = cases.get(src["case"])
+        if (not case or src.get("version", 0) != case.get("evidenceVersion", 0)
+                or not reusable(state, src["case"], target)):
+            return False
+        refs = src.get("noteRefs", {})
+        if refs:
+            view = view or lineage.View(state)
+            if (not all(k.startswith("note/") for k in refs) or not view.valid(case, refs)
+                    or (target is not None and (target not in cases or not view.valid(cases[target], refs)))):
+                return False
+    return bool(rule.get("sources"))
 
 
 def export_case(state, data):

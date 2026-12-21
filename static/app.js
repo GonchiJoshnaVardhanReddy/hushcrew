@@ -119,7 +119,7 @@ function login() {
   const first=!state.exists;
   return launch(`<div class="eyebrow">${first?"Local workspace":"Private workspace"}</div>
     <h1>${state.restore?"Restore workspace":first?"Create your workspace":"Welcome back"}</h1>
-    <p>${state.restore?"Found restore.hcrew. Enter its original passphrase. Connections and monitoring will be off.":first?"Choose a passphrase to encrypt your cases and saved connections on this device.":"Enter your passphrase to open your local workspace."}</p>
+    <p>${state.restore?"Found restore.hcrew. Enter its original passphrase. Connections and monitoring will be off. Check restored memory in Settings before reuse.":first?"Choose a passphrase to encrypt your cases and saved connections on this device.":"Enter your passphrase to open your local workspace."}</p>
     ${state.location?`<p><strong>${safe(state.location.join(" / "))}</strong></p>`:""}
     ${state.teamDesk?"<p><strong>Team sign-in is open.</strong> Owner sign-in ends current employee sessions.</p>":""}
     <form data-form="unlock">
@@ -365,7 +365,12 @@ function settings(){
   <section class="card"><div class="bar"><h2>Security brief</h2>${btn("edit","Edit","Pencil")}</div><div class="pad">
   <strong>${safe(p.name)} · ${safe(p.job)} · ${safe(p.company)}</strong><p>${safe(p.business)}</p><h3>Current priority</h3><p>${safe(p.focus)}</p><h3>${safe(p.question)}</h3><p>${safe(p.detail)}</p></div></section>
   <section class="card"><div class="bar"><h2>Recovery</h2>${btn("backup","Create recovery copy")}</div>
-  <div class="pad">Monitoring keeps seven daily encrypted copies. Manual copies remain until removed. Store one off this device.</div></section>
+  <div class="pad">Monitoring keeps seven daily encrypted copies. Manual copies remain until removed. Store one off this device.
+  ${state.memoryRestoredAt?`<h3>Memory after restore</h3>
+    <p>Restored ${when(state.memoryRestoredAt)}. Check for later changes before approving notes, restoring procedures in Learning or reinstalling local skills.</p>
+    ${state.agents.filter(a=>a.lessons.some(n=>n.needsReview)).map(a=>`<div class="bar">
+      <span>${safe(a.name)} · ${a.lessons.filter(n=>n.needsReview).length} paused</span>
+      ${btn("memory","Review notes","","secondary",a.id)}</div>`).join("")||"<small>No restored notes waiting for review.</small>"}`:""}</div></section>
   <section class="card"><div class="bar"><h2>Monthly budget</h2>${btn("limits","Edit limits","SlidersHorizontal")}</div>
   <div class="pad"><progress class="budget" aria-label="Monthly requests used" value="${state.usage.runs}" max="${Math.max(1,state.limit)}"></progress><b>${state.usage.runs} of ${state.limit} model requests · ${state.usage.tokens.toLocaleString()} tokens reported</b>
   <p>API allowance · ${state.usage.allocatedCents||0} US cents reserved this month · ${state.allocation?.enabled?state.allocation.cents+" cent limit":"off"}</p>

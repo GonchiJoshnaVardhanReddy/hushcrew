@@ -86,8 +86,14 @@ def compact(agent, key, entry):
     digest = agent.setdefault("digests", {}).setdefault(key, {})
     digest.pop(entry["kind"], None)
     digest[entry["kind"]] = " ".join(entry["text"].split())[:180]
+    from hushcrew.agents.verification import digest as fingerprint
+    sources = agent.setdefault("excerptSources", {}).setdefault(key, {})
+    sources[entry["kind"]] = {k: entry.get(k) for k in ("kind", "run", "version", "at", "historyOnly")}
+    sources[entry["kind"]]["hash"] = fingerprint(digest[entry["kind"]])
     if len(digest) > 5:
-        del digest[next(iter(digest))]
+        oldest = next(iter(digest))
+        del digest[oldest]
+        sources.pop(oldest, None)
 
 
 def evidence(case):

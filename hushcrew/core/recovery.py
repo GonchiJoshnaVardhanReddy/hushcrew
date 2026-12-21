@@ -129,5 +129,7 @@ def restore(password):
         data=f.read(LIMIT+1)
     require(data.startswith(MAGIC) and len(data)<=LIMIT,"Invalid recovery copy.")
     state=offline(decode(data,vault.derive(password,data[len(MAGIC):len(MAGIC)+16])))
-    log(state,"Workspace restored","Guided mode. Review queued alerts and reconnect approved sources.")
+    from hushcrew.agents import lineage
+    lineage.isolate(state)
+    log(state,"Workspace restored","Guided mode. Recheck saved notes, procedures, local skills and queued alerts.")
     return vault.unlock(password,True,restored=state)

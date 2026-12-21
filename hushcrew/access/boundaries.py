@@ -62,7 +62,7 @@ def validate(state):
             require(job.get("spaceId") == scope and job.get("sourceCase") == case["id"]
                     and bool(job.get("scope")), DENIED)
     for agent in state["agents"]:
-        for kind in ("working", "digests"):
+        for kind in ("working", "digests", "excerptSources"):
             require(set(agent.get(kind, {})) <= cases, DENIED)
         for note in agent.get("lessons", ()):
             check(state, note)

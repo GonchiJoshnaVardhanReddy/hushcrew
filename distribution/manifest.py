@@ -14,6 +14,7 @@ WEB_MODULES = (
     "hushcrew/agents/academy.py",
     "hushcrew/agents/bridge.py",
     "hushcrew/agents/intelligence.py",
+    "hushcrew/agents/lineage.py",
     "hushcrew/agents/memory.py",
     "hushcrew/agents/note_index.py",
     "hushcrew/agents/planning.py",

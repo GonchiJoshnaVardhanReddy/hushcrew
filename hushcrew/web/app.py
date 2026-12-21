@@ -24,7 +24,7 @@ from hushcrew.integrations import alerts
 from hushcrew.agents import bridge
 from hushcrew.integrations import connectors
 from hushcrew.integrations import providers
-from hushcrew.agents import memory, note_index
+from hushcrew.agents import lineage, memory, note_index
 from hushcrew.agents import intelligence
 from hushcrew.agents import planning, runtime, verification
 from hushcrew.core import vault
@@ -275,9 +275,12 @@ async def route_case(s, key, data, *, feed=None, token=None):
 async def team_review(s,key,case):
     """Resume saved work for the same evidence, including a brief graded during a pause."""
     require(case["state"] not in CLOSED, "Reopen this case first.")
-    last, _, handoff = verification.stages(case)
+    last, peer, handoff = verification.stages(case)
     accepted = last and (last.get("grade") or {}).get("verdict") == "correct"
-    resume = accepted and case["state"] == "Ready" and verification.current(case, last)
+    view = lineage.View(s)
+    resume = (accepted and case["state"] == "Ready" and verification.current(case, last)
+              and all(view.reusable(case, row["run"], row["author"])
+                      for row in (last, peer, handoff) if row))
     require(not (resume and handoff), "This draft already has a team handoff.")
     payload = {"id":case["id"]}
     # Persist with the first reservation or completed step. A denied request changes nothing.
@@ -294,7 +297,7 @@ async def team_review(s,key,case):
     chief = active(s,"chief")
     text, run_id = await runtime.perform(s,key,case,chief,"Chief handoff",infer,
         extra=verification.comparison(s, case))
-    memory.remember(chief,case,"Team handoff",text)
+    memory.remember(chief,case,"Team handoff",text,run_id)
     case["messages"].append(verification.checkpoint(case, dict(
         id=uid(), author=chief["id"], handoff=last["id"], peer=peer["id"], text=text,
         method=memory.selected_model(s,chief) or "Guided handoff", grade=None, run=run_id, at=now())))
@@ -346,8 +349,8 @@ async def case_action(s,key,action,data):
         question = field(data,"question",800)
         text, run_id = await runtime.perform(s,key,case,target,"Case question",infer,
             extra={"question":question})
-        memory.remember(target,case,"Owner",question)
-        memory.remember(target,case,"Reply",text)
+        memory.remember(target,case,"Owner",question,run_id)
+        memory.remember(target,case,"Reply",text,run_id)
         case["messages"].append(dict(id=uid(),author=target["id"],question=question,
             text=text,method=memory.selected_model(s,target) or "Guided checklist",grade=None,run=run_id,at=now()))
         log(s, target["id"]+" responded", case["id"])
@@ -361,7 +364,7 @@ async def case_action(s,key,action,data):
         role = planning.peer_role(s, case, author)
         peer = active(s,role) or hire(s,role,"Second opinion requested by "+active(s,"chief")["name"])
         text, run_id = await runtime.perform(s,key,case,peer,"Second opinion",infer)
-        memory.remember(peer, case, "Second opinion",text)
+        memory.remember(peer, case, "Second opinion",text,run_id)
         case["opinions"].append(verification.checkpoint(case, dict(
             id=uid(), author=peer["id"], draft=latest["id"], sourceOnly=True, text=text,
             method=memory.selected_model(s,peer) or "Guided checklist", grade=None, run=run_id, at=now())))
@@ -388,13 +391,17 @@ async def case_action(s,key,action,data):
             case["owner"]=field(data,"owner",100)
             case["evidenceVersion"]=case.get("evidenceVersion",0)+1
             note_index.discard(s)
+            case["related"] = intelligence.related(s, case)
+            for other in s["cases"]:
+                if case["id"] in other.get("related", ()):
+                    other["related"] = intelligence.related(s, other)
             case["state"]="Assigned"
             log(s,"Evidence added",case["id"])
             if watch.enrolled(s,case):
                 return await watch.continuous_review(s,key,case)
         elif action=="draft":
             text, run_id = await runtime.perform(s,key,case,agent,"Brief",infer)
-            memory.remember(agent,case,"Brief",text)
+            memory.remember(agent,case,"Brief",text,run_id)
             case["work"].append(verification.checkpoint(case, dict(
                 id=uid(), at=now(), text=text, author=agent["id"], grade=None,
                 method=memory.selected_model(s,agent) or "Guided template", run=run_id)))

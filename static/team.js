@@ -59,7 +59,7 @@ function noteDialog(id, note=null) {
     <label>Optional expiry · start of day UTC<input name="expires" type="date" value="${safe(note?.expires)}"></label>
     <label class="check"><input type="checkbox" name="pinned" ${note?.pinned?"checked":""}>Prioritize this note</label>
     <small>This agent may send the note to the selected model when the scope matches. Keep sensitive case details in the case.</small>
-    ${note?"<small>Approval replaces this note for future reviews. Existing case records and working memory stay unchanged.</small>":""}
+    ${note?"<small>Approval replaces this note for future reviews. Replies and excerpts that relied on the old note leave working memory. Case history stays intact.</small>":""}
     ${send(note?"Approve revision":"Approve and save","Check")}</form>`);
 }
 
@@ -72,10 +72,11 @@ function memoryBody(a) {
     const id = a.id+"."+note.id;
     return `<section class="lesson">
       <small>${note.pinned?"Priority · ":""}${safe(note.scope)} · ${safe(note.source)}${source?" v"+safe((note.sourceVersion??0)+1):""} · ${when(note.at)}${note.expires?" · "+(expired?"Expired ":"Expires ")+safe(note.expires):""}</small>
+      ${note.needsReview?"<p><strong>Recall paused after restore</strong> · Check for later corrections or removal before approving this note.</p>":""}
       ${stale?"<p><strong>Recall paused</strong> · Source evidence changed. Review the latest evidence before approving this note again.</p>":""}
       <p class="pre">${safe(note.text)}</p>
       <div class="actions">
-        ${a.active?btn("editNote",stale||expired?"Review note":"Edit","Pencil","secondary",id):""}
+        ${a.active?btn("editNote",note.needsReview||stale||expired?"Review note":"Edit","Pencil","secondary",id):""}
         ${btn("forget","Remove","Trash2","bare",id)}
       </div>
     </section>`;
@@ -84,8 +85,8 @@ function memoryBody(a) {
     const c=workflowCase(id);
     if(!c) return "";
     return `<details class="trace"><summary>${caseNumber(c)} · ${safe(c.title)} (${items.length})</summary>
-      ${Object.entries(a.digests?.[id]||{}).map(([k,v])=>`<p class="pre"><small>Earlier · ${safe(k)}</small>${safe(v)}</p>`).join("")}
-      ${items.map(t=>`<p class="pre"><b>${safe(t.kind)}</b> · ${safe(t.text)}</p>`).join("")}
+      ${Object.entries(a.digests?.[id]||{}).map(([k,v])=>`<p class="pre"><small>Earlier · ${safe(k)} · Evidence v${safe((a.excerptSources?.[id]?.[k]?.version??0)+1)}</small>${safe(v)}</p>`).join("")}
+      ${items.map(t=>`<p class="pre"><b>${safe(t.kind)}</b> · ${t.historyOnly?"History only · ":""}${safe(t.text)}</p>`).join("")}
       ${btn("clearContext","Clear this context","RotateCcw","bare",a.id+"."+id)}
     </details>`;
   });
@@ -93,7 +94,7 @@ function memoryBody(a) {
     <p>Up to ${state.recall} approved notes per run, ranked by scope, priority, related terms and recency. Potentially conflicting pairs are withheld.</p>
     ${notes.join("")||'<p class="quiet">No approved notes yet.</p>'}
     <div class="memory-heading"><h3>Working memory</h3></div>
-    <p>Last ${state.window} entries per case, plus short excerpts of older entries. Clearing context leaves the original case records intact.</p>
+    <p>Last ${state.window} entries per case, plus short excerpts of older entries. A changed or withdrawn source removes dependent context. Clearing context keeps the original case records.</p>
     ${working.join("")||'<p class="quiet">No recent context.</p>'}
     ${a.memory.length?`<details class="trace"><summary>Previous release · archived feedback</summary><p>${a.memory.map(safe).join("<br>")}</p></details>`:""}
     <div class="actions">${btn("agent","Agent profile","ArrowLeft","bare",a.id)}</div>`;
@@ -149,7 +150,7 @@ function traceBody(r) {
     ${r.sourceOnly?"<p>Independent assessment · This reviewer received the current source without the specialist’s draft or agent memory.</p>":""}
     ${evidenceTrace(r,a)}<dl><dt>Identity</dt><dd>${r.identityVersion?"v"+r.identityVersion:"Earlier release"}</dd><dt>Source</dt><dd>${safe(r.model||"Local rules")}</dd>
       <dt>Model use</dt><dd>${r.calls} requests · ${r.tokens} reported tokens</dd>
-      <dt>Recall</dt><dd>${safe(r.retrieval||"Earlier run")}</dd><dt>Context</dt><dd>${r.working} recent entries · ${r.notes.length} approved notes</dd>
+      <dt>Recall</dt><dd>${safe(r.retrieval||"Earlier run")}</dd><dt>Context</dt><dd>${r.working} recent entries · ${r.excerptCount||0} excerpts · ${r.notes.length} approved notes${r.historyOnly?" · History only":""}</dd>
       <dt>Skills</dt><dd>${(r.skillPacks||[]).map(i=>safe(i.name)+" v"+i.version).join(", ")||"None"}</dd>
       <dt>Learned checks</dt><dd>${(r.procedures||[]).map(id=>{const v=state.rules.find(x=>x.id===id);return v?safe(v.name)+" v"+v.version:"Archived";}).join(", ")||"None"}</dd></dl>
     ${notes.length?`<details class="trace"><summary>Recalled notes</summary>${notes.map(t=>`<p>${safe(t)}</p>`).join("")}</details>`:""}
@@ -230,9 +231,10 @@ function workPanel(c) {
   const last=c.work.at(-1);
   const ready=!closed(c)&&(!last||last.grade);
   const hasHandoff=last&&c.messages.some(m=>m.handoff===last.id);
-  const resumeDraft=last&&(!last.grade||(last.grade.verdict==="correct"&&c.state==="Ready"&&last.checkpoint));
+  const staleReview=state.verification?.[c.id]?.staleMemory;
+  const resumeDraft=last&&!staleReview&&(!last.grade||(last.grade.verdict==="correct"&&c.state==="Ready"&&last.checkpoint));
   const canResume=resumeDraft&&c.opinions.some(o=>o.draft===last.id);
-  const teamButton = !closed(c)&&(!hasHandoff||!resumeDraft)?
+  const teamButton = !closed(c)&&(!staleReview||ready)&&(!hasHandoff||!resumeDraft)?
     `<div class="review-launch">
       ${c.watchJob?.scheduled?btn("cancelSchedule","Cancel scheduled review · "+when(c.watchJob.next*1000),"","secondary"):
         state.operations?.enabled&&!c.feed&&!last&&!c.watchJob&&c.decisions.length===1?btn("schedule","Schedule review","","secondary"):""}
@@ -243,7 +245,7 @@ function workPanel(c) {
     const peer=c.opinions.find(o=>o.draft===item.id);
     const handoff=c.messages.find(m=>m.handoff===item.id);
     const current=(item.evidenceVersion||0)===(c.evidenceVersion||0);
-    const askPeer=!closed(c)&&item===last&&!peer&&current;
+    const askPeer=!closed(c)&&item===last&&!peer&&current&&!staleReview;
     return `<div class="draft">${!current?badge("Earlier evidence"):""}${record(item,"work")}
       ${peer?`<div class="second"><h3>${peer.sourceOnly?"Independent review":"Second opinion"}</h3>${record(peer,"opinions")}</div>`:""}
       ${handoff?`<div class="second handoff"><h3>Chief’s handoff</h3>${record(handoff,"messages")}</div>`:""}

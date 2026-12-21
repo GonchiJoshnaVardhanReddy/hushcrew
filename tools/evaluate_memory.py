@@ -77,5 +77,64 @@ def measure(fn):
     return counts
 
 
+def lifecycle():
+    """Exercise real candidate filters with a fixed UTC day and synthetic note content."""
+    from unittest.mock import patch
+    from hushcrew.agents import intelligence, memory
+    from hushcrew.core import domain
+
+    totals = dict(checks=0, exact=0, abstentions=0, failures=[])
+    for group in GROUPS:
+        state = domain.initial()
+        agent = state["agents"][0]
+        scope = agent["spaceId"]
+        case = dict(id="current", spaceId=scope, group=group, title="Roster", notes="Receipt authorization",
+                    protection="Standard")
+        origin = dict(case, id="previous", evidenceVersion=3)
+        state["cases"] = [case, origin]
+        note = dict(id="confirmed", text="Receipt approval", scope="All workflows", source="SEC-001",
+                    spaceId=scope, sourceCase=origin["id"], sourceVersion=3, pinned=False)
+        unrelated = [dict(id=str(i), text=f"Warehouse item_{i}", scope="All workflows", spaceId=scope,
+                          source="Owner note", pinned=False) for i in range(10)]
+
+        def check(label, rows, expected):
+            agent["lessons"] = unrelated + rows
+            for mode, scores in [("terms", None), ("simulated scores", {n["id"]: 1.0 for n in rows})]:
+                picked = memory.recall(agent, case, scores=scores, state=state)
+                screened, _ = intelligence.screen(picked)
+                actual = [n["id"] for n in screened]
+                totals["checks"] += 1
+                totals["exact"] += int(expected == actual)
+                totals["abstentions"] += int(not expected and not actual)
+                if expected != actual:
+                    totals["failures"].append([group, label, mode])
+
+        with patch.object(memory, "now", return_value="2032-03-01T00:00:00+00:00"):
+            check("direct", [note], ["confirmed"])
+            check("missing", [], [])
+            check("valid tomorrow", [dict(note, expires="2032-03-02")], ["confirmed"])
+            check("expires today", [dict(note, pinned=True, expires="2032-03-01")], [])
+            check("stale revision", [dict(note, sourceVersion=2)], [])
+            check("correction", [dict(note, id="corrected", replaces="confirmed")], ["corrected"])
+            check("restored", [dict(note, needsReview=True)], [])
+            check("conflict", [dict(note, text="Retain receipt approval for 30 days"),
+                               dict(note, text="Retain receipt approval for 60 days", id="other")], [])
+            origin["sharing"] = "Owner"
+            check("permission withdrawn", [note], [])
+            origin["sharing"] = "Delegatable"
+            origin["spaceId"] = "another-workspace"
+            check("other workspace", [note], [])
+    return totals
+
+
 if __name__ == "__main__":
-    print(json.dumps({"0.2":measure(old),"c66a0ea":measure(previous),"current":measure(recall)},indent=2))
+    import argparse
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--check", action="store_true", help="Fail on an unexpected current retrieval set")
+    args = parser.parse_args()
+    current = measure(recall)
+    checks = lifecycle()
+    print(json.dumps({"0.2":measure(old), "c66a0ea":measure(previous), "current":current,
+                      "lifecycle":checks}, indent=2))
+    if args.check and (current["cases"] != current["exact_sets"] or checks["failures"]):
+        raise SystemExit("Memory evaluation failed")

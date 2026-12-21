@@ -228,7 +228,7 @@ def review(s, case, data):
     item["grade"] = dict(verdict=verdict, reason=note, at=now(), reviewer=s["profile"]["name"])
     agent["score"] += OUTCOMES[verdict]
     from hushcrew.agents.memory import remember
-    remember(agent,case,"Human feedback",verdict + " · " + note)
+    remember(agent,case,"Human feedback",verdict + " · " + note, item.get("run"))
     if kind == "work" and case["state"] not in CLOSED:
         case["state"] = "Ready" if verdict == "correct" else "Assigned"
     log(s, f"{agent['id']} · {OUTCOMES[verdict]:+d} points", case["id"])
@@ -249,6 +249,10 @@ def resolve(s, case, data):
             require(all(o["grade"] for o in case.get("opinions",[])), "Review the second opinion first.")
             if case["work"]:
                 draft, peer, _ = verification.stages(case)
+                from hushcrew.agents import lineage
+                view = lineage.View(s)
+                require(all(view.reusable(case, row["run"], row["author"])
+                            for row in (draft, peer) if row), lineage.STALE)
                 require(draft.get("evidenceVersion", 0) == case.get("evidenceVersion", 0)
                         and draft["grade"]["verdict"] == "correct"
                         and (not peer or peer["grade"]["verdict"] == "correct"),

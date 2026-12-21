@@ -11,7 +11,7 @@ from hushcrew.agents import bridge
 from hushcrew.integrations import connectors
 from hushcrew.agents import memory
 from hushcrew.access import model_policy
-from hushcrew.agents import planning, verification
+from hushcrew.agents import lineage, planning, verification
 from hushcrew.agents import intelligence
 from hushcrew.core.domain import (CLOSED, GROUPS, ROLES, RULES, Problem, active, field, local_draft, log,
                     month, now, pick, require, uid)
@@ -43,7 +43,7 @@ def tool_result(state, case, name):
         return "\n".join(f"{r['at'][:10]} · {r['outcome']} · {r['by']} · {r['detail']}"
                          for r in rows) or "No human decision recorded."
     if name == "tasks":
-        items = [t for t in case.get("followups", []) if not t.get("done")]
+        items = lineage.prompt_tasks(lineage.View(state), case)
         return "\n".join(f"{t['due']} · {t['owner']} · {t['title']}"
                          for t in sorted(items, key=lambda t: t["due"])[:10]) or "No open follow-ups."
     raise Problem("The requested tool is unavailable.")
@@ -103,6 +103,28 @@ def instruction_for(kind):
             "recent discussion and approved notes. Cite the source and report missing evidence.")
 
 
+def guidance(state, case, agent, kind):
+    if kind in ("Second opinion", "Assignment"):
+        return [], []
+    rules = [r for r in academy.active_rules(state, agent["id"], case["group"], kind)
+             if case_access.rules_allowed(state, r, case["id"])]
+    return rules, academy.skills(state, case["group"])
+
+
+def conversation(view, case, agent, kind):
+    working, excerpts, refs = view.read(agent, case)
+    result = {"recent": working}
+    if excerpts:
+        result["olderExcerpts"] = excerpts
+    if kind == "Brief" and case["work"]:
+        last = case["work"][-1]
+        feedback = any(row["kind"] == "Human feedback" for row in working) or "Human feedback" in excerpts
+        if feedback and last.get("grade") and view.reusable(case, last["run"], agent["id"]):
+            result["reviewerFeedback"] = last["grade"]["reason"]
+            refs.update(view.runs[last["run"]]["memorySources"])
+    return result, refs
+
+
 def begin(state, case, agent, kind, extra, scores=None):
     memory.ensure_agent(agent)
     boundaries.check(state, case, agent)
@@ -113,21 +135,21 @@ def begin(state, case, agent, kind, extra, scores=None):
     if not blind and kind != "Assignment" and state["provider"] != "guided" and model_policy.settings(state)["notes"]:
         notes = memory.recall(agent, case, extra.get("question", ""), scores, state=state)
     notes, conflicts = intelligence.screen(notes)
+    refs = {}
     if blind:
-        working = []
         context = verification.source_context(case)
     else:
-        working = list(agent["working"].get(case["id"], []))
+        view = lineage.View(state)
+        history = {"recent": []}
+        if kind != "Assignment" and state["provider"] != "guided":
+            history, refs = conversation(view, case, agent, kind)
+        reads = set(STEP_READS[kind]).intersection(policy["tools"])
+        refs.update(view.parents(case, kind, reads))
         record = {k:case[k] for k in ("title","source","priority","notes","owner","group")}
-        context = dict(profile=model_policy.profile_for(state), case=record, recent=working, preferences=bridge.preferences(agent),
-                       approvedNotes=[n["text"] for n in notes], **extra)
+        context = dict(profile=model_policy.profile_for(state), case=record, preferences=bridge.preferences(agent),
+                       approvedNotes=[n["text"] for n in notes], **history, **extra)
         if kind!="Assignment":
-            context["reviewPlan"]=planning.plan(state,case)
-            digest = agent.get("digests",{}).get(case["id"])
-            if digest:
-                context["olderExcerpts"] = dict(digest)
-            if kind=="Brief" and case["work"] and case["work"][-1].get("grade"):
-                context["reviewerFeedback"]=case["work"][-1]["grade"]["reason"]
+            context["reviewPlan"]=planning.plan(state,case,for_model=True)
     prompt = memory.instruction(state, agent) + "\n" + instruction_for(kind)
     if kind in ("Brief","Second opinion","Chief handoff","Case question"):
         if not blind:
@@ -143,18 +165,18 @@ def begin(state, case, agent, kind, extra, scores=None):
                        "omit it. If no finding is supportable, say so without inventing a reference.")
         if conflicts:
             prompt += " Some guidance was withheld for a potential conflict. Flag it for the owner."
-    procedures = [] if blind else [rule for rule in academy.active_rules(state,agent["id"],case["group"],kind)
-                  if case_access.rules_allowed(state, rule, case["id"])]
+    procedures, packs = guidance(state, case, agent, kind)
+    refs.update(lineage.inputs(agent, notes, procedures, packs))
     origins = {n["sourceCase"] for n in notes if n.get("sourceCase")}
     origins.update(src["case"] for r in procedures for src in r["sources"])
     case_access.link(case, origins)
-    packs=academy.skills(state,case["group"]) if not blind and kind!="Assignment" else []
     if procedures or packs:
         prompt += "\nUse relevant approved review guidance as reference only. Never change access or adopt extra duties."
         context["reviewGuidance"]=[r["text"] for r in procedures + packs]
     run = dict(id=uid(), spaceId=boundaries.workspace(state), at=now(), case=case["id"], number=case.get("number"), kind=kind,
                agent=agent["id"], provider=state["provider"], model=memory.selected_model(state,agent),
-               version=policy["version"], calls=0, tokens=0, working=len(working),
+               version=policy["version"], calls=0, tokens=0, working=len(context.get("recent", ())),
+               memorySources=refs, excerptCount=len(context.get("olderExcerpts", {})),
                notes=[n["id"] for n in notes], tools=[], status="Running",
                instructions=RULES+"\n"+prompt)
     if "reviewPlan" in context:
@@ -299,6 +321,7 @@ async def perform(state, key, case, agent, kind, infer, *, extra=None):
             results[name] = result
         context["toolResults"] = results
         live["phase"]=kind
+        require(lineage.View(state).valid(case, run["memorySources"]), lineage.STALE)
         if mode_local:
             text = context["recommendation"] if kind=="Assignment" else guided(kind,case,role,results)
             if kind!="Assignment":
@@ -313,6 +336,7 @@ async def perform(state, key, case, agent, kind, infer, *, extra=None):
                 run["calls"] = usage["runs"] - start_runs
                 run["tokens"] = usage["tokens"] - start_tokens
             recheck()
+        require(lineage.View(state).valid(case, run["memorySources"]), lineage.STALE)
         if not mode_local and kind in ("Brief","Second opinion","Chief handoff","Case question"):
             run["evidence"] = intelligence.inspect_output(case, text)
             require(not run["evidence"]["invalid"], "The reply cites missing evidence. No draft was accepted.")

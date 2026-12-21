@@ -23,6 +23,12 @@ for (const expr of ['register()','workload()','editRule(state.rules[1].id)','con
   run(expr);
   assert.ok(!/undefined|NaN/.test(dom['#panel'].innerHTML),expr);
 }
+const recovered=run('({...chief(),lessons:[{text:"private <img>",id:"n1",needsReview:true,scope:"Access review",at:new Date().toISOString()}]})');
+ctx.recovered=recovered;
+const paused=run('memoryBody(recovered)');
+assert.ok(paused.includes("Recall paused after restore")&&paused.includes("Review note")&&!paused.includes("private <img>"));
+assert.ok(run('state.memoryRestoredAt=new Date().toISOString(); settings()').includes("Memory after restore"));
+run('delete state.memoryRestoredAt');
 const example={checks:[{stage:"Brief",text:"Claim <script>",refs:["E1"],id:"abc.0"}],passages:{E1:"<img onerror=bad>"}};
 ctx.example=example;
 const checkRows=run("findingRows(example,true)");

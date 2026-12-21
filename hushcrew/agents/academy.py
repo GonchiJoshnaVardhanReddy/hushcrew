@@ -41,7 +41,7 @@ def prepare(s):
 def catalog(s):
     items = [dict(id=k, name=v[0], category=v[1], groups=v[2], text=v[3],
                   version=1, origin="hushcrew") for k,v in CATALOG.items()]
-    return items + s["customSkills"]
+    return items + s.get("customSkills", [])
 
 
 def market(s, action, data):
@@ -102,12 +102,18 @@ def propose(s, case, kind, item):
     author=pick(s["agents"],item["author"])
     if not s["curation"]["enabled"] or (run and run["kind"]=="Assignment" and run["provider"]=="guided") or verdict=="blocked" or not author["active"] or not run:
         return
+    if run.get("historyOnly") or run.get("evidenceVersion", 0) != case.get("evidenceVersion", 0):
+        return
     if run.get("procedures") and verdict!="error":
         return
     task=run["kind"]
     matches=[r for r in s["rules"] if (r["agent"],r["group"],r["kind"])==(author["id"],case["group"],task)]
-    source=dict(case=case["id"],number=case["number"],kind=kind,item=item["id"],at=grade["at"])
-    previous=next((r for r in reversed(matches) if r["state"]=="Pending" and r["trigger"]==verdict),None)
+    source=dict(case=case["id"],number=case["number"],kind=kind,item=item["id"],at=grade["at"],
+                version=case.get("evidenceVersion", 0),
+                noteRefs={k: v for k, v in run.get("memorySources", {}).items() if k.startswith("note/")})
+    from hushcrew.access import case_access
+    previous=next((r for r in reversed(matches) if r["state"]=="Pending" and r["trigger"]==verdict
+                   and not r.get("needsReview") and case_access.rules_allowed(s, r, case["id"])), None)
     if previous:
         previous["sources"].append(source)
         return
@@ -165,7 +171,7 @@ async def change(s,key,action,data,infer,*,reviewer=None):
     status=rule["state"]
     if action=="reflectRule":
         from hushcrew.access import case_access
-        require(case_access.rules_allowed(s, rule), case_access.DENIED)
+        require(not rule.get("needsReview") and case_access.rules_allowed(s, rule), case_access.DENIED)
         require(status=="Pending" and s["provider"]!="guided","Choose a connected model and a pending suggestion.")
         source=source_item(s,rule)
         prompt=("You are a defensive documentation editor. Distill one repeatable review check from the human "
@@ -193,6 +199,7 @@ async def change(s,key,action,data,infer,*,reviewer=None):
             require(status in ("Paused","Archived") and rule.get("text"),"Only a previously approved version can be restored.")
         for previous in active_rules(s,rule["agent"],rule["group"],rule["kind"]):
             previous["state"]="Archived"
+        rule.pop("needsReview", None)
         rule.update(state="Active",activated=now())
     log(s,"Procedure · "+rule["state"],f"{author['id']} · {rule['id']} v{rule['version']}")
 

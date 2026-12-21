@@ -145,17 +145,19 @@ def instruction(state, agent):
 
 
 def describe(state):
+    from hushcrew.agents import lineage
     prepare(state)
+    lineage.prune(state)
     return dict(catalog=academy.catalog(state),toolNames=TOOL_LABELS, eligibleTools=ELIGIBLE, formats=list(FORMATS),
                 prompts={agent["id"]: RULES + "\n" + instruction(state, agent)
                          for agent in state["agents"] if agent["active"]},
                 window=WINDOW, recall=RECALL)
 
 
-def remember(agent, case, kind, text):
+def remember(agent, case, kind, text, run=None):
     ensure_agent(agent)
     items = agent["working"].setdefault(case["id"], [])
-    items.append(dict(kind=kind, text=text[:800], at=now()))
+    items.append(dict(kind=kind, text=text[:800], at=now(), run=run, version=case.get("evidenceVersion", 0)))
     for entry in items[:-WINDOW]:
         intelligence.compact(agent, case["id"], entry)
     del items[:-WINDOW]
@@ -173,6 +175,7 @@ def memory_change(state, action, data):
         case = pick(state["cases"], data.get("case"))
         agent["working"].pop(case["id"], None)
         agent.get("digests",{}).pop(case["id"],None)
+        agent.get("excerptSources",{}).pop(case["id"],None)
         log(state, "Working memory cleared", agent["id"] + " · " + case["id"])
     else:
         require(agent["active"], "This appointment is retired.")
@@ -226,7 +229,7 @@ def keywords(content):
 def scoped_notes(agent, case):
     today = now()[:10]
     return [note for note in agent.get("lessons", ())
-            if (not note.get("expires") or note["expires"] > today)
+            if not note.get("needsReview") and (not note.get("expires") or note["expires"] > today)
             and note["scope"] in ("All workflows", case["group"])]
 
 

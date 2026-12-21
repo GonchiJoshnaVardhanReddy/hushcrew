@@ -139,11 +139,19 @@ def validate_context(state, role, purpose, ctx, step):
                         all(text in approved for text in ctx["approvedNotes"]), BAD_CONTEXT)
             require(type(ctx.get("olderExcerpts", {})) is dict and all(
                 isinstance(v, str) for v in ctx.get("olderExcerpts", {}).values()), BAD_CONTEXT)
-            require(ctx["recent"] == agent["working"].get(step.case, []), BAD_CONTEXT)
+            from hushcrew.agents import lineage
+            view = lineage.View(state)
+            history, _ = runtime.conversation(view, case, agent, step.kind)
+            require({k: ctx[k] for k in ("recent", "olderExcerpts", "reviewerFeedback") if k in ctx}
+                    == history, BAD_CONTEXT)
+            rules, skills = runtime.guidance(state, case, agent, step.kind)
+            require(ctx.get("reviewGuidance", []) == [r["text"] for r in rules + skills], BAD_CONTEXT)
+            if "tasks" in step.reads:
+                require(ctx["toolResults"]["tasks"] == runtime.tool_result(state, case, "tasks"), BAD_CONTEXT)
             for row in ctx["recent"]:
                 strings(row, {"at", "text", "kind"})
             from hushcrew.agents import planning
-            require(ctx["reviewPlan"] == planning.plan(state, case), BAD_CONTEXT)
+            require(ctx["reviewPlan"] == planning.plan(state, case, for_model=True), BAD_CONTEXT)
     else:
         require(step is None, BAD_CONTEXT)
         check_fields(ctx, FIELDS[purpose])
