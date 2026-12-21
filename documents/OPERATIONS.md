@@ -106,6 +106,8 @@ Agents prepare records. The owner acknowledges alerts, verifies facts, grades wo
 
 **Save first.** In Settings choose **Create recovery copy**. Hushcrew writes and decrypts a copy to verify it, then shows the file location. Copy that .hcrew file to a separate, access-controlled device. Keep the original passphrase separately. There is no passphrase reset. Keep your original folder and exported alert files until a recovery drill succeeds.
 
+**Check restored memory before reconnecting.** Open **Settings → Recovery** and review paused notes by agent. Compare them with the current records before approving or removing each one. Review archived procedures in Learning and disabled local skills in Marketplace. Check current case restrictions separately. A backup cannot tell you about later withdrawals. [What gets held](Agent-Engine.md#after-restoring-a-backup)
+
 **What survives.** Cases, notes, assignments, reviewer history, usage, role settings, memories and queued records are included. The copy omits directory links, employee accounts, invitations, saved connection credentials, live monitoring authorization, MCP connections and external files. Anything pasted into notes or evidence stays there. Treat the file as confidential. The copy uses AES-GCM with the existing workspace key and a fresh nonce. A restored vault uses a fresh salt. Use the same app version for recovery.
 
 1. Stop monitoring and any service on the original host. Quit the app. Choose a clean OS account or an empty workspace on a trusted device. Keep the original workspace intact.

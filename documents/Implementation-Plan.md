@@ -1,6 +1,6 @@
 # Hushcrew implementation plan
 
-**21 December 2026 · Web first · A complete · B and C implemented locally · D implemented for local team reviews · E in progress · Deployment checks open**
+**21 December 2026 · Web first · A complete · B and C implemented locally · D implemented for local team reviews · E implemented for local memory, evaluation open · Deployment checks open**
 
 [Printable plan including controls and tests](Hushcrew-Implementation-Plan.pdf) · [Current system](README.md) · [Trust boundaries](Prompt-Injection-Defense.md) · [Release checks](Verification-Plan.md)
 
@@ -16,7 +16,7 @@ The first useful outcome is an evidence-backed case draft that an analyst can ch
 | B · Implemented locally | Separate vaults, case levels, revocable sharing and signed identities | Test the real issuer, service boundaries and revocation. |
 | C · Implemented locally | Fixed workflows, provenance, confirmation and controlled output | Verify live staging routes and obtain independent review. |
 | D · Local team reviews | Run a bounded review with independent checks | Correct citations, no duplicate effects and an owner decision. |
-| E · In progress | Improve memory and establish evaluation | Correct updates, expiry, abstention and isolation. |
+| E · Local memory | Track derived context and isolate recovered notes | Test corrections and model accuracy on representative records. |
 | F · P1 | Improve skills, staffing and learning | Changes earn promotion on unseen cases. |
 | G · P1 | Route models and control spend | Comparable results and enforceable limits. |
 | H · P2 | Replay, measure and pilot | Independent review of results before expanding scope. |
@@ -124,9 +124,13 @@ Check that each reference exists, belongs to this case and supports the claim. K
 
 ### Delivered in the web app
 
-[Owner corrections and private keyword indexing](Agent-Engine.md#saved-notes-and-corrections) now cover evidence versions, access checks at retrieval and send time, note expiry and replacement, and index invalidation. The [tests](../tests/test_note_index.py) include reopening a vault and withholding outdated guidance. Prior replies and working excerpts remain independent records. A correction does not rewrite them.
+[Owner corrections and private keyword indexing](Agent-Engine.md#saved-notes-and-corrections) now cover evidence versions, access checks at retrieval and send time, note expiry and replacement, and index invalidation. The [tests](../tests/test_note_index.py) include reopening a vault and withholding outdated guidance. [Source tracking](Agent-Engine.md#which-replies-can-be-reused) now removes affected replies and excerpts from future prompts. A correction preserves the original case history.
 
-Further work includes end-to-end provenance for summaries, reconciliation of later revocations after restoring old backups, and a representative evaluation of connected models. These remain part of the phase exit criteria.
+[Recovery](Agent-Engine.md#after-restoring-a-backup) pauses saved notes for owner review, archives active procedures and disables custom skills. The recovery copy cannot identify revocations made after its creation. The owner must reconcile current case permissions before reusing evidence or enabling connections.
+
+**Local evaluation.** The 56 original retrieval checks and 140 lifecycle checks passed on synthetic data. Ten integration tests cover cross-session recall, corrections, expiry, stale task suggestions, procedure withdrawal, source permissions, owner decisions and recovery. These checks use simulated provider responses and scores.
+
+**Remaining validation.** Compare actual local embeddings with direct retrieval on representative cases. Measure supported answers, timeline accuracy and willingness to say “unknown” with approved providers. Test reconciliation against the branch’s real permissions and retention process. Hosted workspace isolation remains unverified.
 
 ### Read and repair
 

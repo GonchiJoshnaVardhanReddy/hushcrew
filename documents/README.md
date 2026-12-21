@@ -124,7 +124,7 @@ The table maps a change request to its first implementation file. The desktop an
 | Native UI | pages.py, widgets.py, ocean.py, models.py | Qt views, reusable controls and character rendering. Model providers live in providers.py. |
 | Web UI | static/app.js, team.js, harbor.js, glass.js, shift.ts | Screen navigation, chat, monitoring controls and the chief’s queue. |
 | Commands | app.py, domain.py, bridge.py | Validate requests, create cases, manage role appointments and handle chief chat. |
-| Review | planning.py, runtime.py, memory.py | Compute next steps, assemble prompts, select tools and recall notes. |
+| Review | planning.py, runtime.py, memory.py, lineage.py | Compute next steps, assemble prompts, select tools and recall notes. |
 | Intelligence | intelligence.py, providers.py, academy.py | Compare cases, check references, connect models and manage reviewed guidance. |
 | Integrations | alerts.py, connectors.py, handbook.py | Read exported alerts, browse MCP resources and run the bundled checklist. |
 | Operations | watch.py, notifications.py, signin.py | Queue work, supervise retries, send optional Slack summaries and resume on Windows. |
@@ -341,7 +341,7 @@ The one-line web installer includes the Rust scorer on [supported platforms](../
 
 ### How to change a memory
 
-Open the agent’s **Memory** view to add, edit or remove a note or clear working context. When evidence changes, use **Review note** to check the source before approving a revision. A case-linked note requires that agent’s participation. Past outputs, logs and existing recovery copies can still contain earlier information.
+Open the agent’s **Memory** view to add, edit or remove a note or clear working context. When evidence changes, use **Review note** to check the source before approving a revision. A case-linked note requires that agent’s participation. Past outputs, logs and existing recovery copies can still contain earlier information. [How source tracking works](Agent-Engine.md#which-replies-can-be-reused) explains which excerpts are removed. Restored notes stay paused until the owner reviews them in **Settings → Recovery**.
 
 > **Data handling**<br>
 > Context sent to a connected model may include selected memory and case content. Use sanitized records and choose a provider approved for the data.

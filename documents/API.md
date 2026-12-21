@@ -150,6 +150,10 @@ Role IDs are `chief`, `triage`, `analyst`, `lead`, `access`, `evidence`, `qualit
 | forget | Appointment `id` and `lesson` ID. Removes a private note. |
 | clearContext | Appointment `id` and `case` ID. Clears the working window and older extracts for the case. Approved notes stay in place. |
 
+Restored notes have `needsReview: true`. They remain unavailable for keywords, embeddings and prompts until the owner uses `reviseNote` or removes the note with `forget`. A revision always gets a fresh ID. `memoryRestoredAt` records the last restore time. `historyOnly` entries remain visible in the owner’s historical record.
+
+`run.memorySources` records direct and inherited source fingerprints. `run.excerptCount` counts older excerpts. The agent’s `excerptSources` maps case and kind to an evidence version, run ID and text fingerprint. These fields are server managed. `verification[caseId].staleMemory` blocks a team sign-off that would rely on a withdrawn source. Finish grading the pending brief, then start a new review.
+
 The model context is built on each run. Working entries are the last eight per case and appointment, each capped at 800 characters. When permitted, private recall selects at most four notes after scope and expiry checks. `capacity` summarizes eligible appointments, `record` summarizes case metadata, `history` returns up to four decisions, `dates` lists up to sixteen date-like strings, `tasks` lists up to ten open follow-ups and `checklist` invokes the bundled MCP handbook with the workflow name. Extracted date-like strings do not establish validity.
 
 ## Case commands

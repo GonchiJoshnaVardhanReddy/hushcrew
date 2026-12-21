@@ -136,7 +136,7 @@ For optional semantic recall, allow both notes and vector ranking in Model acces
 
 ### Saved notes and corrections
 
-Open **Security team → agent → Memory**. Choose **Edit** to correct a note, change its priority or renew its expiry. A corrected note gets a new ID and links to the previous ID. The original source stays attached. Removing or correcting a note affects future recall. It leaves prior case records, replies, working context and existing backups intact. Use **Clear this context** separately for an agent’s recent entries and older extracts.
+Open **Security team → agent → Memory**. Choose **Edit** to correct a note, change its priority or renew its expiry. A corrected note gets a new ID and links to the previous ID. The original source stays attached. Removing or correcting a note affects future recall. It removes dependent context from future prompts. Original case records, replies and existing backups remain available. Use **Clear this context** to remove all recent entries and older extracts for that appointment and case.
 
 For example, suppose an owner approves a note from SEC-014. A later amendment changes the evidence in SEC-014. The note now says **Recall paused**. The owner can choose **Review note**, compare it with the current evidence, and select **Approve revision**. The server checks participation and binds the replacement to the current evidence version. Older notes without version metadata count as version 1 in the interface. If the case already has newer evidence, these notes also need review.
 
@@ -157,6 +157,40 @@ flowchart TD
     K -->|Yes| L[Send up to four notes]
     K -->|No| M[Stop request]
 ```
+
+### Which replies can be reused?
+
+Suppose the specialist used a note about a 30-day deadline. The chief summarized that brief and an analyst asked a follow-up. If the owner corrects the deadline to 60 days, selecting the new note alone would leave the earlier answer in the conversation. Hushcrew checks the inputs behind each reply before using it again.
+
+```mermaid
+flowchart TD
+    A[New case question] --> B[Find recent entries and older excerpts]
+    B --> C{Same case, author and evidence?}
+    C -->|No| D[Keep original case history only]
+    C -->|Yes| E{Are all sources still usable?}
+    E -->|No| D
+    E -->|Yes| F[Build permitted context]
+    F --> G{Still valid after tool reads?}
+    G -->|No| H[Stop before model request]
+    G -->|Yes| I[Save reply and source links]
+    I --> J{Source later withdrawn?}
+    J -->|Yes| D
+    J -->|No| K[Eligible for a later question]
+```
+
+The [source checks](../hushcrew/agents/lineage.py) run in the application alongside workspace permissions. Rust continues to rank eligible text and vectors. Each run stores direct and inherited references to notes, approved procedures and skills. These include fingerprints so an earlier revision cannot pass as its replacement. Entries and older excerpts point back to a run and evidence version. The model sees the permitted text without the internal tracking fields.
+
+- A reply can inherit a note through another reply, a chief comparison or a suggested task. Removing the note stops those copies from returning to model context. Confirmed historical decisions and existing backups stay intact.
+- Stale generated task titles stay on the owner’s list. The model receives eligible titles through the permitted task read. The plan uses a generic next step for outstanding tasks.
+- Closing the case clears reusable working memory. An older release’s untracked conversation cannot be checked, so it stays out of new prompts. Grade the old brief and request a fresh one if verification is blocked.
+- The owner still controls evidence and manual notes. An independently pasted copy, a model provider’s retained data or a previously downloaded report cannot be recalled by this mechanism.
+
+### After restoring a backup
+
+An offline backup cannot reveal a later correction or revocation. Hushcrew starts in Guided mode and treats recovered notes as paused, even after a model reconnects. **Settings → Recovery** lists agents with notes to check. Compare each against current records, remove withdrawn notes and approve only current revisions. For a retired agent, remove obsolete notes and use the active appointment for any new guidance.
+
+Restoring drops reusable excerpts, keeps human feedback as history, archives active or paused procedures, and uninstalls owner-created skills. Review procedures in Learning and local skills in Marketplace before enabling them. Historical cases remain available to the owner. Separately reconcile current case restrictions, owner preferences and approvals with the authoritative records before reconnecting any provider or sharing evidence. Hushcrew cannot infer those later decisions from an old file.
+
 
 ### What the index stores
 
@@ -207,7 +241,9 @@ From the repository root, run `cargo fmt --check`, `cargo test --locked` and `ca
 
 ## Validation and limits
 
-Run `python -m tools.evaluate_memory` to compare selectors. The previous version matched 42 of 56 expected sets and the current version matched 56. The fixture repeats eight patterns across seven workflows. This measures a narrow set of retrieval rules. It does not establish general model accuracy, embedding quality or incident detection rates.
+Run `python -m tools.evaluate_memory --check` to compare selectors and fail on unexpected results. The previous version matched 42 of 56 expected sets and the current version matched 56. The fixture repeats eight patterns across seven workflows. This measures a narrow set of retrieval rules. It does not establish general model accuracy, embedding quality or incident detection rates.
+
+The added lifecycle checks repeat ten scenarios across seven workflows with keyword ranking and simulated similarity scores. All 140 matched, including 98 expected empty selections. The date checks use a fixed UTC boundary. [Integration tests](../tests/test_lineage.py) exercise actual encrypted saves, session restart, recovery and the provider request body with a simulated adapter. A real Ollama embedding comparison and representative human-scored cases remain open.
 
 Run `python -m unittest discover -s tests` for backend regression tests. Website checks use `npm test` and `python tests/check_browser.py` with browser dependencies installed. Provider mocks exercise error paths without live customer data.
 
