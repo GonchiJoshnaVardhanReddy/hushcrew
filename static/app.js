@@ -94,7 +94,7 @@ async function run(fn) {
   finally{el.removeAttribute("aria-busy"); clearTimeout(timer); document.body.classList.remove("pending"); busy=false;}
 }
 function dialog(title,body) {
-  panel.innerHTML=`<div class="dialog-head"><h2>${safe(title)}</h2><button class="icon" aria-label="Close" data-act="close">${icon("X")}</button></div><div class="dialog-body">${body}<p id="dialog-message" role="alert" hidden></p></div>`;
+  panel.innerHTML=`<div class="dialog-head"><h2 id="dialog-title">${safe(title)}</h2><button class="icon" aria-label="Close" data-act="close">${icon("X")}</button></div><div class="dialog-body">${body}<p id="dialog-message" role="alert" hidden></p></div>`;
   if(!panel.open) panel.showModal();
   panel.scrollTop=0;
   paint();

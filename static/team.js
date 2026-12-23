@@ -73,7 +73,9 @@ function memoryBody(a) {
     return `<section class="lesson">
       <small>${note.pinned?"Priority · ":""}${safe(note.scope)} · ${safe(note.source)}${source?" v"+safe((note.sourceVersion??0)+1):""} · ${when(note.at)}${note.expires?" · "+(expired?"Expired ":"Expires ")+safe(note.expires):""}</small>
       ${note.needsReview?"<p><strong>Recall paused after restore</strong> · Check for later corrections or removal before approving this note.</p>":""}
-      ${stale?"<p><strong>Recall paused</strong> · Source evidence changed. Review the latest evidence before approving this note again.</p>":""}
+      ${stale?"<p><strong>Recall paused</strong> · Source evidence changed or was withdrawn. Check whether the note is still permitted before approving again.</p>":""}
+      ${expired?"<p><strong>Recall paused · expired</strong> · Review the expiry before approving again.</p>":""}
+      ${!note.needsReview&&!stale&&!expired?"<p><strong>Approved for recall</strong> · Still subject to current scope and permissions.</p>":""}
       <p class="pre">${safe(note.text)}</p>
       <div class="actions">
         ${a.active?btn("editNote",note.needsReview||stale||expired?"Review note":"Edit","Pencil","secondary",id):""}
@@ -165,7 +167,7 @@ function traceBody(r) {
 
 function caseNavigation(c) {
   const tabs=[["brief","Briefs"],["discussion","Case room"],["followups","Follow-ups"],["trace","Run history"]];
-  return `<div class="case-tabs">${tabs.map(([k,label])=>btn("caseTab",label,"",k===caseTab?"tab chosen":"tab",k)).join("")}</div>`;
+  return `<div class="case-tabs" role="group" aria-label="Case sections">${tabs.map(([k,label])=>`<button type="button" class="${k===caseTab?"tab chosen":"tab"}" data-act="caseTab" data-id="${k}" aria-pressed="${k===caseTab}">${safe(label)}</button>`).join("")}</div>`;
 }
 
 function caseRoom(c){
@@ -203,13 +205,16 @@ function verificationCard(c) {
   const report = state.verification?.[c.id];
   if(!report || closed(c)) return "";
   const {blockers, checks} = report;
-  const held = c.watchJob?.held && c.watchJob.holdReason;
+  const held = c.watchJob?.held;
+  const heldReason = c.watchJob?.holdReason || "This review is paused. Check the queued record before continuing.";
+  const blocked = held || blockers.length > 0;
   return `<section class="card review-checks">
     <div class="bar"><h2>Verification</h2><small>Evidence v${(c.evidenceVersion||0)+1}</small></div>
     <div class="pad">
-      ${held?`<p role="status">${safe(held)}</p>`:""}
-      ${blockers.length?`<ul>${blockers.map(line=>`<li>${safe(line)}</li>`).join("")}</ul>`:
-        `<p>Ready for your decision. ${checks.length?"Compare each finding with its cited evidence before verification.":"Check the original evidence before signing."}</p>`}
+      <p role="status"><strong>${blocked?"Verification blocked":"Human review pending"}</strong></p>
+      ${held?`<p>${safe(heldReason)}</p>`:""}
+      ${blockers.length?`<ul>${blockers.map(line=>`<li>${safe(line)}</li>`).join("")}</ul>`:""}
+      ${!blocked?`<p>Ready for your decision. ${checks.length?"Compare each finding with its cited evidence before verification.":"Check the original evidence before signing."}</p>`:""}
       ${checks.length?`<details class="trace"><summary>Compare findings with evidence (${checks.length})</summary>
         ${findingRows(report, false)}</details>`:""}
     </div>
