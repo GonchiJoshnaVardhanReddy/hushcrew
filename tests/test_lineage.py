@@ -125,6 +125,23 @@ class MemoryLifecycle(unittest.TestCase):
         for marker in ["Edited", "Foreign", "Legacy"]:
             self.assertNotIn(marker, str((rows, excerpts)))
 
+    def test_projection_rejects_foreign_case_even_for_runless_assignment(self):
+        # Mixed partitions normally fail vault validation. The projection must
+        # independently withhold assignment text if passed a foreign case.
+        state = vault.load(self.key)
+        agent = domain.pick(state["agents"], self.who)
+        case = domain.pick(state["cases"], self.cid)
+        marker = "Fictional private assignment"
+        agent.setdefault("working", {})[self.cid] = [
+            dict(kind="Assignment", text=marker, at="2026-12-21", run=None,
+                 version=case.get("evidenceVersion", 0))]
+        rows, _, _ = lineage.View(state).read(agent, case)
+        self.assertIn(marker, str(rows))
+        foreign = dict(case, spaceId="foreign-workspace")
+        rows, excerpts, refs = lineage.View(state).read(agent, foreign, prune=True)
+        self.assertEqual((rows, excerpts, refs), ([], {}, {}))
+        self.assertIn(marker, str(agent["working"][self.cid]))
+
     def test_note_used_by_specialist_protects_chief_and_verification(self):
         note = self.note()
         replies = [("Old draft [E1]", 1), ("Independent [E1]", 1), ("Old comparison [E1]", 1)]

@@ -76,6 +76,8 @@ class View:
 
     def read(self, agent, case, *, prune=False):
         """Return only the original model fields. Never send identifiers or dependency stamps."""
+        if case.get("spaceId") != self.scope or agent.get("spaceId") != self.scope:
+            return [], {}, {}
         key = case["id"]
         refs = {}
         recent, excerpts = [], {}
