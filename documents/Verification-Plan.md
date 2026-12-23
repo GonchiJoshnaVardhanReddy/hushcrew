@@ -43,6 +43,18 @@ Use synthetic cases, two isolated branches, fake providers and recording connect
 
 Extend `tests/test_workspace.py`, `tests/test_connections.py`, `tests/test_watch.py`, `tests/test_voyage.py` and browser tests. Add focused policy and migration tests plus repeatable case fixtures. Preserve smoke checks for the shared engine. Guided templates cannot establish model quality.
 
+### Phase H: Independent defensive release evidence and rollback rehearsal
+
+**Status: pending.** Green CI is a regression result, not a signed release decision. Use a disposable local workspace with fictional records and fake providers; disable live connectors, schedules and external deliveries. Preserve human-only review and manual staffing. Never use customer data or live targets in this rehearsal.
+
+**H1 — Stop and restore.** Seed two unrelated fictional workspaces with a pending and a completed defensive review and a revoked permission. Record baseline case identifiers, decisions and the approved access matrix. Verify that pending review stays held after restart and permission revocation is respected. Restore a pre-revocation test backup into an isolated workspace; restored permissions must remain inactive until the owner reconciles them against the current approved matrix. Verify the absence of foreign case information or external deliveries. Record exceptions and keep work paused if reconciliation fails.
+
+**H2 — Independent record review.** Retain redacted fixture inputs, fixture version, application and policy revisions, approval decisions and observed record counts. An independent reviewer checks case isolation, evidence references, approval history and unresolved discrepancies against the expected fixture outcomes. Missing records or unsupported claims stay unresolved; a successful test is not an approval to act.
+
+**Release gate.** Record candidate commit, package identity, CI links and actual runner OS, each required A–H outcome (pass/fail/not run), unresolved limits, rollback target, and dated independent human and owner decisions. Never record credentials or raw private evidence. A simulated, skipped or unrun check does not satisfy a live-deployment gate. Failed gates, unauthorized effects or unexplained discrepancies block acceptance. A supervised pilot remains read-only until explicitly approved.
+
+At `5f7ea4c9`, the installer and Rust workflows passed seven jobs (Windows Server 2022, Ubuntu 24.04, macOS 15). Full extension tests and queue replay were Linux-only. Native Windows 11, connected-model answer quality, independent sign-off and supervised pilot remain unverified. Evidence: [installer checks](https://github.com/GonchiJoshnaVardhanReddy/hushcrew/actions/runs/50727049921), [Rust checks](https://github.com/GonchiJoshnaVardhanReddy/hushcrew/actions/runs/50727049976).
+
 ## 15. Measure value and decide when to stop
 
 **Pilot design.** Start with one approved branch. Compare a human-only review, a human checking a single draft and a human receiving a draft with independent review on uncertain cases. Keep the same evidence and deadlines. Split by incident and date so variations of one case never enter both development and evaluation.
