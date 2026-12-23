@@ -165,6 +165,7 @@ def curate(s):
 
 
 async def change(s,key,action,data,infer,*,reviewer=None):
+    require(action in LEARNING_ACTIONS, "Choose an available learning action.")
     rule=pick(s["rules"],data.get("id"))
     author=pick(s["agents"],rule["agent"])
     require(author["active"],"This appointment has retired.")
@@ -192,14 +193,25 @@ async def change(s,key,action,data,infer,*,reviewer=None):
         require(status=="Active","Activate a procedure before pinning.")
         rule["pinned"]=not rule["pinned"]
     else:
+        from hushcrew.access import case_access
+        require(case_access.rules_allowed(s, rule), case_access.DENIED)
+        actor = reviewer or s["profile"]["name"]
+        stamp = now()
         if action=="approveRule":
             require(status=="Pending","Only pending suggestions can be approved.")
-            rule.update(text=field(data,"text",450),approvedBy=reviewer or s["profile"]["name"],approvedAt=now())
+            require(not (reviewer and rule.get("needsReview")), "The owner must reconcile this recovered suggestion.")
+            rule.update(text=field(data,"text",450),approvedBy=actor,approvedAt=stamp)
         else:
-            require(status in ("Paused","Archived") and rule.get("text"),"Only a previously approved version can be restored.")
+            require(reviewer is None, "Only the owner can restore a procedure.")
+            require(status in ("Paused","Archived") and rule.get("text")
+                    and rule.get("approvedBy") and rule.get("approvedAt"),
+                    "Only a previously approved version can be restored.")
+        superseded = []
         for previous in active_rules(s,rule["agent"],rule["group"],rule["kind"]):
             previous["state"]="Archived"
+            superseded.append(previous["id"])
         rule.pop("needsReview", None)
-        rule.update(state="Active",activated=now())
+        rule.update(state="Active",activated=stamp)
+        log(s, "Procedure authorization", f"{rule['id']} v{rule['version']} · {action} · {actor} · supersedes {','.join(superseded) or 'none'}")
     log(s,"Procedure · "+rule["state"],f"{author['id']} · {rule['id']} v{rule['version']}")
 

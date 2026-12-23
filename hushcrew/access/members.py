@@ -6,7 +6,7 @@ import secrets
 import time
 
 from hushcrew.agents import academy
-from hushcrew.access import boundaries
+from hushcrew.access import boundaries, case_access
 from hushcrew.integrations import notifications
 from hushcrew.access import staff_directory as directory
 from hushcrew.core.domain import field, log, now, pick, require, uid
@@ -56,7 +56,8 @@ def assignment(state, role, target):
         version = row.get("evidenceVersion", 0)
     elif role == "learning":
         rule = next((r for r in state["rules"] if r["id"] == target and r["state"] == "Pending"), None)
-        if not rule or not pick(state["agents"], rule["agent"])["active"]:
+        if (not rule or rule.get("needsReview") or not pick(state["agents"], rule["agent"])["active"]
+                or not case_access.rules_allowed(state, rule)):
             return None, None
         blocked = {c["id"] for c in state["cases"] if not boundaries.can_delegate(c)}
         if any(r["case"] in blocked for r in rule["sources"]):
