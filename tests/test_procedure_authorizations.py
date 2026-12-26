@@ -3,7 +3,7 @@ import asyncio
 from copy import deepcopy
 import unittest
 
-from hushcrew.access import members
+from hushcrew.access import boundaries, case_access, members
 from hushcrew.agents import academy
 from hushcrew.core.domain import Problem
 
@@ -16,9 +16,21 @@ class ProcedureAuthorizations(unittest.TestCase):
         pending = dict(id="pending", agent="analyst", group="Access review", kind="Draft",
                        state="Pending", version=2, name="Review", proposal="Cite decision",
                        origin="Local review", sources=[dict(case="record", version=1)])
-        self.state = dict(profile={"name": "Owner"}, agents=[dict(id="analyst", active=True)],
+        self.state = dict(boundary=boundaries.identity(), profile={"name": "Owner"}, agents=[dict(id="analyst", active=True)],
                           cases=[dict(id="record", evidenceVersion=1, protection="Standard",
                                       sharing="Team")], rules=[prior, pending], log=[])
+        for row in [*self.state["agents"], *self.state["cases"], prior, pending]:
+            row["spaceId"] = self.state["boundary"]["workspace"]
+
+    def test_foreign_source_rule_or_target_cannot_authorize_reuse(self):
+        rule = self.state["rules"][1]
+        self.assertTrue(case_access.rules_allowed(self.state, rule, "record"))
+        self.assertFalse(case_access.rules_allowed(self.state, rule, "unlisted"))
+        self.assertFalse(case_access.rules_allowed(self.state, dict(rule, spaceId="foreign")))
+        del self.state["cases"][0]["spaceId"]
+        self.assertFalse(case_access.rules_allowed(self.state, rule, "record"))
+        with self.assertRaises(Problem):
+            self.change("approveRule")
 
     def change(self, action, id="pending", reviewer=None):
         return asyncio.run(academy.change(self.state, None, action,

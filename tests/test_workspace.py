@@ -202,8 +202,9 @@ class Workspace(unittest.TestCase):
         self.assertEqual(app.memory.recall(a,self.state["cases"][0],"Quarterly inventory"),[])
         old=dict(self.state["cases"][0],title="Missing approval forms")
         newer=dict(old,id="another",title="Missing approval forms again")
-        self.assertEqual(app.intelligence.related({"cases":[old]},newer),[case])
-        self.assertFalse(app.intelligence.related({"cases":[old]},dict(newer,source="Other")))
+        scoped = dict(self.state, cases=[old])
+        self.assertEqual(app.intelligence.related(scoped,newer),[case])
+        self.assertFalse(app.intelligence.related(scoped,dict(newer,source="Other")))
 
     def test_unlock_restore_and_origin(self):
         case=self.create()

@@ -68,6 +68,13 @@ class LocalRecall(unittest.IsolatedAsyncioTestCase):
             dict(id="ok", text="Consent required", scope="All workflows", pinned=False),
             dict(id="other", text="Consent required", scope="AI security", pinned=True)])
         case = dict(title="Consent", group="Access review", notes="Pending")
+        state = domain.initial()
+        state.update(provider="ollama")
+        scope = state["boundary"]["workspace"]
+        agent.update(active=True, spaceId=scope)
+        case.update(id="fixture", spaceId=scope, protection="Standard")
+        for note in agent["lessons"]:
+            note.update(source="Owner note", spaceId=scope)
         responses = iter([b'{"embeddings":[[1],[0]]}', b"x"*65, b'{"embeddings":[[1],[1]]}'])
 
         def respond(request):
@@ -80,6 +87,6 @@ class LocalRecall(unittest.IsolatedAsyncioTestCase):
                 patch("hushcrew.integrations.providers.client", side_effect=lambda: httpx.AsyncClient(
                     transport=httpx.MockTransport(respond))):
             for expected in (None, None, {"ok": 1.0}):
-                scores = await memory.embedding_scores(dict(provider="ollama"), agent, case, "")
+                scores = await memory.embedding_scores(state, agent, case, "")
                 self.assertEqual(scores, expected)
                 self.assertEqual([n["id"] for n in memory.recall(agent, case, scores=scores)], ["ok"])

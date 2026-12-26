@@ -115,15 +115,18 @@ def inspect_output(case, text):
 
 def related(state, case):
     """Suggest existing cases by shared source and subject. Never merge or copy evidence."""
+    from hushcrew.access import boundaries
+    boundaries.check(state, case)
     if not case_access.standard(case):
         return []
     feed = case.get("feed")
     source = case["source"].strip().casefold() if not feed else None
     matching = (c for c in state["cases"]
-                if c["id"] != case["id"] and c["group"] == case["group"]
+                if c.get("spaceId") == case["spaceId"] and case_access.shareable_source(c)
+                and c["id"] != case["id"] and c["group"] == case["group"]
                 and (c.get("feed") == feed if feed else c["source"].strip().casefold() == source))
     # Preserve the 500-case scan limit. Filter before passing any title to a scorer.
-    candidates = [c for c in islice(matching, 500) if case_access.shareable_source(c)]
+    candidates = list(islice(matching, 500))
     links = []
     scores = lexical_scores(case["title"], [c["title"] for c in candidates])
     for other, (common, score) in zip(candidates, scores, strict=True):

@@ -305,12 +305,9 @@ async def embedding_scores(state,agent,case,question):
         return None
 
     def candidates_now():
-        if "boundary" in state:
-            if not case_access.allows(case, "ollama"):
-                return []
-            eligible = case_access.eligible_agent(state, agent, case)
-        else:
-            eligible = agent
+        if not case_access.allows(case, "ollama"):
+            return []
+        eligible = case_access.eligible_agent(state, agent, case)
         return scoped_notes(eligible, case)[-64:]
 
     if not candidates_now():

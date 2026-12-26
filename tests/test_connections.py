@@ -32,6 +32,38 @@ class SplitReply(httpx.AsyncByteStream):
 
 
 class Connections(unittest.IsolatedAsyncioTestCase):
+    @staticmethod
+    def local_state(agent, case):
+        state = domain.initial()
+        state.update(provider="ollama")
+        scope = state["boundary"]["workspace"]
+        agent.update(active=True, spaceId=scope)
+        case.update(id="fixture", spaceId=scope, protection="Standard")
+        for note in agent["lessons"]:
+            note.update(source="Owner note", spaceId=scope)
+        return state
+
+    async def test_embedding_requires_workspace_before_discovery_and_after_refresh(self):
+        import os
+        from hushcrew.agents import memory
+        agent = dict(lessons=[dict(id="n", text="Private", scope="All workflows")])
+        case = dict(title="Record", group="Access review", notes="Sample")
+        state = self.local_state(agent, case)
+        async def change(*args):
+            agent["lessons"][0]["spaceId"] = "foreign"
+            return [{"id":"local"}]
+        with patch.dict(os.environ,HUSHCREW_LOCAL_EMBEDDINGS="local"), patch(
+                "hushcrew.integrations.providers.models",side_effect=change) as models, patch(
+                "hushcrew.integrations.providers.client") as client:
+            with self.assertRaises(domain.Problem):
+                await memory.embedding_scores(dict(provider="ollama"), agent, case, "")
+            with self.assertRaises(domain.Problem):
+                await memory.embedding_scores(state, agent, dict(case, spaceId="other"), "")
+            models.assert_not_called()
+            self.assertIsNone(await memory.embedding_scores(state, agent, case, ""))
+            models.assert_awaited_once()
+            client.assert_not_called()
+
     async def test_plan_exchange_refresh_catalog_and_inference(self):
         s=domain.initial()
         s.update(provider="plan",model="sample")
@@ -76,6 +108,7 @@ class Connections(unittest.IsolatedAsyncioTestCase):
             dict(id="x",text="Unrelated private note",scope="AI security",pinned=True),
             dict(id="y",text="Old note",scope="All workflows",expires="2001-01-01",pinned=True)])
         case=dict(title="Consent",group="Access review",notes="Pending")
+        state=self.local_state(agent,case)
         calls=[]
         def respond(request):
             self.assertEqual(request.url.host,"127.0.0.1")
@@ -88,11 +121,11 @@ class Connections(unittest.IsolatedAsyncioTestCase):
                 "hushcrew.integrations.providers.client",side_effect=lambda:httpx.AsyncClient(transport=httpx.MockTransport(respond))):
             self.assertIsNone(await memory.embedding_scores(dict(provider="api"),agent,case,""))
             self.assertFalse(calls)
-            scores=await memory.embedding_scores(dict(provider="ollama"),agent,case,"")
+            scores=await memory.embedding_scores(state,agent,case,"")
             self.assertEqual([row["id"] for row in memory.recall(agent,case,scores=scores)],["n"])
             self.assertEqual(calls,["/api/tags","/api/embed"])
             with patch("hushcrew.integrations.providers.models",return_value=[]):
-                self.assertIsNone(await memory.embedding_scores(dict(provider="ollama"),agent,case,""))
+                self.assertIsNone(await memory.embedding_scores(state,agent,case,""))
 
     async def test_embedding_failure_falls_back_to_terms(self):
         from hushcrew.agents import memory
@@ -100,11 +133,12 @@ class Connections(unittest.IsolatedAsyncioTestCase):
         agent=dict(role="access",lessons=[
             dict(id="n",text="Consent required",scope="All workflows",pinned=False)])
         case=dict(title="Consent",group="Access review",notes="Pending")
+        state=self.local_state(agent,case)
         for failure in (domain.Problem("Unavailable"),httpx.ConnectError("Offline"),TimeoutError()):
             with self.subTest(failure=type(failure).__name__),patch.dict(
                     os.environ,HUSHCREW_LOCAL_EMBEDDINGS="local-test"),patch(
                     "hushcrew.integrations.providers.models",side_effect=failure):
-                scores=await memory.embedding_scores(dict(provider="ollama"),agent,case,"")
+                scores=await memory.embedding_scores(state,agent,case,"")
                 self.assertIsNone(scores)
                 self.assertEqual([n["id"] for n in memory.recall(agent,case,scores=scores)],["n"])
 
@@ -188,7 +222,8 @@ class Connections(unittest.IsolatedAsyncioTestCase):
         import os
         agent = dict(lessons=[dict(id="n", text="Private", scope="All workflows")])
         case = dict(title="Record",group="Access review",notes="Sample")
-        state = dict(provider="ollama",modelAccess=dict(model_policy.DEFAULT,embeddings=False))
+        state = self.local_state(agent,case)
+        state["modelAccess"] = dict(model_policy.DEFAULT,embeddings=False)
         async def change(*args):
             state["modelAccess"]["notes"] = False
             return [{"id":"local"}]

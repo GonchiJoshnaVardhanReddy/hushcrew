@@ -9,6 +9,7 @@ from unittest.mock import patch
 import httpx
 from httpx_sse import EventSource
 
+from hushcrew.access import boundaries
 from hushcrew.agents import intelligence, memory, note_index
 from hushcrew.integrations import connectors, mcp_stream
 from hushcrew.operations import watch
@@ -101,7 +102,8 @@ def main():
         raise SystemExit("Install ./rust/recall in this environment first.")
     benchmark_events()
     benchmark_index()
-    case = dict(id="current", group="Access review", title="Missing supplier approval",
+    boundary = boundaries.identity()
+    case = dict(id="current", spaceId=boundary["workspace"], group="Access review", title="Missing supplier approval",
                 notes="Check whether the supervisor signed the retention exception.", source="Forms",
                 protection="Standard")
     agent = dict(role="access", lessons=[])
@@ -114,7 +116,7 @@ def main():
         ]
         compare(f"Recall {size} note(s)", lambda: memory.recall(agent, case),
                 intelligence, "_lexicon", 150)
-    state = dict(cases=[dict(case, id=str(i), title=f"Staff review for project {i}")
+    state = dict(boundary=boundary, cases=[dict(case, id=str(i), title=f"Staff review for project {i}")
                         for i in range(500)])
     compare("Compare 500 case titles", lambda: intelligence.related(state, case),
             intelligence, "_lexicon", 30)

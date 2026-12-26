@@ -5,6 +5,7 @@ import unittest
 from types import SimpleNamespace as Obj
 from unittest.mock import AsyncMock, Mock, patch
 
+from hushcrew.access import boundaries
 from hushcrew.agents import intelligence, memory
 from hushcrew.core.domain import Problem
 from hushcrew.integrations import connectors
@@ -112,15 +113,22 @@ class MatchTests(unittest.TestCase):
         self.assertEqual([n["id"] for n in chosen], ["signature", "authorization", "unrelated"])
 
     def test_titles_are_filtered_before_matching_and_results_are_capped(self):
-        case = dict(id="new", group="Access review", title="Vendor approval",
+        boundary = boundaries.identity()
+        case = dict(id="new", spaceId=boundary["workspace"], group="Access review", title="Vendor approval",
                     source="Register", protection="Standard")
-        state = {"cases": [dict(case, id="x", title="hidden", protection="Sealed"),
+        state = {"boundary": boundary, "cases": [dict(case, id="x", title="hidden", protection="Sealed"),
+                           dict(case, id="foreign", title="Other vault", spaceId="different"),
+                           {k: v for k, v in dict(case, id="unknown").items() if k != "spaceId"},
                            dict(case, id="y", title="private", sharing="Owner"),
                            dict(case, id="z", source="another"),
                            *[dict(case, id=str(i), title="Supplier consent") for i in range(4)]]}
         native = Mock()
         native.scores.side_effect = baseline
         with patch.object(intelligence, "_lexicon", native):
+            with self.assertRaises(Problem):
+                intelligence.related(state, dict(case, spaceId="different"))
+            with self.assertRaises(Problem):
+                intelligence.related({"cases": state["cases"]}, case)
             self.assertEqual(intelligence.related(state, case), ["0", "1", "2"])
             self.assertEqual(intelligence.related(state, dict(case, protection="Local")), [])
         native.scores.assert_called_once_with(case["title"], ["Supplier consent"] * 4)

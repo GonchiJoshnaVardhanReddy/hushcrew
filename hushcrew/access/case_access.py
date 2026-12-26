@@ -148,13 +148,6 @@ def shareable_source(case):
     return standard(case) and case.get("sharing") != "Owner"
 
 
-def reusable(state, source, target=None):
-    if not source:
-        return False
-    return source == target or any(c["id"] == source and shareable_source(c)
-                                   for c in state["cases"])
-
-
 def eligible_agent(state, agent, case):
     from hushcrew.access import boundaries
     boundaries.check(state, agent, case)
@@ -179,12 +172,17 @@ def eligible_agent(state, agent, case):
 
 def rules_allowed(state, rule, target=None):
     from hushcrew.agents import lineage
-    cases = {c["id"]: c for c in state["cases"]}
+    scope = state.get("boundary", {}).get("workspace")
+    if not scope or rule.get("spaceId") != scope:
+        return False
+    cases = {c["id"]: c for c in state["cases"] if c.get("spaceId") == scope}
+    if target is not None and target not in cases:
+        return False
     view = None
     for src in rule.get("sources", ()):
         case = cases.get(src["case"])
         if (not case or src.get("version", 0) != case.get("evidenceVersion", 0)
-                or not reusable(state, src["case"], target)):
+                or (src["case"] != target and not shareable_source(case))):
             return False
         refs = src.get("noteRefs", {})
         if refs:
