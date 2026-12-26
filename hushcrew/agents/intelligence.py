@@ -178,7 +178,13 @@ def configure_budget(s, data):
             type(spec.get("cents")) is int and 0 <= spec["cents"] <= 100_000_000 and
             type(spec.get("perCall")) is int and 1 <= spec["perCall"] <= 1_000_000,
             "Use whole USD cents and a positive per-call allowance.")
-    s["allocation"] = {k:spec[k] for k in ("enabled","cents","perCall")}
+    estimate = spec.get("estimate")
+    maximum = spec.get("jobLimit", 9)
+    require(estimate is None or type(estimate) is int and 0 <= estimate <= 1_000_000,
+            "Leave the estimate empty or enter whole US cents.")
+    require(type(maximum) is int and 1 <= maximum <= 9, "Choose one to nine requests per team job.")
+    s["allocation"] = dict(enabled=spec["enabled"], cents=spec["cents"], perCall=spec["perCall"],
+                           estimate=estimate, jobLimit=maximum)
 
 
 def allocate(s, usage):
@@ -187,3 +193,28 @@ def allocate(s, usage):
         total = usage.get("allocatedCents",0)+spec["perCall"]
         require(total <= spec["cents"],"Monthly API allowance reached. Check Settings.")
         usage["allocatedCents"] = total
+        return spec["perCall"]
+    return 0
+
+
+def reconcile(s, data):
+    """Apply an owner-checked month-to-date floor. Never return spent capacity."""
+    from hushcrew.core.domain import ROLES, month, now
+    period = now()[:7]
+    require(set(data) == {"rev", "period", "roles", "reserved", "actual", "confirmed"}
+            and data["period"] == period and data["confirmed"] is True,
+            "Review the current UTC month and confirm the totals.")
+    usage = month(s)
+    roles, reserved, actual = data["roles"], data["reserved"], data["actual"]
+    require(type(roles) is dict and set(roles) == set(ROLES) and all(
+        type(v) is int and usage["roles"].get(k, 0) <= v <= 100_000 for k, v in roles.items()),
+        "Use current or higher request totals for every role.")
+    require(type(reserved) is int and usage.get("allocatedCents", 0) <= reserved <= 100_000_000
+            and type(actual) is int and 0 <= actual <= 100_000_000,
+            "Enter checked API charges and keep all prior reservations.")
+    require(sum(roles.values()) >= usage["runs"], "Check the workspace request total.")
+    usage.update(roles=roles.copy(), runs=sum(roles.values()), allocatedCents=reserved,
+                 actualCents=actual, reconciledAt=now(), reconciledBy=s["boundary"]["owner"],
+                 unknownCharges=0)
+    s.pop("budgetReview", None)
+    log(s, "Monthly usage reconciled", f"{period} · {usage['runs']} requests · {reserved} reserved · {actual} reported cents")

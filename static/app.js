@@ -374,6 +374,11 @@ function settings(){
   <section class="card"><div class="bar"><h2>Monthly budget</h2>${btn("limits","Edit limits","SlidersHorizontal")}</div>
   <div class="pad"><progress class="budget" aria-label="Monthly requests used" value="${state.usage.runs}" max="${Math.max(1,state.limit)}"></progress><b>${state.usage.runs} of ${state.limit} model requests · ${state.usage.tokens.toLocaleString()} tokens reported</b>
   <p>API allowance · ${state.usage.allocatedCents||0} US cents reserved this month · ${state.allocation?.enabled?state.allocation.cents+" cent limit":"off"}</p>
+  <p>Team job · up to ${state.allocation?.jobLimit??9} model requests including worker retries. Local embedding batches · ${state.usage.embeddingAttempts||0} attempted, ${state.usage.embeddingResults||0} scored.</p>
+  <p>API estimates · ${state.usage.estimatedCents??"Unknown"}${state.usage.estimatedCents!=null?" US cents":""}${state.usage.unestimated?" · "+state.usage.unestimated+" attempts without an estimate":""}</p>
+  <p>Owner-reported API charges · ${state.usage.actualCents==null?"Unknown":state.usage.actualCents+" US cents as of "+when(state.usage.reconciledAt)} · ${state.usage.unknownCharges||0} attempts awaiting reconciliation.</p>
+  ${state.budgetReview?"<p role='alert'>Cloud connections are paused after recovery. Reconcile this month’s totals against trusted records first.</p>":""}
+  ${btn("reconcileBudget","Reconcile usage","Check")}
   <p>Limits count requests, including interrupted attempts. They reset on the first day of each month (UTC). Provider charges vary.</p></div></section></div>`;
 }
 function filterSettings(field){
@@ -609,7 +614,20 @@ async function click(action,id,origin) {
       <small>Each API attempt reserves a fixed allowance, including failed attempts. Actual charges may differ. Set a separate provider limit.</small>
       <div class="pair">${input("cents","Monthly allowance (US cents)","",state.allocation?.cents??1000,9,'type="number" min="0" max="100000000"')}
       ${input("perCall","Reserve per attempt (US cents)","",state.allocation?.perCall??5,7,'type="number" min="1" max="1000000"')}</div>
+      <small>A full team review needs three requests. Automatic retries share the job limit. An owner can start a new attempt after a hold.</small>
+      <div class="pair">${input("jobLimit","Requests per team job","",state.allocation?.jobLimit??9,1,'type="number" min="1" max="9"')}
+      <label>Estimated cents per API attempt (optional)<input name="estimate" type="number" min="0" max="1000000" placeholder="Unknown" value="${state.allocation?.estimate??""}"></label></div>
       <div class="pair">${Object.keys(state.roles).map(role=>input(role,nameOf(role)+" · "+(state.usage.roles[role]||0)+" used","",state.caps[role],6,'type="number" min="0" max="100000"')).join("")}</div>${send("Save limits","Check")}</form>`);break;
+    case "reconcileBudget":{
+      const used=state.usage;
+      dialog("Reconcile usage",`<form data-form="reconcileBudget">
+        <p>Use verified totals for ${safe(state.budgetPeriod)} UTC. Include retries and requests since the last backup. Keep every reservation, including interrupted attempts.</p>
+        ${input("actual","API charges to date (US cents)","From provider records","",9,'type="number" min="0" max="100000000"')}
+        ${input("reserved","Internal cents reserved to date","",used.allocatedCents||0,9,'type="number" min="'+(used.allocatedCents||0)+'" max="100000000"')}
+        <div class="pair">${Object.keys(state.roles).map(role=>input(role,nameOf(role)+" · requests","",used.roles[role]||0,6,'type="number" min="'+(used.roles[role]||0)+'" max="100000"')).join("")}</div>
+        <label class="check"><input name="confirmed" type="checkbox" required>I checked the totals and outstanding attempts against trusted records.</label>
+        ${send("Record usage","Check")}</form>`);break;
+    }
     case "disconnect":confirmAction("Remove connection?","Saved credentials for this provider will be cleared.","clear",id);break;
     case "clear":{
       const res=await post("disconnect",{provider:id});go("settings");
@@ -700,7 +718,10 @@ async function submit(form) {
       await post("profile",{...(state.profile.name?state.profile:draftSetup),...data});
       go("settings");break;
     case "limits":
-      await post(action,{limit:+data.limit,allocation:{enabled:!!data.enableAllocation,cents:+data.cents,perCall:+data.perCall},caps:Object.fromEntries(Object.keys(state.roles).map(r=>[r,+data[r]]))});
+      await post(action,{limit:+data.limit,allocation:{enabled:!!data.enableAllocation,cents:+data.cents,perCall:+data.perCall,jobLimit:+data.jobLimit,estimate:data.estimate===""?null:+data.estimate},caps:Object.fromEntries(Object.keys(state.roles).map(r=>[r,+data[r]]))});
+      panel.close();render();break;
+    case "reconcileBudget":
+      await post(action,{period:state.budgetPeriod,confirmed:!!data.confirmed,actual:+data.actual,reserved:+data.reserved,roles:Object.fromEntries(Object.keys(state.roles).map(r=>[r,+data[r]]))});
       panel.close();render();break;
     case "modelOverride":
       await post(action,{id:form.dataset.id,model:data.model==="default"?"":data.model});

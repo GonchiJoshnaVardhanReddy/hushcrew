@@ -114,16 +114,39 @@ def month(s):
     return s["usage"].setdefault(key, {"runs": 0, "tokens": 0, "roles": {}})
 
 
-def reserve(s, role, model=None):
+def reserve(s, role, *, purpose, step=None):
     usage = month(s)
+    job = s.get("reviewReservation")
+    if job:
+        require(step and step.case == job["case"] and job["period"] == now()[:7]
+                and job["provider"] == s["provider"] and job["remaining"][:1] == [role],
+                "The team reservation changed. Review the remaining steps before resuming.")
     runs = usage["roles"].get(role, 0)
     require(usage["runs"] < s["limit"], "Monthly workspace limit reached. Adjust it in Settings.")
     require(runs < s["caps"][role], "Monthly role limit reached. Adjust it in Settings.")
     from hushcrew.agents.intelligence import allocate
-    allocate(s,usage)
+    cents = allocate(s,usage)
     usage["runs"] += 1
     usage["roles"][role] = runs + 1
+    if job:
+        job["remaining"].pop(0)
+        worker = pick(s["cases"], step.case).get("watchJob")
+        if worker and not worker.get("held"):
+            worker["reservedCalls"] = worker.get("reservedCalls", 0) + 1
+    estimate = None
+    if s["provider"] == "api":
+        estimate = s.get("allocation", {}).get("estimate")
+        usage["unknownCharges"] = usage.get("unknownCharges", 0) + 1
+        if estimate is None:
+            usage["unestimated"] = usage.get("unestimated", 0) + 1
+        else:
+            usage["estimatedCents"] = usage.get("estimatedCents", 0) + estimate
+    receipt = dict(id=uid(), purpose=purpose, role=role, provider=s["provider"],
+                   step=step.kind if step else purpose, job=job["id"] if job else None,
+                   reservedCents=cents, estimateCents=estimate, tokens=None, status="Unconfirmed")
     log(s, "Model request reserved", ROLES[role][0])
+    s["log"][0]["receipt"] = receipt
+    return usage, receipt
 
 
 def profile(data):
@@ -150,13 +173,13 @@ def public(s):
     from hushcrew.access import model_policy
     boundaries.validate(s)
     detail = memory.describe(s)
-    data = {k: v for k,v in s.items() if k not in ("private", "connectors", "usage", "feeds")}
+    data = {k: v for k,v in s.items() if k not in ("private", "connectors", "usage", "feeds", "reviewReservation")}
     data.update(modelAccess=model_policy.settings(s), reviewAccess=boundaries.summaries(s), quarantined=len(s["private"].get("quarantined", [])),
                 operations=watch.describe(s) if s["profile"] else {},alertSources=alerts.describe(s) if s["profile"] else [],
                 plans={c["id"]:planning.plan(s,c) for c in s["cases"]})
     from hushcrew.agents.intelligence import measurements
     data["measurements"]=measurements(s)
-    data.update(**detail, roles=ROLES, groups=GROUPS, usage=month(s),
+    data.update(**detail, roles=ROLES, groups=GROUPS, usage=month(s), budgetPeriod=now()[:7],
                 connectors=[{k:v for k,v in c.items() if k != "bearer"} for c in s["connectors"]],
                 account=s["private"].get("plan", {}).get("email", ""),
                 plan=bool(s["private"].get("plan", {}).get("access_token")),

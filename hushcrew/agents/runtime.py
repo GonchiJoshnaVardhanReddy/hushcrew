@@ -287,7 +287,15 @@ async def perform(state, key, case, agent, kind, infer, *, extra=None):
                 "This step needs one model request. Check monthly limits.")
     scores = None
     if not mode_local and kind != "Second opinion" and all(step.access[1:]):
-        scores = await memory.embedding_scores(state,agent,case,extra.get("question",""))
+        def count_local_batch():
+            recheck()
+            usage["embeddingAttempts"] = usage.get("embeddingAttempts", 0) + 1
+            log(state, "Local embedding batch reserved", role)
+            vault.save(state, key)
+        scores = await memory.embedding_scores(state, agent, case, extra.get("question",""),
+                                               before_send=count_local_batch)
+        if scores is not None:
+            usage["embeddingResults"] = usage.get("embeddingResults", 0) + 1
     recheck()
     context, prompt, run = begin(state,case,agent,kind,extra,scores)
     run.update(readPolicy="fixed-v1", evidenceVersion=step.version, sourceKey=step.source_key,

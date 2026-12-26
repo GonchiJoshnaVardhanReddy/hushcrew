@@ -291,7 +291,7 @@ def _python_scores(body, count):
             for row in rows[1:]]
 
 
-async def embedding_scores(state,agent,case,question):
+async def embedding_scores(state,agent,case,question, *, before_send=None):
     """Optional local ranking. Return None on fallback, never persist vectors."""
     import asyncio
     import os
@@ -325,6 +325,8 @@ async def embedding_scores(state,agent,case,question):
                 return None
             query = " ".join([case["title"], case["group"], question, case["notes"][:1200]])
             texts = [query] + [n["text"] for n in candidates]
+            if before_send is not None:
+                before_send()
             async with providers.client() as http:
                 async with http.stream("POST", providers.OLLAMA + "/embed",
                                        headers={"Accept-Encoding": "identity"},

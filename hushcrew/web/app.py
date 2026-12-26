@@ -32,7 +32,7 @@ from hushcrew.operations import watch
 from hushcrew.integrations import notifications
 from hushcrew.core import recovery
 from hushcrew.core.domain import (CLOSED, GROUPS, ROLES, Problem, active, assignment, check_model, choose, field,
-                    hire, log, month, new_case, now, pick, profile, public, replace,
+                    hire, log, new_case, now, pick, profile, public, replace,
                     require, reserve, resolve, review, uid)
 
 PORT = int(os.environ.get("HUSHCREW_PORT","8741"))
@@ -154,6 +154,7 @@ async def progress(request: Request):
 def recover_interrupted(state):
     # The dispatcher holds the process-wide lock throughout each run. An in-flight
     # record still present when another command begins was interrupted previously.
+    state.pop("reviewReservation", None)
     for run in state.get("runs", []):
         if run["status"]=="Running":
             run.update(status="Interrupted",finished=now())
@@ -225,7 +226,7 @@ async def infer(s,key,role,instruction,context,*,purpose,step=None):
     model_policy.validate_context(s, role, purpose, context, step)
     model = memory.selected_model(s,active(s,role))
     adapter = model_policy.adapter(s, purpose, model)
-    reserve(s,role,model)
+    usage, receipt = reserve(s, role, purpose=purpose, step=step)
     vault.save(s,key)
     try:
         async with asyncio.timeout(125):
@@ -234,7 +235,8 @@ async def infer(s,key,role,instruction,context,*,purpose,step=None):
         text = model_policy.output(text, tokens, purpose)
         require(adapter == model_policy.adapter(s, purpose, memory.selected_model(s, active(s, role))),
                 model_policy.DENIED)
-        month(s)["tokens"] += tokens
+        usage["tokens"] += tokens
+        receipt.update(tokens=tokens, status="Returned")
         return text
     except Exception:
         log(s,"Model request incomplete",ROLES[role][0] + " · score unchanged")
@@ -284,6 +286,11 @@ async def team_review(s,key,case):
               and all(view.reusable(case, row["run"], row["author"])
                       for row in (last, peer, handoff) if row))
     require(not (resume and handoff), "This draft already has a team handoff.")
+    with planning.reserve_review(s, case, resume=resume):
+        await finish_review(s, key, case, last, resume)
+
+
+async def finish_review(s, key, case, last, resume):
     payload = {"id":case["id"]}
     # Persist with the first reservation or completed step. A denied request changes nothing.
     case["teamRequired"] = True
@@ -448,6 +455,8 @@ async def commands(s,key,action,data):
         return {"revoked":revoked}
     elif action in ("models","provider"):
         provider=field(data,"provider")
+        require(not s.get("budgetReview") or provider in ("guided", "ollama"),
+                "Reconcile this month’s usage in Settings before reconnecting a cloud provider.")
         api_key=field(data,"apiKey",500,True)
         require(provider in ["api","guided","plan","ollama"],"Choose a connection.")
         if action=="models":
@@ -496,6 +505,8 @@ async def commands(s,key,action,data):
         s["studio"]["named"]=True
         s["onboarding"]={}
         log(s,"Workspace brief saved","Owner settings")
+    elif action=="reconcileBudget":
+        intelligence.reconcile(s, data)
     elif action=="limits":
         caps=data.get("caps")
         require(isinstance(caps,dict) and set(caps)==set(ROLES),"Check the role limits.")

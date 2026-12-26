@@ -27,6 +27,7 @@ LABELS = {
     "install":"Install this marketplace item in the current workspace",
     "restoreRule":"Restore the saved check",
     "limits":"Apply workspace and role spending limits",
+    "reconcileBudget":"Record checked monthly usage and release any cloud connection hold",
     "resolve":"Record the selected decision and close this case",
     "continuous":"Enable automatic review for future cases",
     "background":"Allow the review worker to operate while locked",
@@ -60,6 +61,12 @@ def summary(state, action, data):
         require(isinstance(data.get("url"), str), INVALID)
         url = connectors.endpoint(data["url"])
         lines.append("Server · "+str(url.copy_with(path="/")))
+    if action == "reconcileBudget":
+        for field in ("period", "reserved", "actual", "roles"):
+            lines.append(field.capitalize()+" · "+json.dumps(data.get(field), sort_keys=True)[:320])
+    if action == "limits":
+        for field in ("allocation", "caps"):
+            lines.append(field.capitalize()+" · "+json.dumps(data.get(field), sort_keys=True)[:320])
     if action == "notifications":
         value = str(data.get("url",""))
         lines.append("Webhook fingerprint · "+hashlib.sha256(value.encode()).hexdigest()[:12])

@@ -131,5 +131,7 @@ def restore(password):
     state=offline(decode(data,vault.derive(password,data[len(MAGIC):len(MAGIC)+16])))
     from hushcrew.agents import lineage
     lineage.isolate(state)
+    state.pop("reviewReservation", None)
+    state["budgetReview"] = True
     log(state,"Workspace restored","Guided mode. Recheck saved notes, procedures, local skills and queued alerts.")
     return vault.unlock(password,True,restored=state)

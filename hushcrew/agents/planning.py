@@ -1,5 +1,7 @@
 """Shared, evidence-aware plan for the case view, chief and reviewer runs."""
-from hushcrew.core.domain import CLOSED, active, choose, month, pick
+from collections import Counter
+from contextlib import contextmanager
+from hushcrew.core.domain import CLOSED, active, choose, log, month, now, pick, require, uid
 from hushcrew.agents import verification
 
 def plan(s,c, *, for_model=False):
@@ -43,10 +45,10 @@ def peer_role(state, case, author):
     return choose(state, case["group"], exclude=author["role"], preferred=preferred)
 
 
-def remaining_roles(state, case):
+def remaining_roles(state, case, *, resume=False):
     """Plan exactly the steps a retry would run. Already saved work costs no new call."""
     draft, peer, handoff = verification.stages(case)
-    if not draft or draft["grade"]:
+    if not draft or draft["grade"] and not resume:
         author = pick(state["agents"], case["agent"])
         return [author["role"], peer_role(state, case, author)[0], "chief"]
     if not peer:
@@ -55,19 +57,49 @@ def remaining_roles(state, case):
     return [] if handoff else ["chief"]
 
 
-def within_budget(state, case):
-    roles = remaining_roles(state, case)
+def within_budget(state, case, *, roles=None):
+    if roles is None:
+        roles = remaining_roles(state, case)
     if None in roles:
         return False
     if state["provider"] == "guided":
         return True
     usage = month(state)
     allowance = state.get("allocation", {})
+    job = case.get("watchJob", {})
+    # A held job can only be resumed by a separate owner action.
+    spent = 0 if job.get("held") else job.get("reservedCalls", 0)
+    if spent + len(roles) > allowance.get("jobLimit", 9):
+        return False
     if state["provider"] == "api" and allowance.get("enabled"):
         if usage.get("allocatedCents", 0) + len(roles) * allowance["perCall"] > allowance["cents"]:
             return False
     return (usage["runs"] + len(roles) <= state["limit"]
-            and all(usage["roles"].get(role, 0) < state["caps"][role] for role in roles))
+            and all(usage["roles"].get(role, 0) + count <= state["caps"][role]
+                    for role, count in Counter(roles).items()))
+
+
+@contextmanager
+def reserve_review(state, case, *, resume):
+    """Hold the complete remaining plan under the existing exclusive writer lease."""
+    roles = remaining_roles(state, case, resume=resume)
+    require(None not in roles, "Check independent reviewer availability and remaining role limits.")
+    if state["provider"] == "guided":
+        yield
+        return
+    require(not state.get("reviewReservation") and within_budget(state, case, roles=roles),
+            "The remaining team review exceeds a job, role or workspace limit. Check Settings.")
+    allowance = state.get("allocation", {})
+    rate = allowance["perCall"] if state["provider"] == "api" and allowance.get("enabled") else 0
+    job = dict(id=uid(), case=case["id"], period=now()[:7], provider=state["provider"],
+               maximum=len(roles), maximumCents=rate*len(roles), remaining=roles)
+    state["reviewReservation"] = job
+    log(state, "Team review reserved", f"{job['id']} · {job['maximum']} requests · {job['maximumCents']} cents")
+    try:
+        yield
+    finally:
+        # Only requests never handed to the provider become available again.
+        state.pop("reviewReservation", None)
 
 
 CHECKS={
