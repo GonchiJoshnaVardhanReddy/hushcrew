@@ -366,6 +366,16 @@ function settings(){
   <strong>${safe(p.name)} · ${safe(p.job)} · ${safe(p.company)}</strong><p>${safe(p.business)}</p><h3>Current priority</h3><p>${safe(p.focus)}</p><h3>${safe(p.question)}</h3><p>${safe(p.detail)}</p></div></section>
   <section class="card"><div class="bar"><h2>Recovery</h2>${btn("backup","Create recovery copy")}</div>
   <div class="pad">Monitoring keeps seven daily encrypted copies. Manual copies remain until removed. Store one off this device.
+  ${state.recoveryMatrix?`<form data-form="reconcileRecovery">
+    <h3>Review restored access</h3>
+    <p role="alert">Work is paused. Check each case against the current permission register. Open a case to tighten protection or restrict sharing. Leave this review pending if anything is uncertain.</p>
+    <p>${state.recoveryMatrix.cases} cases · ${state.recoveryMatrix.queued} records awaiting separate queue approval · Minimum protection ${safe(state.defaultProtection)}</p>
+    ${state.cases.map(c=>`<div class="bar">${btn("case",caseNumber(c),"ArrowUpRight","bare",c.id)}
+      <span>Evidence ${(c.evidenceVersion||0)+1} · ${safe(c.protection)} · ${c.sharing==="Owner"?"Owner only":"Delegation allowed"}</span></div>`).join("")}
+    <label class="check"><input type="checkbox" name="confirmed" required>I checked current permissions and applied later restrictions.</label>
+    <small>Accounts, sharing codes and worker permissions stay disabled. Cloud connections also require a budget review.</small>
+    ${send("Confirm access review","Check")}</form>`:""}
+  ${state.recoveryDecision?`<p>Owner checked access for ${state.recoveryDecision.cases} restored cases on ${when(state.recoveryDecision.at)}.</p>`:""}
   ${state.memoryRestoredAt?`<h3>Memory after restore</h3>
     <p>Restored ${when(state.memoryRestoredAt)}. Check for later changes before approving notes, restoring procedures in Learning or reinstalling local skills.</p>
     ${state.agents.filter(a=>a.lessons.some(n=>n.needsReview)).map(a=>`<div class="bar">
@@ -707,6 +717,7 @@ async function submit(form) {
       await post("unlock",{password:data.password,create:!state.exists,restore:!!state.restore,upgrade:!!data.upgrade});
       draftSetup=state.onboarding||{};
       step=draftSetup.question?2:1;
+      if(state.recoveryHold){go("settings");break;}
       go();break;
     case "provider":
       if(selected!=="guided"&&!data.model){await click("models");break;}
@@ -720,6 +731,8 @@ async function submit(form) {
     case "limits":
       await post(action,{limit:+data.limit,allocation:{enabled:!!data.enableAllocation,cents:+data.cents,perCall:+data.perCall,jobLimit:+data.jobLimit,estimate:data.estimate===""?null:+data.estimate},caps:Object.fromEntries(Object.keys(state.roles).map(r=>[r,+data[r]]))});
       panel.close();render();break;
+    case "reconcileRecovery":
+      await post(action,{stamp:state.recoveryMatrix.stamp,confirmed:!!data.confirmed});render();break;
     case "reconcileBudget":
       await post(action,{period:state.budgetPeriod,confirmed:!!data.confirmed,actual:+data.actual,reserved:+data.reserved,roles:Object.fromEntries(Object.keys(state.roles).map(r=>[r,+data[r]]))});
       panel.close();render();break;

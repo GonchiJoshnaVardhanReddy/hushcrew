@@ -2,6 +2,7 @@
 from copy import deepcopy
 from pathlib import Path
 from datetime import datetime, timezone
+from hashlib import sha256
 import json
 import os
 import re
@@ -21,6 +22,32 @@ MAGIC=b"Hushcrew-recovery-v1\0"
 LIMIT=256*1024*1024
 DAILY=re.compile(r"daily-\d{4}-\d{2}-\d{2}\.hcrew")
 _cache=None
+
+# A backup predates any later revocations. Keep its contents local until the
+# owner compares the restored cases with the current authorization register.
+HELD = "Review restored access in Settings → Recovery before resuming work."
+LOCAL_REVIEW = {"reconcileRecovery", "reconcileBudget", "protectCase", "restrictSharing",
+                "defaultProtection", "limits", "modelAccess", "backup", "guide", "motion",
+                "forget", "clearContext", "archiveRule", "rejectRule", "uninstall", "removeSkill"}
+
+
+def matrix(state):
+    if not state.get("recoveryHold"):
+        return None
+    rows = [(c["id"], c.get("evidenceVersion", 0), c["protection"], c.get("sharing", "Delegatable"))
+            for c in state["cases"]]
+    count = len(state["private"].get("watch", {}).get("queue", []))
+    stamp = sha256(to_json([boundaries.workspace(state), state["defaultProtection"], rows, count])).hexdigest()
+    return dict(stamp=stamp, cases=len(rows), queued=count)
+
+
+def reconcile(state, data):
+    review = matrix(state)
+    require(review and set(data) == {"rev", "stamp", "confirmed"} and data["confirmed"] is True
+            and data["stamp"] == review["stamp"], HELD)
+    state["recoveryDecision"] = dict(**review, actor=state["boundary"]["owner"], at=now())
+    state.pop("recoveryHold")
+    log(state, "Restored access reviewed", f"{review['cases']} cases · {review['queued']} queued · {review['stamp']}")
 
 
 def incoming():
@@ -133,5 +160,7 @@ def restore(password):
     lineage.isolate(state)
     state.pop("reviewReservation", None)
     state["budgetReview"] = True
+    state.pop("recoveryDecision", None)
+    state["recoveryHold"] = bool(state["cases"] or state["private"]["watch"]["queue"])
     log(state,"Workspace restored","Guided mode. Recheck saved notes, procedures, local skills and queued alerts.")
     return vault.unlock(password,True,restored=state)

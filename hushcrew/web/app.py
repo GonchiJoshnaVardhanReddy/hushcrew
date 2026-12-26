@@ -424,6 +424,10 @@ async def case_action(s,key,action,data):
 
 
 async def commands(s,key,action,data):
+    require(not s.get("recoveryHold") or action in recovery.LOCAL_REVIEW, recovery.HELD)
+    if action == "reconcileRecovery":
+        recovery.reconcile(s, data)
+        return {}
     if action == "modelAccess":
         return model_policy.configure(s, data)
     if action in bridge.ACTIONS:
@@ -654,7 +658,7 @@ async def commands(s,key,action,data):
 
 
 def owner_view(s):
-    return dict(public(s), verification=verification.owner_checks(s), teamAccess=members.owner_view(s), bulletins=bulletin.view(s),
+    return dict(public(s), recoveryMatrix=recovery.matrix(s), verification=verification.owner_checks(s), teamAccess=members.owner_view(s), bulletins=bulletin.view(s),
                 identityProxy=gateway.enabled(), checklistTemplates=planning.CHECKS)
 
 
@@ -778,6 +782,7 @@ async def command(action: str, request: Request):
             with watch.mutex("writer"):
                 s=vault.load(key)
                 require(action == "revokeMember" or data.get("rev")==s["rev"],"Workspace changed. Refresh before retrying.")
+                require(not s.get("recoveryHold") or action in recovery.LOCAL_REVIEW, recovery.HELD)
                 tokens=request.headers.getlist("x-hushcrew-approval")
                 require(len(tokens)<=1,approvals.INVALID)
                 challenge=approvals.check(session,s,action,data,tokens[0] if tokens else None)

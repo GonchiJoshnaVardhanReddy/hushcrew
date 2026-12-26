@@ -155,6 +155,7 @@ class BudgetGuard(unittest.TestCase):
             recovery.incoming().write_bytes(copy)
             self.post("unlock", password="test passphrase", create=True, restore=True)
             self.assertTrue(self.state["budgetReview"])
+            self.post("reconcileRecovery", stamp=self.state["recoveryMatrix"]["stamp"], confirmed=True)
             with patch("hushcrew.integrations.providers.models") as catalog:
                 for provider in ("api", "plan"):
                     self.post("provider", provider=provider, model="fixture", expect=400)

@@ -250,7 +250,7 @@ def needs_consent(row):
 
 
 def approved_entries(s, queue):
-    if not queue:
+    if not queue or s.get("recoveryHold"):
         return
     workspace = boundaries.workspace(s)
     scopes = source_scopes(s)
@@ -261,6 +261,7 @@ def approved_entries(s, queue):
 
 
 def authorize_queue(s):
+    require(not s.get("recoveryHold"), recovery.HELD)
     scopes = source_scopes(s)
     count = 0
     for entry in config(s).get("queue", ()):
@@ -428,6 +429,7 @@ def ready_jobs(s, clock):
 async def dispatch(s,key,clock):
     """Commit assignment and queue removal together before reviews consume budget."""
     from hushcrew.web import app
+    require(not s.get("recoveryHold"), recovery.HELD)
     boundaries.validate(s)
     queue=config(s).get("queue",[])
     existing={c.get("alertKey") for c in s["cases"]}
@@ -480,7 +482,7 @@ def mark_overdue(s,overdue):
 
 def live_grant(s, generation):
     cfg = config(s)
-    return bool(generation and cfg.get("generation") == generation and gateway.owner(cfg.get("principal")))
+    return bool(not s.get("recoveryHold") and generation and cfg.get("generation") == generation and gateway.owner(cfg.get("principal")))
 
 
 async def cycle(key,generation,*,drain=False):

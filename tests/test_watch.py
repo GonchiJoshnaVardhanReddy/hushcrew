@@ -284,6 +284,8 @@ class Watch(unittest.TestCase):
             self.assertFalse(state["hasKey"] or state["plan"])
             self.assertEqual(state["cases"][0]["id"],s["cases"][0]["id"])
             self.key=vault.unlock(self.password,False)
+            self.post("authorizeQueue", expected=400)
+            self.post("reconcileRecovery", stamp=state["recoveryMatrix"]["stamp"], confirmed=True)
             restored=self.load()
             self.assertFalse(watch.enabled(restored))
             alerts.connect(restored,dict(feed="app",enabled=True))

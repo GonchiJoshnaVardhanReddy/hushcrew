@@ -1,6 +1,7 @@
 """Exercise the real web flow with a disposable local workspace, no external services."""
 import os
 import json
+from contextlib import contextmanager
 import socket
 import subprocess
 import sys
@@ -380,22 +381,62 @@ def exercise(url):
         finally:
             browser.close()
 
-if __name__=="__main__":
-    with tempfile.TemporaryDirectory() as folder:
-        with socket.socket() as sock:
-            sock.bind(("127.0.0.1",0))
-            port=sock.getsockname()[1]
-        url=f"http://127.0.0.1:{port}"
-        server=subprocess.Popen([sys.executable,"start.py","--web"],cwd=ROOT,
-            env=dict(os.environ,HUSHCREW_DIR=folder,HUSHCREW_PORT=str(port)))
-        try:
-            for _ in range(120):
-                try:
-                    urlopen(url+"/api/state",timeout=1).close()
+@contextmanager
+def local_server(folder):
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1",0))
+        port=sock.getsockname()[1]
+    url=f"http://127.0.0.1:{port}"
+    env = dict(os.environ, HUSHCREW_DIR=folder, HUSHCREW_PORT=str(port))
+    for key in ("HUSHCREW_BRANCH", "HUSHCREW_DEPARTMENT", "HUSHCREW_GATEWAY", "HUSHCREW_LOCAL_EMBEDDINGS"):
+        env.pop(key, None)
+    server=subprocess.Popen([sys.executable,"start.py","--web"],cwd=ROOT,env=env)
+    try:
+        for _ in range(120):
+            try:
+                with urlopen(url+"/api/state",timeout=1):
                     break
-                except OSError:
-                    time.sleep(.1)
-            exercise(url)
+            except OSError:
+                time.sleep(.1)
+        else:
+            raise RuntimeError("No local start page")
+        yield url
+    finally:
+        server.terminate()
+        server.wait(timeout=10)
+
+
+def exercise_restore(url):
+    with sync_playwright() as p:
+        browser = p.chromium.launch(executable_path=os.environ.get("CHROME"), args=["--no-sandbox"])
+        try:
+            tab = browser.new_page(viewport={"width":390, "height":844}, reduced_motion="reduce")
+            tab.set_default_timeout(8000)
+            tab.on("dialog", lambda dialog: dialog.accept())
+            tab.goto(url)
+            tab.get_by_role("heading", name="Restore workspace").wait_for()
+            for name in ("password", "again"):
+                tab.locator(f'[name="{name}"]').fill("sample words for test")
+            tab.locator('[data-form="unlock"] [type=submit]').click()
+            form = tab.locator('[data-form="reconcileRecovery"]')
+            form.wait_for()
+            assert "SEC-001" in form.inner_text()
+            assert tab.evaluate("document.documentElement.scrollWidth<=innerWidth")
+            form.locator('[name=confirmed]').check()
+            form.locator('[type=submit]').click()
+            form.wait_for(state="detached")
+            tab.get_by_text("Owner checked access", exact=False).wait_for()
+            tab.get_by_text("Cloud connections are paused", exact=False).wait_for()
+            print("PASS mobile restore, explicit case reconciliation and separate cloud hold")
         finally:
-            server.terminate()
-            server.wait(timeout=10)
+            browser.close()
+
+
+if __name__=="__main__":
+    with tempfile.TemporaryDirectory() as folder, tempfile.TemporaryDirectory() as restored:
+        with local_server(folder) as url:
+            exercise(url)
+        [backup] = (Path(folder)/"recovery").glob("manual-*.hcrew")
+        (Path(restored)/"restore.hcrew").write_bytes(backup.read_bytes())
+        with local_server(restored) as url:
+            exercise_restore(url)

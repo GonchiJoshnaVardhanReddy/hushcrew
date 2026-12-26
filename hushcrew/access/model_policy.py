@@ -77,6 +77,8 @@ def configure(state, data):
 def permits(state, purpose):
     require(purpose in PURPOSES and gateway.owner(gateway.current()), DENIED)
     mode = settings(state)[purpose]
+    if state.get("recoveryHold"):
+        return False
     if state.get("budgetReview") and state["provider"] in ("api", "plan"):
         return False
     return mode != "off" and (state["provider"] == "ollama"

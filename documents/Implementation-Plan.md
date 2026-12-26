@@ -1,6 +1,6 @@
 # Hushcrew implementation plan
 
-**21 December 2026 · Web first · A complete · B and C implemented locally · D implemented for local team reviews · E implemented for local memory, evaluation open · Deployment checks open**
+**Web first · A complete · B through E implemented locally · F through H have local controls and rehearsals · Independent and deployment checks open**
 
 [Printable plan including controls and tests](Hushcrew-Implementation-Plan.pdf) · [Current system](README.md) · [Trust boundaries](Prompt-Injection-Defense.md) · [Release checks](Verification-Plan.md)
 
@@ -17,9 +17,9 @@ The first useful outcome is an evidence-backed case draft that an analyst can ch
 | C · Implemented locally | Fixed workflows, provenance, confirmation and controlled output | Verify live staging routes and obtain independent review. |
 | D · Local team reviews | Run a bounded review with independent checks | Correct citations, no duplicate effects and an owner decision. |
 | E · Local memory | Track derived context and isolate recovered notes | Test corrections and model accuracy on representative records. |
-| F · P1 | Improve skills, staffing and learning | Changes earn promotion on unseen cases. |
-| G · P1 | Route models and control spend | Comparable results and enforceable limits. |
-| H · P2 | Replay, measure and pilot | Independent review of results before expanding scope. |
+| F · P1 · Local controls | Improve skills, staffing and learning | Changes earn promotion on unseen cases. |
+| G · P1 · Local controls | Route models and control spend | Comparable results and enforceable limits. |
+| H · P2 · Rehearsal only | Replay, measure and pilot | Independent review of results before expanding scope. |
 
 Start the evaluation harness in A. Each later stage adds tests and depends on earlier gates. Keep monitoring and new connections off during migration. The dates for a live pilot depend on measured results and local approvals.
 
@@ -146,6 +146,8 @@ Keep each source ID, revision, audience, author, approval date, expiry and deriv
 
 ### Staffing and focused skills
 
+The [local skill workflow](Agent-Engine.md#local-skill-versions) now stages scoped revisions for human approval, keeps the previous version available and excludes withdrawn guidance from later prompts. [Staffing tests](../tests/test_skill_versions.py) check role limits, independent selection and owner dismissals. Instruction quality on unseen cases remains open.
+
 Choose from eligible roles by approved workflow, scope, availability and remaining budget. Record each reason. Add a specialist only when it has distinct work. Run independent items in parallel only after leases, cancellation, budget reservations and safe writes pass recovery tests. Keep dependent decisions ordered.
 
 Separate name, voice and preferences from role permissions. Give a skill a maintainer, purpose, version, checksum, permitted workflow, input and output fields, fixtures and rollback target. Stage marketplace updates privately. Changes in permissions require separate owner review. No arbitrary plugin execution.
@@ -162,11 +164,15 @@ Measure supported outcomes, justified escalation, unresolved issues, delays and 
 
 **G · Owner — application and finance maintainers.** Choose among owner-approved local and cloud models by data class first. Compare models on the same cases. Use the lowest-cost option that meets the quality floor. Do not silently send local work to the cloud after a failure.
 
+The [budget workflow](Phase-G-Budget-Validation.md) now reserves remaining review steps, retains interrupted charges against internal limits and requires owner reconciliation after restore. The offline evaluation can compare authorized candidates. Provider selection remains an owner action. Billing integration and representative costs remain open.
+
 Keep monthly role and workspace request caps. Reserve a per-job maximum before calling a provider. Record estimated, reserved and actual cost separately, including embeddings, retries and reviewer calls. Record unknown charges as unknown. Reconcile provider usage where available. The current fixed-cent allowance cannot guarantee a provider invoice ceiling.
 
 **Exit G.** Concurrent attempts cannot overspend the internal allowance. An interrupted request keeps its reservation until reconciled. Model fallback never changes the authorized audience. Account for staff time as well as inference.
 
 ### H · Evaluation and pilot
+
+The [recovery rehearsal and offline comparison](Verification-Plan.md#local-rehearsal-and-comparison) run on fictional fixtures. A restored case register needs an owner permission check before work resumes. No independent reviewer or pilot decision has been recorded.
 
 The evaluation lead runs the [verification plan](Verification-Plan.md). Begin with sanitized cases, then shadow the existing process in one approved branch without changing real outcomes. Compare human-only work, one draft agent and targeted independent review. Keep the original alert source and human on-call process active.
 

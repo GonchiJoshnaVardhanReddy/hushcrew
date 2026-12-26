@@ -1,7 +1,9 @@
 """Offline queue and restore rehearsal. Runs only against disposable workspaces."""
 import asyncio
+from hashlib import sha256
 import json
 import os
+import platform
 from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
@@ -63,4 +65,14 @@ async def exercise(count=60):
 
 
 if __name__=="__main__":
+    from test_recovery_acceptance import rehearse_pair
     asyncio.run(exercise())
+    root = Path(__file__).resolve().parents[1]
+    report = rehearse_pair()
+    report.update(candidate=os.getenv("GITHUB_SHA"), runner=platform.system(),
+                  workflow=os.getenv("GITHUB_RUN_ID"),
+                  package=sha256((root/"downloads/web/hushcrew-web.zip").read_bytes()).hexdigest(),
+                  policy=sha256((root/"hushcrew/access/model_policy.py").read_bytes()).hexdigest(),
+                  mode="fictional guided", providerCost=None, staffMinutes=None,
+                  ownerApproval="pending", externalAssessment="not run")
+    print(json.dumps(report, sort_keys=True))

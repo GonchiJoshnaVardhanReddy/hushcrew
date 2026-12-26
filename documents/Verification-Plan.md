@@ -55,6 +55,16 @@ Extend `tests/test_workspace.py`, `tests/test_connections.py`, `tests/test_watch
 
 At `5f7ea4c9`, the installer and Rust workflows passed seven jobs (Windows Server 2022, Ubuntu 24.04, macOS 15). Full extension tests and queue replay were Linux-only. Native Windows 11, connected-model answer quality, independent sign-off and supervised pilot remain unverified. Evidence: [installer checks](https://github.com/GonchiJoshnaVardhanReddy/hushcrew/actions/runs/50727049921), [Rust checks](https://github.com/GonchiJoshnaVardhanReddy/hushcrew/actions/runs/50727049976).
 
+### Local rehearsal and comparison
+
+Run `python tests/rehearse.py` in a clean development checkout. The first record covers the 60-event queue and ten duplicate inputs. The second is a redacted recovery report for two fictional branches. It includes package and policy checksums, the fixture version, approval events, counts and open gates. GitHub Actions supplies the candidate commit and run ID. The Linux native job retains this report in its log. The [repeat test](../tests/test_recovery_acceptance.py) checks the same outcomes twice. The browser check reopens a separate recovery copy through `start.py --web` at mobile width. Follow the [operator instructions](OPERATIONS.md) before reconnecting anything.
+
+Run `python -m tools.evaluate_pilot observations.json` on independently adjudicated, de-identified results for one branch at a time. The [fictional example](../tests/test_pilot_evaluation.py) defines the exact input fields. Use integer pseudonyms for branch, incident and arm. Keep the mapping from arms to approved model, prompt and policy versions separately. Never include names, evidence, prompts or credentials. Declare development incidents, repeat count, minimum sample size, minimum evidence support and maximum serious miss percentage before evaluating held-out incidents.
+
+Supply one human observation and the same number of repeated observations per approved model arm on each incident. Mark each observed outcome as `escalate`, `clear`, `hold` or `failure`. A serious case needs escalation. An unhandled serious case counts as missed. The report separates holds and external failures. Use null for unknown costs or time. Only complete measured staff and processing costs enter unit cost. Each rate includes its denominator. Wilson intervals for any miss, any false escalation and repeatability count distinct incidents.
+
+The tool rejects observations for unapproved or incompatible providers and suppresses the cost comparison if a qualifying arm lacks measured cost. An inexpensive option still needs an owner decision. A comparison cannot authorize deployment. Independent label review, assessment of regression risks and the sample size decision stay with the evaluation lead. Keep the dated approval, migration and recovery evidence, current permission matrix, runner links, rollback target and any exceptions alongside the report.
+
 ## 15. Measure value and decide when to stop
 
 **Pilot design.** Start with one approved branch. Compare a human-only review, a human checking a single draft and a human receiving a draft with independent review on uncertain cases. Keep the same evidence and deadlines. Split by incident and date so variations of one case never enter both development and evaluation.

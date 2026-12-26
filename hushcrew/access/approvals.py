@@ -28,6 +28,7 @@ LABELS = {
     "restoreRule":"Restore the saved check",
     "limits":"Apply workspace and role spending limits",
     "reconcileBudget":"Record checked monthly usage and release any cloud connection hold",
+    "reconcileRecovery":"Confirm the restored permission review without restarting any jobs",
     "resolve":"Record the selected decision and close this case",
     "continuous":"Enable automatic review for future cases",
     "background":"Allow the review worker to operate while locked",
@@ -64,6 +65,12 @@ def summary(state, action, data):
     if action == "reconcileBudget":
         for field in ("period", "reserved", "actual", "roles"):
             lines.append(field.capitalize()+" · "+json.dumps(data.get(field), sort_keys=True)[:320])
+    if action == "reconcileRecovery":
+        from hushcrew.core import recovery
+        review = recovery.matrix(state)
+        require(review and data.get("stamp") == review["stamp"], INVALID)
+        lines.append(f"{review['cases']} cases · {review['queued']} queued · {review['stamp'][:16]}")
+        lines.append("Old accounts, sharing codes and worker permissions stay disabled.")
     if action == "limits":
         for field in ("allocation", "caps"):
             lines.append(field.capitalize()+" · "+json.dumps(data.get(field), sort_keys=True)[:320])

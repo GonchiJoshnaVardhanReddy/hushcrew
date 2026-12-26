@@ -186,6 +186,7 @@ class MemoryLifecycle(unittest.TestCase):
             recovery.incoming().write_bytes(copy)
             self.post("unlock", password="test passphrase", create=True, restore=True)
             self.assertNotIn(skill, self.state["installed"])
+            self.post("reconcileRecovery", stamp=self.state["recoveryMatrix"]["stamp"], confirmed=True)
             self.post("reconcileBudget", period=self.state["budgetPeriod"], confirmed=True,
                       roles={r: self.state["usage"]["roles"].get(r, 0) for r in domain.ROLES},
                       reserved=0, actual=0)
