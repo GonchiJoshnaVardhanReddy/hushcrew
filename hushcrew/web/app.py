@@ -256,14 +256,16 @@ async def route_case(s, key, data, *, feed=None, token=None):
         case.update(feed=feed,alertKey=token)
         alerts.tasks(case)
     require(not data.get("smart"), "Model routing has been retired. Refresh and use local assignment.")
-    role = choose(s, case["group"])
+    preferred = {"Urgent": "lead", "High": "analyst"}.get(case["priority"]) if feed else None
+    role, reasons = choose(s, case["group"], preferred=preferred)
+    require(role, "No available specialist. Appoint an eligible role before starting this workflow.")
     method = "Role match and review history"
-    if feed and case["priority"] in ("Urgent", "High"):
-        role = {"Urgent": "lead", "High": "analyst"}[case["priority"]]
+    if role == preferred:
         method = case["priority"]+" alert escalation"
     _, run_id = await runtime.perform(s, key, case, active(s, "chief"), "Assignment", infer,
                                       extra={"recommendation": role})
     assignment(s, case, role, method, run_id)
+    case["decisions"][-1]["eligibility"] = reasons
     case["related"] = intelligence.related(s, case)
     s["cases"].insert(0,case)
     if not feed and s["studio"].get("continuous") and data.get("auto",True):
@@ -361,12 +363,13 @@ async def case_action(s,key,action,data):
         require(not any(o["draft"]==latest["id"] for o in case["opinions"]),
                 "This draft already has a second opinion.")
         author = pick(s["agents"], latest["author"])
-        role = planning.peer_role(s, case, author)
+        role, reasons = planning.peer_role(s, case, author)
+        require(role, "No independent reviewer is available. Check appointments and remaining role limits.")
         peer = active(s,role) or hire(s,role,"Second opinion requested by "+active(s,"chief")["name"])
         text, run_id = await runtime.perform(s,key,case,peer,"Second opinion",infer)
         memory.remember(peer, case, "Second opinion",text,run_id)
         case["opinions"].append(verification.checkpoint(case, dict(
-            id=uid(), author=peer["id"], draft=latest["id"], sourceOnly=True, text=text,
+            id=uid(), author=peer["id"], draft=latest["id"], sourceOnly=True, eligibility=reasons, text=text,
             method=memory.selected_model(s,peer) or "Guided checklist", grade=None, run=run_id, at=now())))
         log(s,peer["id"]+" provided a second opinion",case["id"])
     elif action=="resolve":

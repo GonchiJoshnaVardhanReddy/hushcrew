@@ -26,9 +26,7 @@ class View:
                             and (not note.get("expires") or note["expires"] > today)):
                         self.notes[note["id"]] = (agent["id"], note)
         self.rules = {r["id"]: r for r in state.get("rules", ()) if r["state"] == "Active"}
-        installed = set(state.get("installed", ()))
-        self.skills = {p["id"]: p for p in academy.catalog(state)
-                       if p["id"] in installed and p["category"] == "Skill"}
+        self.skills = {p["id"]: p for p in academy.skills(state)}
 
     def valid(self, case, refs):
         if not isinstance(refs, dict) or case.get("spaceId") != self.scope:

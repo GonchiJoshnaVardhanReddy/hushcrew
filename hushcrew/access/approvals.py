@@ -24,6 +24,7 @@ LABELS = {
     "alertSource":"Read new alerts and run reviews with the current model",
     "authorizeQueue":"Resume matching queued records with the selected connection",
     "approveRule":"Publish this check for future matching reviews",
+    "install":"Install this marketplace item in the current workspace",
     "restoreRule":"Restore the saved check",
     "limits":"Apply workspace and role spending limits",
     "resolve":"Record the selected decision and close this case",
@@ -62,6 +63,20 @@ def summary(state, action, data):
     if action == "notifications":
         value = str(data.get("url",""))
         lines.append("Webhook fingerprint · "+hashlib.sha256(value.encode()).hexdigest()[:12])
+    if action == "install":
+        from hushcrew.agents import academy
+        from hushcrew.core.domain import pick
+        item = pick(academy.catalog(state), data.get("id"))
+        lines.append(f"{item['name']} · v{item['version']} · {item['category']}")
+        if item["category"] == "Skill":
+            lines.append("Workflows · " + ", ".join(item["groups"]))
+            lines.append("The selected model can receive this guidance as text. No tools are granted.")
+            if item.get("family"):
+                previous = next((p for p in state["customSkills"] if p["family"] == item["family"]
+                                 and p["id"] in state["installed"]), None)
+                if previous:
+                    lines.append("Replaces v" + str(previous["version"]))
+                lines.append("SHA-256 · " + item["checksum"][:16])
     if action in ("alertSource","authorizeQueue","background","continuous","pager"):
         lines.append("Model connection · "+str(state["provider"]))
     lines.append("Confirm within 90 seconds.")

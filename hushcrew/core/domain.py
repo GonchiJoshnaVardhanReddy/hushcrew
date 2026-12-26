@@ -164,13 +164,29 @@ def public(s):
     return data
 
 
-def choose(s, group):
-    """Prefer the regular specialist. Reward good work and shift work after errors."""
-    def rank(role):
+def choose(s, group, *, exclude=None, preferred=None):
+    """Rank only workflow roles. An explicit dismissal survives automatic routing."""
+    from hushcrew.access import boundaries
+    usage = month(s)
+    candidates, reasons = [], {}
+    for index, role in enumerate(GROUPS[group]):
         agent = active(s, role)
-        performance = max(-5, min(3, agent["score"])) if agent else 0
-        return performance - GROUPS[group].index(role)
-    return max(GROUPS[group], key=rank)
+        if role == exclude:
+            reasons[role] = "author"
+            continue
+        if not agent and any(a["role"] == role for a in s["agents"]):
+            reasons[role] = "unavailable"
+            continue
+        if agent:
+            boundaries.check(s, agent)
+        capacity = s["provider"] == "guided" or usage["roles"].get(role, 0) < s["caps"][role]
+        reasons[role] = "eligible" if capacity else "role limit"
+        # A local intake may wait on budget. A peer step may never proceed without it.
+        if capacity or not exclude:
+            score = max(-5, min(3, agent["score"])) if agent else 0
+            candidates.append((capacity, role == preferred, score - (0 if exclude else index), -index, role))
+    selected = max(candidates)[-1] if candidates else None
+    return selected, reasons
 
 
 def new_case(data):

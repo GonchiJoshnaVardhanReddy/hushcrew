@@ -1,5 +1,5 @@
 """Shared, evidence-aware plan for the case view, chief and reviewer runs."""
-from hushcrew.core.domain import CLOSED, GROUPS, active, month, pick
+from hushcrew.core.domain import CLOSED, active, choose, month, pick
 from hushcrew.agents import verification
 
 def plan(s,c, *, for_model=False):
@@ -39,10 +39,8 @@ def plan(s,c, *, for_model=False):
 
 
 def peer_role(state, case, author):
-    candidates = [role for role in GROUPS[case["group"]] if role != author["role"]]
-    if case.get("feed") and case["priority"] == "Urgent" and "analyst" in candidates:
-        return "analyst"
-    return max(candidates, key=lambda role: (active(state, role) or {}).get("score", 0))
+    preferred = "analyst" if case.get("feed") and case["priority"] == "Urgent" else None
+    return choose(state, case["group"], exclude=author["role"], preferred=preferred)
 
 
 def remaining_roles(state, case):
@@ -50,17 +48,19 @@ def remaining_roles(state, case):
     draft, peer, handoff = verification.stages(case)
     if not draft or draft["grade"]:
         author = pick(state["agents"], case["agent"])
-        return [author["role"], peer_role(state, case, author), "chief"]
+        return [author["role"], peer_role(state, case, author)[0], "chief"]
     if not peer:
         author = pick(state["agents"], draft["author"])
-        return [peer_role(state, case, author), "chief"]
+        return [peer_role(state, case, author)[0], "chief"]
     return [] if handoff else ["chief"]
 
 
 def within_budget(state, case):
+    roles = remaining_roles(state, case)
+    if None in roles:
+        return False
     if state["provider"] == "guided":
         return True
-    roles = remaining_roles(state, case)
     usage = month(state)
     allowance = state.get("allocation", {})
     if state["provider"] == "api" and allowance.get("enabled"):

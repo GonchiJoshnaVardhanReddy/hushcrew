@@ -55,11 +55,15 @@ function market(){
     ${switches([["All","All"],["Skill","Skills"],["MCP","MCPs"],["Plugin","Plugins"],["Installed","Installed"]],shelf,"shelf")}
     <div class="shelves">${items.map(i=>{
       const on=hasPack(i.id);
+      const local=i.origin==="Local owner", kept=local&&state.catalog.some(p=>p.previous===i.id);
+      const label=local?(i.approvedAt?"Restore version":"Approve and install"):"Install";
       return `<section class="card pack"><div class="pack-top"><span class="stamp ${i.category}">${icon({Skill:"BookOpen",Plugin:"LayoutDashboard",MCP:"Cable"}[i.category],22)}</span>
         <small>${i.category} · v${i.version}</small>${on?badge("Installed","on"):""}</div><h2>${safe(i.name)}</h2>
         <p>${safe(i.text)}</p><small>${safe(i.origin)} · ${i.category==="Plugin"?"Inbox":i.groups.length===Object.keys(state.groups).length?"All workflows":safe(i.groups.join(" / "))}</small>
-        <div class="plugbar">${btn(on?"uninstall":"install",on?"Uninstall":"Install",on?"":"Plus",on?"secondary":"primary",i.id)}
-        ${i.origin!=="hushcrew"&&!on?btn("deletePack","Delete","","bare",i.id):""}
+        ${local?`<small>${i.approvedAt?"Owner approval · "+when(i.approvedAt):"Private draft"} · SHA-256 ${safe(i.checksum?.slice(0,12))}</small>`:""}
+        <div class="plugbar">${btn(on?"uninstall":"install",on?"Uninstall":label,on?"":"Plus",on?"secondary":"primary",i.id)}
+        ${local&&on?btn("reviseSkill","Revise","Pencil","secondary",i.id):""}
+        ${local&&!on&&!kept?btn("deletePack",i.approvedAt?"Delete":"Reject","","bare",i.id):""}
         ${on&&i.category==="Plugin"?btn("nav","Inbox","ArrowUpRight","bare","desk"):on&&i.category==="MCP"?btn("browse","Browse","ArrowUpRight","bare","builtin"):""}</div></section>`;
     }).join("")}
     ${["All","Installed","MCP"].includes(shelf)?state.connectors.map(c=>`<section class="card pack"><div class="pack-top"><span class="stamp MCP">${icon("Cable",22)}</span>${badge("Custom MCP")}</div><h2>${safe(c.name)}</h2><p>${safe(c.url)}</p><small>Resource preview only</small><div class="plugbar">${btn("browse","Browse","BookOpen","secondary",c.id)}${btn("removeServer","Remove","","bare",c.id)}</div></section>`).join(""):""}
@@ -117,6 +121,14 @@ async function studioClick(action,id){
       ${input("name","Name","Review checklist","",60)}${select("group","Workflow",Object.keys(state.groups))}
       ${area("text","Guidance for the reviewer","One repeatable procedure, without case details.","",450,5)}
       <small>Text only. Once installed, the selected model may receive this guidance.</small>${send("Save to marketplace","Plus")}</form>`);break;
+    case "reviseSkill":{
+      const item=state.catalog.find(p=>p.id===id);
+      dialog("Revise local skill",`<form data-form="reviseSkill" data-id="${safe(id)}">
+        <p>${safe(item.name)} · ${safe(item.groups[0])} · v${item.version}</p>
+        ${area("text","Revised guidance","Check the source",item.text,450,5)}
+        <small>Saving leaves the installed version active. Approval replaces it for this workflow only.</small>
+        ${send("Save draft","Check")}</form>`);break;
+    }
     case "deletePack":confirmAction("Delete this local skill?","This removes the saved guidance. Existing run summaries remain.","removeSkill",id);break;
     case "editRule":editRule(id);break;
     case "reflectRule":await post(action,{id});editRule(id);break;

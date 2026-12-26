@@ -663,7 +663,8 @@ async function submit(form) {
     case "approveRule":
       await post(action,{id:form.dataset.id,text:data.text});board="Active";panel.close();render();tell("Approved for future matching runs.");break;
     case "addSkill":
-      await post(action,data);shelf="Skill";panel.close();render();tell("Skill saved. Install it to start using it.");break;
+    case "reviseSkill":
+      await post(action,{...data,id:form.dataset.id});shelf="Skill";panel.close();render();tell("Draft saved. Review and approve it before use.");break;
     case "modelAccess":{
       const policy=Object.fromEntries(Object.keys(modelTasks).map(k=>[k,data[k]]));
       for(const name of ["notes","embeddings"])policy[name]=form.elements[name].checked;

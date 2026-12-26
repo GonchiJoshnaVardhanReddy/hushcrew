@@ -43,9 +43,11 @@ def validate(state):
     """Reject mixed partitions before making any portion available to a caller."""
     from hushcrew.access import members
     from hushcrew.access import model_policy
+    from hushcrew.agents import academy
     model_policy.settings(state)
     case_access.validate(state)
     scope = workspace(state)
+    academy.validate_skills(state)
     members.validate(state, scope)
     cases = {c["id"] for c in state["cases"]}
     agents = {a["id"] for a in state["agents"]}

@@ -24,13 +24,67 @@ CATALOG = {
     "attention": ("Attention queue", "Plugin", [],
                   "Collect urgent open cases, failed steps and expired decisions on the overview. Reads local case and run history."),
 }
-MARKET_ACTIONS = {"install", "uninstall", "addSkill", "removeSkill"}
+MARKET_ACTIONS = {"install", "uninstall", "addSkill", "reviseSkill", "removeSkill"}
 LEARNING_ACTIONS = {"approveRule","rejectRule","archiveRule","restoreRule","pinRule","reflectRule"}
+SKILL_FIELDS = ("id", "spaceId", "family", "version", "previous", "name", "groups", "text",
+                "category", "origin", "maintainer", "purpose", "inputs", "outputs", "fixture")
+
+
+def checksum(item):
+    from hushcrew.agents.verification import digest
+    return digest({k: item.get(k) for k in SKILL_FIELDS})
+
+
+def stage(state, item, parent=None):
+    """Declare a fixed text-only contract. A revision cannot select a new workflow or capability."""
+    item.update(spaceId=state["boundary"]["workspace"], family=parent["family"] if parent else item["id"],
+                previous=parent["id"] if parent else None, maintainer=state["boundary"]["owner"],
+                purpose=item["name"], inputs=["workflow"], outputs=["reviewGuidance"],
+                fixture="F1-text-v1")
+    item["checksum"] = checksum(item)
+
+
+def validate_skills(state):
+    from hushcrew.access import boundaries
+    items = state.get("customSkills", [])
+    if "skillSchema" not in state:
+        # Old vaults stored owner-authored text without a publication record.
+        require(all("spaceId" not in p and "checksum" not in p for p in items), boundaries.DENIED)
+        return
+    require(state["skillSchema"] == 1, boundaries.DENIED)
+    by_id = {p["id"]: p for p in items}
+    require(len(by_id) == len(items) and not set(by_id).intersection(CATALOG), boundaries.DENIED)
+    active = set()
+    for item in items:
+        boundaries.check(state, item)
+        require(item.get("checksum") == checksum(item) and item["category"] == "Skill"
+                and item["origin"] == "Local owner" and item["maintainer"] == state["boundary"]["owner"]
+                and len(item["groups"]) == 1 and item["groups"][0] in GROUPS
+                and item["inputs"] == ["workflow"] and item["outputs"] == ["reviewGuidance"]
+                and item["fixture"] == "F1-text-v1", boundaries.DENIED)
+        if item["previous"] is None:
+            require(item["family"] == item["id"] and item["version"] == 1, boundaries.DENIED)
+        else:
+            parent = by_id.get(item["previous"])
+            require(parent and parent["family"] == item["family"] and parent["groups"] == item["groups"]
+                    and parent["version"] < item["version"] and parent.get("approvedAt"), boundaries.DENIED)
+        if item["id"] in state["installed"]:
+            require(item["family"] not in active and item.get("approvedBy") == state["boundary"]["owner"] and item.get("approvedAt")
+                    and item.get("activation"), boundaries.DENIED)
+            active.add(item["family"])
 
 
 def prepare(s):
     s.setdefault("installed", ["handbook"])
     s.setdefault("customSkills", [])
+    if "boundary" in s and "skillSchema" not in s:
+        validate_skills(s)
+        for item in s["customSkills"]:
+            stage(s, item)
+            if item["id"] in s["installed"]:
+                s["installed"].remove(item["id"])
+                log(s, "Local skill held for owner review", item["id"])
+        s["skillSchema"] = 1
     s.setdefault("rules", [])
     s.setdefault("curation", {"enabled": True, "last": None})
     for rule in s["rules"]:
@@ -45,23 +99,52 @@ def catalog(s):
 
 
 def market(s, action, data):
+    require(action in MARKET_ACTIONS, "Choose an available marketplace action.")
+    require(set(data) <= ({"rev", "name", "group", "text"} if action == "addSkill" else
+                         {"rev", "id", "text"} if action == "reviseSkill" else {"rev", "id"}),
+            "A skill can supply only review text.")
     if action == "addSkill":
         group=field(data,"group")
         require(group in GROUPS,"Select an available workflow.")
         name=field(data,"name",60)
-        require(not any(item["id"].casefold()==name.casefold() for item in catalog(s)), "Choose another skill name.")
+        require(not any(name.casefold() in (p["id"].casefold(), p["name"].casefold())
+                        for p in catalog(s)), "Choose another skill name.")
         item=dict(id=uid(),name=name,category="Skill",groups=[group],text=field(data,"text",450),
                   version=1,origin="Local owner")
+        stage(s, item)
         s["customSkills"].append(item)
         log(s,"Local skill created",item["id"])
         return
     item=pick(catalog(s),data.get("id"))
     installed=s["installed"]
+    if action=="reviseSkill":
+        require(item["origin"] == "Local owner" and item["id"] in installed,
+                "Select an installed local skill.")
+        version = 1 + max(p["version"] for p in s["customSkills"] if p["family"] == item["family"])
+        draft = dict(id=uid(), name=item["name"], category="Skill", groups=item["groups"][:],
+                     text=field(data, "text", 450), version=version, origin="Local owner")
+        require(draft["text"] != item["text"], "Change the guidance before saving a revision.")
+        stage(s, draft, item)
+        s["customSkills"].append(draft)
+        log(s, "Local skill revision staged", f"{draft['id']} v{version} · based on {item['id']}")
+        return
     if action=="install":
         require(item["id"] not in installed,"Already installed.")
+        prior = None
         if item["category"]=="Skill":
+            if item["origin"] == "Local owner":
+                validate_skills(s)
+                prior = next((p["id"] for p in s["customSkills"] if p["family"] == item["family"]
+                              and p["id"] in installed), None)
+                require(item.get("approvedAt") or prior == item["previous"],
+                        "The active version changed. Review the current skill before revising it.")
             for group in item["groups"]:
-                require(len(skills(s,group))<3,"Remove a matching skill first. Each workflow has three places.")
+                require(prior or len(skills(s,group))<3,"Remove a matching skill first. Each workflow has three places.")
+            if item["origin"] == "Local owner":
+                if prior:
+                    installed.remove(prior)
+                item.update(approvedBy=s["boundary"]["owner"], approvedAt=now(), activation=uid())
+                log(s, "Local skill approved", f"{item['id']} v{item['version']} · {item['checksum']} · supersedes {prior or 'none'}")
         installed.append(item["id"])
     elif action=="uninstall":
         require(item["id"] in installed,"Already removed.")
@@ -73,13 +156,18 @@ def market(s, action, data):
                     policy["version"]+=1
     else:
         require(item["origin"]=="Local owner" and item["id"] not in installed, "Uninstall a local skill before deleting it.")
+        require(not any(p["previous"] == item["id"] for p in s["customSkills"]),
+                "Keep the rollback version while a revision depends on it.")
         s["customSkills"].remove(item)
     log(s,{"install":"Installed","uninstall":"Uninstalled","removeSkill":"Deleted local skill"}[action],item["id"])
 
 
-def skills(s, group):
-    return [item for item in catalog(s) if item["id"] in s["installed"] and group in item["groups"]
-            and item["category"]=="Skill"]
+def skills(s, group=None):
+    validate_skills(s)
+    installed = set(s.get("installed", ()))
+    return [item for item in catalog(s) if item["id"] in installed and item["category"] == "Skill"
+            and (group is None or group in item["groups"])
+            and (item["origin"] == "hushcrew" or s.get("skillSchema") == 1)]
 
 
 def active_rules(s, agent_id, group, kind):

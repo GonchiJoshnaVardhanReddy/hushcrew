@@ -26,7 +26,13 @@ The [branch directory](Workspace-Access.md#link-an-employee-across-branches) lin
 
 ## Case read permissions
 
-The application chooses the assignment locally. The owner can override it with an eligible role. The model drafts an answer after the application has chosen the permitted reads. The table sets the maximum for each step. A read runs only if the role is eligible and the owner enabled it. The checklist also requires the installed handbook.
+The application chooses the assignment locally. It records workflow eligibility, skips dismissed roles and prefers a reviewer with requests left. If a workflow lacks an independent reviewer, the review waits for the owner to appoint one or adjust limits. Changing a display name or voice leaves permissions unchanged. The owner can override the assignment with an eligible role. The model drafts an answer after the application has chosen the permitted reads. The table sets the maximum for each step. A read runs only if the role is eligible and the owner enabled it. The checklist also requires the installed handbook.
+
+### Local skill versions
+
+In Marketplace, save a draft and review its guidance, workflow and checksum before approving installation. Older local skills without a publication record wait for a new approval. **Revise** stages text for the same workflow while the installed version remains active. **Reject** removes a draft. Approval replaces that skill’s installed version. **Restore version** returns to a previously approved version with fresh owner confirmation. Uninstalling withdraws the guidance. Recheck pending jobs and prepare new drafts after a change.
+
+The workspace owner maintains each local skill. Its purpose is the named check. The workflow selects text for the review guidance field. No executable code or tool grants can be added. [F1 and F2 fixtures](../tests/test_skill_versions.py) exercise this contract and rollback with a recording adapter. They cannot establish whether a particular instruction improves answers on unseen cases. Keep that decision with an independent reviewer and the owner.
 
 | Step | Possible tool reads, in order |
 | --- | --- |

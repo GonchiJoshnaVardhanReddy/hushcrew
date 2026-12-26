@@ -303,12 +303,14 @@ def enrolled(s,c):
 def review_policy(state, case):
     """A saved job may only resume under the same evidence, grants and spending limits."""
     from hushcrew.access import model_policy
+    from hushcrew.agents import academy
     roles = ["chief", *GROUPS[case["group"]]]
     return verification.digest([
         verification.source_key(case), case["protection"], case.get("sharing", "Delegatable"),
         case["agent"], active(state, "chief")["id"], alerts.binding(state), model_policy.settings(state),
         [(r, state["policies"][r], state["caps"][r]) for r in roles],
         state["limit"], state.get("allocation"), sorted(state["installed"]),
+        *[(p["id"], p["activation"]) for p in academy.skills(state, case["group"]) if p.get("activation")],
     ])
 
 
