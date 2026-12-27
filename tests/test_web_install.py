@@ -1,7 +1,9 @@
 """Exercise the packaged release and browser launcher with installed dependencies."""
 from contextlib import contextmanager
+from hashlib import sha256
 import os
 from pathlib import Path
+import re
 import shutil
 import signal
 import socket
@@ -16,6 +18,56 @@ import venv
 import zipfile
 
 from distribution import build_web, setup_web, manifest
+
+
+class DevelopmentPackage(unittest.TestCase):
+    def test_installer_pair_is_pinned_and_documented_separately(self):
+        root = build_web.ROOT
+        instructions = (root/"README.md").read_text(encoding="utf-8")
+        pins = []
+        for name in ("install.sh", "install.ps1"):
+            data = (root/name).read_bytes().replace(b"\r\n", b"\n")
+            text = data.decode()
+            [rev] = re.findall(r"/hushcrew/([0-9a-f]{40})/downloads/web/hushcrew-web\.zip", text)
+            [checksum] = re.findall(r"checksum\s*=\s*'([0-9a-f]{64})'", text)
+            pins.append((rev, checksum))
+            self.assertIn(sha256(data).hexdigest(), instructions)
+        self.assertEqual(pins[0], pins[1])
+
+    def test_development_zip_matches_clean_build_and_rejects_added_content(self):
+        report = build_web.verify()
+        self.assertEqual(report["package"], sha256(build_web.ARCHIVE.read_bytes()).hexdigest())
+        with tempfile.TemporaryDirectory() as tmp:
+            archive = Path(tmp)/"candidate.zip"
+            shutil.copyfile(build_web.ARCHIVE, archive)
+            with zipfile.ZipFile(archive, "a") as z:
+                z.writestr("app/unexpected.txt", b"fictional")
+            with self.assertRaisesRegex(ValueError, "members"):
+                build_web.verify(archive)
+
+    def test_incomplete_build_preserves_previous_zip_and_unchanged_build_is_idle(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            archive = Path(tmp)/"candidate.zip"
+            digest = build_web.build(archive)
+            saved = archive.stat().st_mtime_ns
+            self.assertEqual(digest, build_web.build(archive))
+            self.assertEqual(saved, archive.stat().st_mtime_ns)
+            with patch.object(build_web, "ASSETS", ["missing.example"]):
+                with self.assertRaises(FileNotFoundError):
+                    build_web.build(archive)
+            self.assertEqual(digest, sha256(archive.read_bytes()).hexdigest())
+
+    def test_substituted_module_rejected_even_with_same_member_names(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            archive = Path(tmp)/"candidate.zip"
+            with zipfile.ZipFile(build_web.ARCHIVE) as source, zipfile.ZipFile(archive, "w") as target:
+                for info in source.infolist():
+                    data = source.read(info)
+                    if info.filename == "app/start.py":
+                        data = b"#" + data[1:]
+                    target.writestr(info, data)
+            with self.assertRaisesRegex(ValueError, "start.py"):
+                build_web.verify(archive)
 
 
 def local_deps(release, uv):

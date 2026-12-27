@@ -8,6 +8,7 @@ on:
       - 'install.sh'
       - 'distribution/setup_web.py'
       - 'distribution/build_web.py'
+      - 'distribution/check_web.py'
       - 'distribution/manifest.py'
       - 'distribution/recall.json'
       - 'hushcrew/**'
@@ -16,6 +17,7 @@ on:
       - '*.py'
       - 'static/**'
       - 'tests/**'
+      - 'tools/**'
       - 'package*.json'
       - 'requirements.txt'
       - 'examples/build_playground.py'
@@ -68,7 +70,12 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
-      - name: Install and reopen on Windows
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.12'
+      - name: Verify, install and reopen the checked-out development ZIP
+        run: python -m distribution.check_web
+      - name: Install and reopen the pinned release on Windows
         if: runner.os == 'Windows'
         shell: powershell
         run: |
@@ -86,7 +93,7 @@ jobs:
           if (-not $state.locked -or $state.exists) { throw 'Fresh workspace did not open' }
           $ui = Invoke-WebRequest -UseBasicParsing http://127.0.0.1:8741/assets/shift.js
           if ($ui.Content -notmatch 'queue-workflow') { throw 'Incorrect web release' }
-      - name: Install and reopen on macOS or Linux
+      - name: Install and reopen the pinned release on macOS or Linux
         if: runner.os != 'Windows'
         shell: bash
         run: |

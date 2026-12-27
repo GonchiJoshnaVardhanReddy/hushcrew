@@ -55,6 +55,16 @@ Extend `tests/test_workspace.py`, `tests/test_connections.py`, `tests/test_watch
 
 At `5f7ea4c9`, the installer and Rust workflows passed seven jobs (Windows Server 2022, Ubuntu 24.04, macOS 15). Full extension tests and queue replay were Linux-only. Native Windows 11, connected-model answer quality, independent sign-off and supervised pilot remain unverified. Evidence: [installer checks](https://github.com/GonchiJoshnaVardhanReddy/hushcrew/actions/runs/50727049921), [Rust checks](https://github.com/GonchiJoshnaVardhanReddy/hushcrew/actions/runs/50727049976).
 
+### Development package checks
+
+The published commands in the README install a fixed release. Their SHA-256 values stay tied to the scripts and the same published package. A successful launch of that release cannot establish the contents of the development ZIP.
+
+1. Run `python -m distribution.build_web --check` on Python 3.12. It builds twice in temporary storage and checks every member, its metadata and content against the development ZIP. Use `--exact` on the build machine for identical compressed bytes. Other zlib versions can encode the same input differently. Run `python -m distribution.build_web` only when the package inputs changed.
+2. Run `python -m distribution.check_web`. It uses the selected platform's hash-pinned uv package, installs the candidate twice in a disposable home and compares the installed tree with the package. It then removes the unpacked source, starts the generated launcher twice on loopback and compares served assets with the installed files. The script needs dependency downloads. It never changes installer pins or uses a customer workspace.
+3. To include the fictional owner walkthrough, install Playwright as in the web workflow, set `CHROME` to a local Chromium executable and add `--browser`. The second launch must find the new workspace locked. Run `python tests/check_browser.py` and `python tests/check_directory.py` separately for source, recovery and cross-branch checks.
+
+Retain the commit, package and installed application digests with each job. The three platform jobs exercise the candidate and the pinned installer separately. The temporary sign-in test runs only on Windows Server and does not establish Windows 11 acceptance.
+
 ### Local rehearsal and comparison
 
 Run `python tests/rehearse.py` in a clean development checkout. The first record covers the 60-event queue and ten duplicate inputs. The second is a redacted recovery report for two fictional branches. It includes package and policy checksums, the fixture version, approval events, counts and open gates. GitHub Actions supplies the candidate commit and run ID. The Linux native job retains this report in its log. The [repeat test](../tests/test_recovery_acceptance.py) checks the same outcomes twice. The browser check reopens a separate recovery copy through `start.py --web` at mobile width. Follow the [operator instructions](OPERATIONS.md) before reconnecting anything.

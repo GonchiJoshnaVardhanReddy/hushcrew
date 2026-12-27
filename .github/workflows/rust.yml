@@ -8,6 +8,15 @@ on:
       - 'rust/**'
       - 'hushcrew/operations/watch.py'
       - 'tests/test_watch.py'
+      - 'tests/test_worker_recovery.py'
+      - 'tests/test_provider_contracts.py'
+      - 'tests/test_pilot_evaluation.py'
+      - 'tests/test_release_evidence.py'
+      - 'tests/test_web_install.py'
+      - 'tools/evaluate_pilot.py'
+      - 'tools/release_evidence.py'
+      - 'distribution/check_web.py'
+      - 'distribution/build_web.py'
       - 'hushcrew/agents/memory.py'
       - 'hushcrew/agents/lineage.py'
       - 'hushcrew/core/recovery.py'
@@ -77,6 +86,13 @@ jobs:
           python -m unittest discover -s tests -p test_lineage.py
           python -m unittest discover -s tests -p test_verification.py
           python -m unittest discover -s tests -p test_watch.py -k schedule_batch
+          python -m unittest discover -s tests -p test_budget_guard.py
+          python -m unittest discover -s tests -p test_pilot_evaluation.py
+      - name: Check Windows user protection and temporary shortcut
+        if: runner.os == 'Windows'
+        run: |
+          python -m pip install pywin32==311
+          python -m unittest discover -v -s tests -p test_watch.py -k windows_temporary_resume
       - name: Evaluate scoped memory and abstention
         run: python -m tools.evaluate_memory --check
       - name: Benchmark local processing

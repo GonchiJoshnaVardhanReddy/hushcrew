@@ -32,6 +32,8 @@ The app opens at [127.0.0.1:8741](http://127.0.0.1:8741/). Keep the server windo
 
 Open the [offline demo](docs/hushcrew-Preview.html) and choose **Open sample inbox** for a tour with fictional records. Reloading clears your changes.
 
+**Testing the development branch?** The install commands above still fetch the pinned release. From a checkout with Python 3.12, run `python -m distribution.build_web --check` to verify the development ZIP offline. Run `python -m distribution.check_web` to install and reopen that ZIP in a temporary home. This second check downloads the pinned runtime manager and dependencies. It leaves your existing launcher and workspace alone. [Development checks](documents/Verification-Plan.md#development-package-checks)
+
 Press **Ctrl K** or **⌘ K** to find a page, case or active agent. In Inbox, press **/** to search the queue, **↓** to focus results, then **↑** or **↓** to preview cases and **Enter** to open one. On a phone, swipe through the case cards and tap to preview. Filter by review stage to see who needs to act next. Search Settings to jump straight to the matching controls.
 
 ## Source map
