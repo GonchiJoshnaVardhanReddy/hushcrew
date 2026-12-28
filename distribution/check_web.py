@@ -1,6 +1,7 @@
 """Verify the development ZIP, install it twice in an empty home, then reopen its launcher."""
 import argparse
 from contextlib import contextmanager
+from hashlib import sha256
 import json
 import os
 from pathlib import Path
@@ -15,6 +16,14 @@ from urllib.request import build_opener, ProxyHandler
 import zipfile
 
 from . import build_web, setup_web
+
+
+def application_id(package):
+    """Independent reference from canonical archive paths, including case and separators."""
+    result = sha256()
+    for name in sorted(n for n in package.namelist() if n.startswith("app/")):
+        result.update(name[4:].encode()+b"\0"+sha256(package.read(name)).digest())
+    return result.hexdigest()
 
 
 def manager(bundle, work):
@@ -86,8 +95,10 @@ def check(uv=None, browser=False):
         result = build_web.verify(archive)
         bundle = work/"bundle"
         with zipfile.ZipFile(archive) as package:
+            expected = application_id(package)
             package.extractall(bundle)
-        expected = setup_web.digest(bundle/"app")
+        if setup_web.digest(bundle/"app") != expected:
+            raise RuntimeError("Platform-specific or mismatched application identity")
         executable = Path(uv).resolve(strict=True) if uv else manager(bundle, work)
         home = work/"User"
         home.mkdir()

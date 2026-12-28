@@ -17,7 +17,7 @@ from urllib.request import urlopen
 import venv
 import zipfile
 
-from distribution import build_web, setup_web, manifest
+from distribution import build_web, check_web, setup_web, manifest
 
 
 class DevelopmentPackage(unittest.TestCase):
@@ -118,6 +118,18 @@ class WebInstall(unittest.TestCase):
                     self.assertTrue(z.read(name) == shipped.read(name), f"Rebuild web bundle for {name}")
             z.extractall(self.home)
         self.source=self.home/"app"
+
+    def test_application_digest_uses_zip_order_on_every_platform(self):
+        with zipfile.ZipFile(build_web.ARCHIVE) as package:
+            self.assertEqual(check_web.application_id(package), setup_web.digest(self.source))
+        for name in ("Zebra.txt", "aardvark.txt"):
+            (self.source/name).write_bytes(name.encode())
+        with zipfile.ZipFile(self.home/"order.zip", "w") as z:
+            for file in self.source.rglob("*"):
+                if file.is_file():
+                    z.write(file, "app/"+file.relative_to(self.source).as_posix())
+        with zipfile.ZipFile(self.home/"order.zip") as package:
+            self.assertEqual(check_web.application_id(package), setup_web.digest(self.source))
 
     def test_native_targets_and_missing_wheel(self):
         for system, machine, libc, expected in [

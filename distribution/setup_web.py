@@ -43,12 +43,20 @@ def ensure_owned(root):
 
 
 def digest(source):
-    files = sorted(p for p in source.rglob("*") if p.is_file() and "__pycache__" not in p.parts)
-    if not REQUIRED <= {p.relative_to(source).as_posix() for p in files}:
+    # Windows Path ordering folds case. Use the exact POSIX names stored in the ZIP.
+    files = {}
+    if linked(source):
+        raise SystemExit("Refusing a linked application folder.")
+    for path in source.rglob("*"):
+        if linked(path):
+            raise SystemExit("Refusing a linked application file.")
+        if path.is_file() and "__pycache__" not in path.relative_to(source).parts:
+            files[path.relative_to(source).as_posix()] = path
+    if not REQUIRED <= files.keys():
         raise SystemExit("Incomplete Hushcrew application bundle.")
     result = hashlib.sha256()
-    for path in files:
-        result.update(path.relative_to(source).as_posix().encode()+b"\0")
+    for name, path in sorted(files.items()):
+        result.update(name.encode()+b"\0")
         result.update(hashlib.sha256(path.read_bytes()).digest())
     return result.hexdigest()
 
@@ -190,7 +198,7 @@ def install(source, root, uv):
     if linked(target):
         raise SystemExit("Refusing a linked release.")
     if target.exists():
-        if not (target/".ready").is_file() or (target/".ready").read_text()!=checksum:
+        if linked(target/".ready") or not (target/".ready").is_file() or (target/".ready").read_text()!=checksum:
             raise SystemExit(f"Incomplete installation in {target}. Finish or move it aside and retry.")
         if digest(target/"app") != checksum:
             raise SystemExit("Installed files changed. Move the modified release aside and reinstall.")
