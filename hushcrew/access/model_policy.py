@@ -98,6 +98,18 @@ def strings(value, names):
     require(all(isinstance(v, str) for v in value.values()), BAD_CONTEXT)
 
 
+def encode_context(ctx):
+    """Apply the same UTF-8 limit at reservation and at the provider boundary."""
+    require(type(ctx) is dict, BAD_CONTEXT)
+    try:
+        encoded = json.dumps(ctx, ensure_ascii=False, allow_nan=False)
+        length = len(encoded.encode("utf-8"))
+    except (TypeError, ValueError, RecursionError):
+        require(False, BAD_CONTEXT)
+    require(length <= 256 * 1024, BAD_CONTEXT)
+    return encoded
+
+
 def validate_context(state, role, purpose, ctx, step):
     """Allow only server-defined data shapes before making a paid reservation."""
     from hushcrew.agents import runtime
@@ -150,8 +162,14 @@ def validate_context(state, role, purpose, ctx, step):
                     == history, BAD_CONTEXT)
             rules, skills = runtime.guidance(state, case, agent, step.kind)
             require(ctx.get("reviewGuidance", []) == [r["text"] for r in rules + skills], BAD_CONTEXT)
-            if "tasks" in step.reads:
-                require(ctx["toolResults"]["tasks"] == runtime.tool_result(state, case, "tasks"), BAD_CONTEXT)
+            for name in step.reads:
+                if name == "checklist":
+                    # Compare against the bundled text, without a second MCP call.
+                    from hushcrew.integrations.handbook import review_checklist
+                    expected = review_checklist(case["group"])
+                else:
+                    expected = runtime.tool_result(state, case, name)
+                require(ctx["toolResults"][name] == expected, BAD_CONTEXT)
             for row in ctx["recent"]:
                 strings(row, {"at", "text", "kind"})
             from hushcrew.agents import planning
@@ -160,7 +178,15 @@ def validate_context(state, role, purpose, ctx, step):
         require(step is None, BAD_CONTEXT)
         check_fields(ctx, FIELDS[purpose])
         if purpose == "learning":
+            from hushcrew.access import case_access
+            from hushcrew.agents import academy
             strings(ctx, FIELDS[purpose])
+            require(any(r["agent"] == agent["id"] and r["state"] == "Pending"
+                        and not r.get("needsReview") and r["group"] == ctx["workflow"]
+                        and r["kind"] == ctx["task"] and r["proposal"] == ctx["draft"]
+                        and case_access.rules_allowed(state, r)
+                        and academy.source_item(state, r)["grade"]["reason"] == ctx["review"]
+                        for r in state["rules"]), BAD_CONTEXT)
         else:
             require(role == "chief", BAD_CONTEXT)
             if purpose == "chat":
@@ -171,7 +197,9 @@ def validate_context(state, role, purpose, ctx, step):
                 for turn in ctx["recent"]:
                     strings(turn, {"question", "answer"})
             else:
-                strings({k: ctx[k] for k in PROFILE}, PROFILE)
+                answers = {k: ctx[k] for k in PROFILE}
+                strings(answers, PROFILE)
+                require(answers == state.get("onboarding"), BAD_CONTEXT)
     if "preferences" in ctx:
         from hushcrew.agents import bridge
         strings(ctx["preferences"], PREFERENCES)
@@ -179,11 +207,7 @@ def validate_context(state, role, purpose, ctx, step):
     if "profile" in ctx:
         strings(ctx["profile"], PROFILE)
         require(ctx["profile"] == profile_for(state), BAD_CONTEXT)
-    try:
-        length = len(json.dumps(ctx, ensure_ascii=False, allow_nan=False).encode("utf-8"))
-    except (TypeError, ValueError, RecursionError):
-        require(False, BAD_CONTEXT)
-    require(length <= 256 * 1024, BAD_CONTEXT)
+    encode_context(ctx)
 
 
 def adapter(state, purpose, model):
@@ -198,7 +222,7 @@ def adapter(state, purpose, model):
 
 def output(text, tokens, purpose):
     limit = {"setup": 300, "learning": 450}.get(purpose, 6000)
-    require(isinstance(text, str) and 0 < len(text.strip()) <= limit and not INVALID_TEXT.search(text)
+    require(isinstance(text, str) and len(text) <= limit and text.strip() and not INVALID_TEXT.search(text)
             and type(tokens) is int and 0 <= tokens < 2**53, BAD_OUTPUT)
     value = text.strip()
     # Structured objects, runnable snippets and instructions to tools are outside a prose reply.

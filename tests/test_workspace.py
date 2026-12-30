@@ -947,9 +947,10 @@ class Adapters(unittest.IsolatedAsyncioTestCase):
         state["private"]["api"]="dummy"
         def respond(req):
             self.assertEqual(str(req.url),providers.API+"/responses")
-            return httpx.Response(200,text=(
+            return httpx.Response(200,headers={"Content-Type":"text/event-stream"},text=(
                 'data: {"type":"response.output_text.delta","delta":"Summary"}\n\n'
-                'data: {"type":"response.completed","response":{"usage":{"total_tokens":18}}}\n\n'))
+                'data: {"type":"response.completed","response":{"status":"completed","output":[{"type":"message",'
+                '"role":"assistant","content":[{"type":"output_text","text":"Summary"}]}],"usage":{"total_tokens":18}}}\n\n'))
         with patch("hushcrew.integrations.providers.client",side_effect=lambda:httpx.AsyncClient(transport=httpx.MockTransport(respond))):
             self.assertEqual(await providers.complete(model_policy.adapter(state,"cases","demo"),"draft",{}),("Summary",18))
 
@@ -959,7 +960,7 @@ class Adapters(unittest.IsolatedAsyncioTestCase):
         def respond(req):
             if req.url.path.endswith("tags"):
                 return httpx.Response(200,json={"models":[{"name":"local"},{"name":"cloudmodel","remote_host":"remote"}]})
-            return httpx.Response(200,json={"message":{"content":"Draft"},"eval_count":5})
+            return httpx.Response(200,json={"message":{"role":"assistant","content":"Draft"},"done":True,"eval_count":5})
         with patch("hushcrew.integrations.providers.client",side_effect=lambda:httpx.AsyncClient(transport=httpx.MockTransport(respond))):
             self.assertEqual(await providers.complete(model_policy.adapter(state,"cases","local"),"draft",{}),("Draft",5))
 

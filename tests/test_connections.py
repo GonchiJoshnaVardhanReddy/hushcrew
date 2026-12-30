@@ -92,7 +92,10 @@ class Connections(unittest.IsolatedAsyncioTestCase):
             self.assertNotIn("max_output_tokens",payload)
             self.assertTrue(payload["stream"])
             self.assertFalse(payload["store"])
-            return httpx.Response(200,text='data: {"type":"response.output_text.delta","delta":"Test"}\n\ndata: {"type":"response.completed","response":{}}\n\n')
+            message = dict(type="message", role="assistant", content=[dict(type="output_text", text="Test")])
+            finish = dict(type="response.completed", response=dict(status="completed", output=[message]))
+            return httpx.Response(200, headers={"Content-Type": "text/event-stream"},
+                text='data: {"type":"response.output_text.delta","delta":"Test"}\n\ndata: '+json.dumps(finish)+'\n\n')
         with patch("hushcrew.integrations.providers.client",side_effect=lambda:httpx.AsyncClient(transport=httpx.MockTransport(respond))):
             await providers.exchange(plan,txn,"sample-code")
             self.assertEqual((await providers.models(s,"plan"))[0]["id"],"sample")
@@ -237,16 +240,17 @@ class Connections(unittest.IsolatedAsyncioTestCase):
             client.assert_not_called()
 
     async def test_cloud_stream_rejects_nontext_items_and_limits_bytes(self):
-        data = 'data: {"type":"response.output_text.delta","delta":"Draft"}\n'
+        data = 'data: {"type":"response.output_text.delta","delta":"Draft"}\n\n'
+        headers = {"Content-Type": "text/event-stream"}
         for event in ({"type":"response.output_item.added","item":{"type":"function_call"}},
                       {"type":"response.completed","response":{"status":"failed"}},
-                      {"type":"response.completed","response":{"output":[{"type":"mcp_call"}]}}):
+                      {"type":"response.completed","response":{"status":"completed","output":[{"type":"mcp_call"}]}}):
             with self.assertRaises(domain.Problem):
-                await providers.cloud_text(httpx.Response(200,text=data+"data: "+json.dumps(event)))
+                await providers.cloud_text(httpx.Response(200, headers=headers, text=data+"data: "+json.dumps(event)+"\n\n"))
         with patch.object(providers,"RESPONSE_LIMIT",16), self.assertRaises(domain.Problem):
-            await providers.cloud_text(httpx.Response(200,content=b"x"*17))
+            await providers.cloud_text(httpx.Response(200, headers=headers, content=b"x"*17))
         with self.assertRaises(domain.Problem):
-            await providers.cloud_text(httpx.Response(200,text=data))
+            await providers.cloud_text(httpx.Response(200, headers=headers, text=data))
 
     async def test_resource_identity_and_mime_must_match(self):
         server = Obj(capabilities=Obj(resources=True,tools=False),

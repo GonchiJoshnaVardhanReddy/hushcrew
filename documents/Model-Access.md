@@ -1,6 +1,6 @@
 # Model access and MCP resources
 
-**Hushcrew web source · 19 December 2026 · Phase C**
+**Hushcrew web source · Phases C and G**
 
 Use this guide to decide which tasks may send data to a model, understand a paused review and reconnect a custom MCP server. Only a workspace owner can change these settings. Apply them separately to each private, branch or department vault.
 
@@ -52,9 +52,21 @@ flowchart TD
     J -->|Yes| K["Save for review"]
 ```
 
-The server selects the purpose internally. It checks case permissions before tools and memory retrieval. The model adapter receives the selected provider’s credential where needed, never the whole workspace. The outbound context is limited to 256 KiB of UTF-8 JSON before duplicate evidence text is removed. A request that reaches the reservation step can consume budget even if the answer fails validation.
+The server selects the purpose internally. It checks case permissions before tools and memory retrieval. Before reserving a request, it compares setup answers to the current brief, lesson feedback to an eligible pending proposal and tool results to the authorized record or bundled handbook. The adapter receives only the selected connection’s credentials. The outbound context is limited to 256 KiB of UTF-8 JSON before duplicate evidence text is removed.
 
-The generation adapters accept a maximum of 2 MiB of uncompressed response data. They reject malformed or incomplete replies, reported tool calls, invalid usage counts and disallowed control characters. Text limits are 300 characters for setup, 450 for a lesson and 6,000 for other replies. A proposed task list must contain one to three printable titles. Invalid lists and unknown passage numbers fail the run. Passing these checks cannot establish that a claim is true. Review source passages before acting.
+### Provider connections and interrupted requests
+
+| Operation | Required checks |
+| --- | --- |
+| Sign-in and refresh | Each token, discovery or public key reply has a 128 KiB limit and a 15-second deadline. Refresh can retain or narrow the existing grant. An expired owner identity or changed connection stops the next request. |
+| Model selection | Catalogs have a 15-second deadline, a 2 MiB limit and at most 4,096 entries. Duplicate selectable identifiers fail the lookup. Before sending a prompt, Ollama must still list the selected model locally. Remote entries and cloud names are excluded. |
+| Cloud generation | A complete event stream must contain a successful final response. The final assistant text must match the streamed text. A conflicting response identifier, tool call, refusal, incomplete frame or later output after completion invalidates the draft. |
+| Local generation | A finished Ollama reply must contain assistant text. A different reported model, remote model marker, tool call or truncated reply invalidates the draft. |
+| Disconnect | The app clears the local connection even if the issuer cannot confirm revocation. Only the configured issuer origin may receive the token. If revocation is unconfirmed, check the provider’s account settings separately. |
+
+Provider reads require the expected media type and uncompressed UTF-8. The app rejects redirects and checks declared and received lengths. Each generation response has a 2 MiB ceiling, including comments and trailing data. Text limits are 300 characters for setup, 450 for a lesson and 6,000 for other replies. A proposed task list must contain one to three printable titles. Invalid lists and unknown passage numbers fail the run. Passing these checks cannot establish that a claim is true. Review source passages before acting.
+
+A paid API response needs a positive token total. If input and output counts are supplied, they must agree with that total and the output may not exceed the requested 1,400 tokens. Plan and local providers can omit counts. A zero in that situation means no tokens were reported. A failed request can still consume the [internal allowance](Phase-G-Budget-Validation.md). A missing or invalid API response leaves its reservation **Unconfirmed** across restart, with the charge unknown. Check the provider’s usage record before reconciling or retrying. The app does not automatically change providers.
 
 ## Resume work safely
 
@@ -89,4 +101,6 @@ Server metadata is self-reported. A resource can change its contents while keepi
 
 The [model policy](../hushcrew/access/model_policy.py), [provider adapters](../hushcrew/integrations/providers.py), [MCP client](../hushcrew/integrations/connectors.py) and [worker](../watch.py) share the local owner and workspace checks. See [provider and MCP tests](../tests/test_connections.py), [workspace tests](../tests/test_workspace.py), [worker tests](../tests/test_watch.py) and the [browser flow](../tests/check_browser.py).
 
-The local tests used simulated provider responses and disposable servers. [Control tests](../tests/test_controls.py) cover protection after note deletion and export filtering. Worker tests cover uncertain delivery. Citation quality, deployment with real services and independent assessment remain open.
+Run the [provider contracts](../tests/test_provider_contracts.py) from the repository root with `python -m unittest discover -s tests -p test_provider_contracts.py`. These tests use a disposable web workspace and intercept HTTP before a socket opens. They inspect the receiving end of all four generation paths, rejected requests, interrupted streams, authorization changes and reservation persistence.
+
+[Control tests](../tests/test_controls.py) cover protection after note deletion and export filtering. Worker tests cover uncertain delivery. Real sign-in and refresh, provider schema compatibility, actual billing, citation quality and independent assessment remain open.
