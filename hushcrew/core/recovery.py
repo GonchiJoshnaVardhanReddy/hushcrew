@@ -7,6 +7,7 @@ import json
 import os
 import re
 import secrets
+import stat
 import tempfile
 
 from pydantic_core import to_json
@@ -16,7 +17,8 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from hushcrew.core.domain import Problem, log, now, require
 from hushcrew.core.workspace import workspace_dir
 from hushcrew.core import vault
-from hushcrew.access import boundaries
+from hushcrew.access import boundaries, gateway, model_policy
+from hushcrew.agents import verification
 
 MAGIC=b"Hushcrew-recovery-v1\0"
 LIMIT=256*1024*1024
@@ -34,16 +36,19 @@ LOCAL_REVIEW = {"reconcileRecovery", "reconcileBudget", "protectCase", "restrict
 def matrix(state):
     if not state.get("recoveryHold"):
         return None
-    rows = [(c["id"], c.get("evidenceVersion", 0), c["protection"], c.get("sharing", "Delegatable"))
+    rows = [(verification.source_key(c), c["protection"], c.get("sharing", "Delegatable"))
             for c in state["cases"]]
-    count = len(state["private"].get("watch", {}).get("queue", []))
-    stamp = sha256(to_json([boundaries.workspace(state), state["defaultProtection"], rows, count])).hexdigest()
-    return dict(stamp=stamp, cases=len(rows), queued=count)
+    queue = state["private"].get("watch", {}).get("queue", [])
+    # A replacement record or source scope invalidates an old decision even at the same count.
+    stamp = sha256(to_json([boundaries.workspace(state), state["rev"], state["defaultProtection"],
+                            model_policy.settings(state), rows, queue])).hexdigest()
+    return dict(stamp=stamp, cases=len(rows), queued=len(queue))
 
 
 def reconcile(state, data):
     review = matrix(state)
-    require(review and set(data) == {"rev", "stamp", "confirmed"} and data["confirmed"] is True
+    require(review and gateway.owner(gateway.current()) and set(data) == {"rev", "stamp", "confirmed"}
+            and type(data["rev"]) is int and data["rev"] == state["rev"] and data["confirmed"] is True
             and data["stamp"] == review["stamp"], HELD)
     state["recoveryDecision"] = dict(**review, actor=state["boundary"]["owner"], at=now())
     state.pop("recoveryHold")
@@ -68,6 +73,9 @@ def offline(s):
     boundaries.validate(s)
     boundaries.suspend(s)
     queue=s["private"].get("watch",{}).get("queue",[])
+    for entry in queue:
+        entry.pop("principal", None)
+    s.pop("reviewReservation", None)
     private = {"watch": {"queue": queue}}
     if s["private"].get("memberHistory"):
         private["memberHistory"] = s["private"]["memberHistory"]
@@ -151,14 +159,25 @@ def snapshot(key,*,daily=False,upgrade=None):
 
 
 def restore(password):
+    from hushcrew.operations import watch
+    with watch.mutex("supervisor"), watch.mutex("worker"), watch.mutex("writer"):
+        return _restore_idle(password)
+
+
+def _restore_idle(password):
     require(not vault.exists() and available(),"Restore requires an empty workspace and restore.hcrew.")
-    with incoming().open("rb") as f:
+    path = incoming()
+    info = path.lstat()
+    require(stat.S_ISREG(info.st_mode) and info.st_size <= LIMIT and info.st_nlink == 1,
+            "Use a single local recovery file.")
+    fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0))
+    with os.fdopen(fd, "rb") as f:
+        require(os.path.samestat(info, os.fstat(f.fileno())), "Recovery file changed.")
         data=f.read(LIMIT+1)
     require(data.startswith(MAGIC) and len(data)<=LIMIT,"Invalid recovery copy.")
     state=offline(decode(data,vault.derive(password,data[len(MAGIC):len(MAGIC)+16])))
     from hushcrew.agents import lineage
     lineage.isolate(state)
-    state.pop("reviewReservation", None)
     state["budgetReview"] = True
     state.pop("recoveryDecision", None)
     state["recoveryHold"] = bool(state["cases"] or state["private"]["watch"]["queue"])

@@ -35,9 +35,9 @@ function shiftPanel()        {
     <dl>${numbers.map(([key,n])=>`<div><dt>${key}</dt><dd>${n}</dd></div>`).join("")}</dl>
     <div class="shift-next">
     ${top?`<small>${caseNumber(top)} · ${top.priority}</small><h3>${safe(top.title)}</h3>
-      <p>${step?safe(step.owner)+" · "+safe(step.title):safe(agent(top.agent).name)}</p>
+      <p>${top.watchJob?.held?"On hold · Check permissions and budget":step?safe(step.owner)+" · "+safe(step.title):safe(agent(top.agent).name)}</p>
       ${btn("case","Open case","","secondary",top.id)}`:
-      `<h3>No open cases</h3><p>Delegate a record or connect an alert source.</p>${btn("nav","Connect alerts","","secondary","integrations")}`}</div>
+      `<h3>No open cases</h3><p>${ops?.queued?"Queued alerts are waiting for assignment.":"Delegate a record or connect an alert source."}</p>${btn("nav",ops?.queued?"Check queue":"Connect alerts","","secondary","integrations")}`}</div>
     <div class="wing"><h2>Agent activity</h2>${btn("nav","View runs","","bare","runs")}</div>
     ${runs.map(r=>`<div class="shift-run"><div><b>${safe(agent(r.agent)?.name||"Previous agent")}</b><small>${safe(r.kind)}</small></div><small>${safe(r.status)}</small></div>`).join("")||"<p>Recent reviews will appear here.</p>"}
     <div class="shift-mode">${btn("nav",preferences().continuous?"Continuous review on":"Review settings","","bare","settings")}</div>
@@ -45,6 +45,7 @@ function shiftPanel()        {
 }
 
 // Only the search results are replaced while typing, keeping focus and IME state intact.
+
 
 
 
@@ -110,9 +111,10 @@ function queueBody(group            )       {
   const person=agent(c.agent);
   const next=state.plans?.[c.id]?.next;
   const position=items.indexOf(c);
-  const rowLabel=(row          )=>row.automation==="Paused"?"Paused":needsReview(row)?"Needs review":row.state;
+  const rowLabel=(row          )=>row.watchJob?.held?"On hold":row.automation==="Paused"?"Paused":needsReview(row)?"Needs review":row.state;
   const pageButton=(diff       ,label       )=>`<button type="button" data-act="peek" aria-label="${label} case" data-id="${safe(items[position+diff]?.id||"")}" ${items[position+diff]?"":"disabled"}>${diff<0?"‹":"›"}</button>`;
-  const nextText=c.automation==="Paused"?"Review paused · Check the last completed step":
+  const nextText=c.watchJob?.held?"On hold · Check permissions and budget before resuming":
+    c.automation==="Paused"?"Review paused · Check the last completed step":
     next?next.title:needsReview(c)?"Check the evidence and review the brief":
     c.state==="Ready"?"Review the evidence and record your decision":"Prepare the first brief";
   return `<div class="inbox">
@@ -128,7 +130,7 @@ function queueBody(group            )       {
       <h2>${safe(c.title)}</h2>
       <div class="case-byline">${person?sprite(person.role):""}<span>${safe(person?.name)}</span><span>Owner <b>${safe(c.owner)}</b></span>
         ${c.protection?`<span class="protection">${safe(c.protection)}</span>`:""}${chip(c.state)}</div>
-      <div class="queue-next"><div><small>Next step${next?.owner?" · "+safe(next.owner):""}</small><b>${safe(nextText)}</b></div>
+      <div class="queue-next"><div><small>Next step${c.watchJob?.held?" · Workspace owner":next?.owner?" · "+safe(next.owner):""}</small><b>${safe(nextText)}</b></div>
         ${btn("case",needsReview(c)?"Review case":"Open case","","primary",c.id)}</div>
       <h3>Evidence <span>${safe(c.source)}</span></h3>${excerptPanel(c.notes,"evidence")}
       ${last?`<section class="recent"><div class="note-heading">${sprite(agent(last.author)?.role||chief().role)}
@@ -184,14 +186,19 @@ document.addEventListener("keydown",event=>{
 
 function overview()       {
   const groups=inboxGroups(),open=groups.Open,review=groups["Needs review"];
+  const queued=state.operations?.queued||0, held=state.operations?.held?.length||0;
   if(inboxGroup&&!open.some(c=>c.group===inboxGroup))inboxGroup="";
   const top=`<section class="watchline">${horizon()}<div>
     <h1>Inbox</h1>
-    <p>${review.length?review.length+(review.length===1?" case needs":" cases need")+" your review.":open.length?"No cases waiting for review.":"Your queue is clear."}</p>
+    <p>${held?held+(held===1?" review is":" reviews are")+" on hold.":review.length?review.length+(review.length===1?" case needs":" cases need")+" your review.":queued?"Alerts are waiting for assignment.":open.length?"No cases waiting for review.":"Your queue is clear."}</p>
     <div class="actions">${addCase()}${btn("nav","Ask "+chief().name,"","secondary","chiefchat")}</div></div></section>`;
   let content;
   if(open.length){
     content=queueControls(groups)+'<div id="queue-body">'+queueBody(groups[inboxView])+'</div>';
+  }else if(queued){
+    content=`<div class="clear"><h2>Waiting for assignment</h2>
+      <p>Check monitoring and source permissions for the queued alerts.</p>
+      ${btn("nav","Check queue","","secondary","integrations")}</div>`;
   }else{
     content=`<div class="clear first-case"><div>${sprite(chief().role)}</div><div><h2>${state.cases.length?"You’re all caught up.":"Try a review with "+chiefName()}</h2>
       <p>${state.cases.length?"Your past reviews and decisions are in All cases.":"One access approval is missing. Start with sample evidence or connect your first alert source."}</p>

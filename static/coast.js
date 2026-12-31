@@ -39,7 +39,7 @@ function horizon(){
 function jumpResults(term){
   const words=term.trim().toLowerCase().split(/\s+/);
   const matches=text=>words.every(w=>text.toLowerCase().includes(w));
-  const pages=nav.filter(([,label])=>matches(label)).map(([id,label])=>["nav",id,label,"Page"]);
+  const pages=availablePages().filter(([,label])=>matches(label)).map(([id,label])=>["nav",id,label,"Page"]);
   const records=state.cases.filter(c=>matches([caseNumber(c),c.title,c.owner,c.group,c.source,c.priority,agent(c.agent)?.name].join(" ")))
     .slice(0,8).map(c=>["case",c.id,c.title,caseNumber(c)]);
   const people=state.agents.filter(a=>a.active&&matches(a.name+" "+nameOf(a.role)))

@@ -46,7 +46,7 @@ def required(action, data):
     return action in LABELS
 
 
-def summary(state, action, data):
+def summary(state, action, data, *, pending=None):
     lines = [LABELS[action], "Workspace " + "/".join(boundaries.location()) + " · revision " + str(state["rev"])]
     case_id = data.get("case") or data.get("target") or data.get("id")
     case = next((c for c in state["cases"] if c["id"] == case_id), None)
@@ -71,6 +71,13 @@ def summary(state, action, data):
         require(review and data.get("stamp") == review["stamp"], INVALID)
         lines.append(f"{review['cases']} cases · {review['queued']} queued · {review['stamp'][:16]}")
         lines.append("Old accounts, sharing codes and worker permissions stay disabled.")
+    if action == "authorizeQueue":
+        from hushcrew.operations import watch
+        counts = watch.consent_summary(state, pending)
+        lines.append(f"{counts['matchingQueued']} of {counts['awaitingConsent']} pending records match.")
+        for source, count in sorted(counts["matchingSources"].items()):
+            lines.append(f"{source} · {count}")
+        lines.append("Other queued records stay paused.")
     if action == "limits":
         for field in ("allocation", "caps"):
             lines.append(field.capitalize()+" · "+json.dumps(data.get(field), sort_keys=True)[:320])
@@ -101,20 +108,29 @@ def check(session, state, action, data, token):
     """Called under the writer lock after checking the session and revision."""
     if not required(action, data) and token is None:
         return
+    entries = session.setdefault("approvals", {})
+    # A failed or changed confirmation is consumed as well.
+    grant = entries.pop(token, None) if token is not None else None
     require(required(action, data), INVALID)
+    request = [boundaries.workspace(state), state["rev"], action, data]
+    pending = None
+    if action == "authorizeQueue":
+        from hushcrew.operations import watch
+        require(set(data) == {"rev"}, INVALID)
+        pending = watch.pending_entries(state)
+        require(pending[1], "Reconnect the original source and model before approving queued work.")
+        # Fingerprint the exact matching records. Only counts and fixed labels reach the preview.
+        request.append(pending[1])
     try:
-        body = json.dumps([boundaries.workspace(state), state["rev"], action, data],
-                          sort_keys=True, allow_nan=False, separators=(",",":")).encode()
+        body = json.dumps(request, sort_keys=True, allow_nan=False, separators=(",",":")).encode()
     except (ValueError, TypeError, RecursionError):
         require(False, INVALID)
     digest = hashlib.sha256(body).digest()
-    entries = session.setdefault("approvals", {})
     now = time.monotonic()
     if token is not None:
-        grant = entries.pop(token, None)
         require(grant and now < grant[0] and secrets.compare_digest(digest, grant[1]), INVALID)
         return
-    message = summary(state, action, data)
+    message = summary(state, action, data, pending=pending)
     while len(entries) >= 12:
         del entries[next(iter(entries))]
     token = secrets.token_urlsafe(32)

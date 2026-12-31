@@ -65,15 +65,18 @@ def config(s):
 
 
 def running(s):
-    return bool(config(s).get("generation"))
+    return live_grant(s, config(s).get("generation"))
 
 
-def pager_ready(s):
-    return config(s).get("pager",{}).get("binding")==alerts.binding(s)
+def pager_ready(s, binding=None):
+    pager = config(s).get("pager", {})
+    return (not s.get("recoveryHold") and pager.get("binding") == (binding or alerts.binding(s))
+            and gateway.owner(pager.get("principal")))
 
 
 def enabled(s):
-    return bool(s.get("studio",{}).get("continuous")) or pager_ready(s) or any(f["enabled"] for f in alerts.describe(s))
+    return not s.get("recoveryHold") and (bool(s.get("studio",{}).get("continuous")) or pager_ready(s)
+                                          or any(f["enabled"] for f in alerts.describe(s)))
 
 
 def heartbeat(status,**metrics):
@@ -158,8 +161,8 @@ def describe(s):
           ("status","checked","invalid","capacity","overdue","held","suspended","pagerError","queued","sourcesReady","deliveryError","deliveryPending","backupError","queueOverdue","oldestWait")}
     if info.get("status") not in ("Running","Reviewing","Attention","Error","Starting","Stale","Stopped","Offline"):
         info={"status":"Offline"}
-    return dict(enabled=running(s),health=info,
-                awaitingConsent=sum(needs_consent(e) for e in cfg.get("queue", [])),signIn=signin.status(),slack=notifications.status(s),queued=len(cfg.get("queue",[])),
+    return dict(enabled=running(s),health=info, **consent_summary(s),
+                signIn=signin.status(),slack=notifications.status(s),queued=len(cfg.get("queue",[])),
                 pager=bool(pager),connected=pager_ready(s),service=pager.get("service",""),
                 region=pager.get("region","US"),attention=attention(s,time.time()),
                 held=held_cases(s))
@@ -170,7 +173,7 @@ def safe_text(text):
     return text
 
 
-async def fetch_pager(pager,transport=None):
+async def fetch_pager(pager,transport=None,*,authorized=None):
     """Bounded snapshot of open incidents. Only explicit service, region and read methods."""
     headers={"Authorization":"Token token="+pager["token"],
              "Accept":"application/vnd.pagerduty+json;version=2"}
@@ -179,6 +182,9 @@ async def fetch_pager(pager,transport=None):
                                  transport=transport) as client:
         offset=0
         for _ in range(5):
+            require(gateway.owner(gateway.current()) and gateway.owner(pager.get("principal"))
+                    and (authorized is None or authorized()),
+                    "Incident source authorization ended.")
             params={"service_ids[]":pager["service"],"statuses[]":["triggered","acknowledged"],
                     "limit":100,"offset":offset,"date_range":"all","sort_by":"created_at:desc"}
             async with client.stream("GET",HOSTS[pager["region"]],headers=headers,params=params) as res:
@@ -212,21 +218,26 @@ async def fetch_pager(pager,transport=None):
 async def connect_pager(s,data):
     cfg=config(s)
     if data.get("enabled") is False:
+        alerts.suspend_work(s, "pagerduty")
         cfg.pop("pager",None)
         log(s,"PagerDuty disconnected","Read access removed from workspace")
         return
+    require(not s.get("recoveryHold") and gateway.owner(gateway.current()), boundaries.DENIED)
     require(data.get("enabled") is True,"Choose a connection mode.")
     region=field(data,"region",2)
     service=field(data,"service",48)
     token=field(data,"token",512)
     require(region in HOSTS and re.fullmatch("[A-Z0-9]+",service) and token.isascii()
             and token.isprintable() and " " not in token,"Check the service ID, region and read-only key.")
-    pager=dict(service=service,token=token,region=region,binding=alerts.binding(s))
+    pager=dict(service=service,token=token,region=region,binding=alerts.binding(s),principal=gateway.current())
     try:
         async with asyncio.timeout(30):
             await fetch_pager(pager)
     except Exception:
         raise Problem("PagerDuty read failed. Check region, service ID, permissions and availability.") from None
+    require(gateway.owner(gateway.current()), boundaries.DENIED)
+    if cfg.get("pager"):
+        alerts.suspend_work(s, "pagerduty")
     cfg["pager"]=pager
     log(s,"PagerDuty connected",service+" · "+region)
 
@@ -234,9 +245,9 @@ async def connect_pager(s,data):
 def source_scopes(s):
     """Snapshot source settings for a single synchronous pass. Never cache grants."""
     binding = alerts.binding(s)
-    scopes = {kind: [binding] for kind in alerts.SOURCES if s.get("feeds", {}).get(kind) == binding}
+    scopes = {kind: [binding] for kind in alerts.SOURCES if alerts.connected(s, kind, binding)}
     pager = config(s).get("pager", {})
-    if pager.get("binding") == binding:
+    if pager_ready(s, binding):
         scopes["pagerduty"] = [binding, pager["region"], pager["service"]]
     return scopes
 
@@ -245,8 +256,34 @@ def scope(s, kind):
     return source_scopes(s).get(kind)
 
 
-def needs_consent(row):
-    return bool(row.get("pendingConsent")) or not gateway.owner(row.get("principal"))
+def review_settings(state, group):
+    from hushcrew.access import model_policy
+    from hushcrew.agents import academy
+    roles = ["chief", *GROUPS[group]]
+    settings = [model_policy.settings(state),
+                [(r, state["policies"][r], state["caps"][r]) for r in roles],
+                state["limit"], state.get("allocation"), sorted(state["installed"]),
+                *[(p["id"], p["activation"]) for p in academy.skills(state, group) if p.get("activation")]]
+    if state["provider"] != "guided":
+        # Another month's allowance needs a fresh decision for unfinished work.
+        settings.append(now()[:7])
+    return settings
+
+
+def queue_policy(s):
+    # Waiting records predate the assigned case. Save the applicable settings at intake.
+    return verification.digest([boundaries.workspace(s), s["profile"], *review_settings(s, "Alert review")])
+
+
+def needs_consent(row, policy):
+    return (bool(row.get("pendingConsent")) or row.get("queuePolicy") != policy
+            or row.get("protection") not in case_access.LEVELS
+            or "principal" not in row or not gateway.owner(row["principal"]))
+
+
+def matches(row, workspace, scopes):
+    return (row.get("spaceId") == workspace and row.get("protection") in case_access.LEVELS
+            and bool(row.get("scope")) and row["scope"] == scopes.get(row["row"][0]))
 
 
 def approved_entries(s, queue):
@@ -254,33 +291,53 @@ def approved_entries(s, queue):
         return
     workspace = boundaries.workspace(s)
     scopes = source_scopes(s)
+    policy = queue_policy(s)
     for row in queue:
-        if (row.get("spaceId") == workspace and not needs_consent(row)
-                and row.get("scope") and row["scope"] == scopes.get(row["row"][0])):
+        if matches(row, workspace, scopes) and not needs_consent(row, policy):
             yield row
+
+
+def pending_entries(s):
+    queue = config(s).get("queue", [])
+    if not queue:
+        return [], []
+    workspace = boundaries.workspace(s)
+    scopes = source_scopes(s)
+    policy = queue_policy(s)
+    pending = [row for row in queue if needs_consent(row, policy)]
+    return pending, [row for row in pending if matches(row, workspace, scopes)]
+
+
+def consent_summary(s, entries=None):
+    pending, eligible = pending_entries(s) if entries is None else entries
+    sources = {}
+    for row in eligible:
+        name = alerts.SOURCES.get(row["row"][0], "PagerDuty")
+        sources[name] = sources.get(name, 0) + 1
+    return dict(awaitingConsent=len(pending), matchingQueued=len(eligible), matchingSources=sources)
 
 
 def authorize_queue(s):
     require(not s.get("recoveryHold"), recovery.HELD)
-    scopes = source_scopes(s)
-    count = 0
-    for entry in config(s).get("queue", ()):
-        boundaries.check(s, entry)
-        if needs_consent(entry) and entry.get("scope") and entry["scope"] == scopes.get(entry["row"][0]):
-            entry.pop("pendingConsent", None)
-            entry["principal"] = gateway.current()
-            count += 1
-    require(count, "Reconnect the original source and model before approving queued work.")
-    log(s, "Queued work approved", f"{count} records")
+    require(gateway.owner(gateway.current()), boundaries.DENIED)
+    _, eligible = pending_entries(s)
+    require(eligible, "Reconnect the original source and model before approving queued work.")
+    policy = queue_policy(s)
+    for entry in eligible:
+        entry.pop("pendingConsent", None)
+        entry.update(principal=gateway.current(), queuePolicy=policy)
+    log(s, "Queued work approved", f"{len(eligible)} records")
 
 
 def add_queue(s,rows):
+    require(not s.get("recoveryHold") and gateway.owner(gateway.current()), boundaries.DENIED)
     cfg=config(s)
     queue=cfg.setdefault("queue",[])
     known={c.get("alertKey") for c in s["cases"]}|{x["row"][1] for x in queue}
     overflow=False
     scopes = source_scopes(s)
     workspace = boundaries.workspace(s)
+    policy = queue_policy(s)
     for row in sorted(rows,key=lambda x:SLA[x[-1]]):
         if row[1] in known:
             continue
@@ -290,7 +347,8 @@ def add_queue(s,rows):
         if len(queue)>=MAX_QUEUE:
             overflow=True
             break
-        queue.append(dict(spaceId=workspace, protection=s["defaultProtection"], principal=gateway.current(), row=list(row),scope=consent,received=now()))
+        queue.append(dict(spaceId=workspace, protection=s["defaultProtection"], principal=gateway.current(),
+                          row=list(row), scope=consent, received=now(), queuePolicy=policy))
         known.add(row[1])
     order, _ = rank_deadlines(queue_times(queue))
     queue[:] = [queue[i] for _, i in order]
@@ -303,15 +361,9 @@ def enrolled(s,c):
 
 def review_policy(state, case):
     """A saved job may only resume under the same evidence, grants and spending limits."""
-    from hushcrew.access import model_policy
-    from hushcrew.agents import academy
-    roles = ["chief", *GROUPS[case["group"]]]
     return verification.digest([
         verification.source_key(case), case["protection"], case.get("sharing", "Delegatable"),
-        case["agent"], active(state, "chief")["id"], alerts.binding(state), model_policy.settings(state),
-        [(r, state["policies"][r], state["caps"][r]) for r in roles],
-        state["limit"], state.get("allocation"), sorted(state["installed"]),
-        *[(p["id"], p["activation"]) for p in academy.skills(state, case["group"]) if p.get("activation")],
+        case["agent"], active(state, "chief")["id"], alerts.binding(state), *review_settings(state, case["group"]),
     ])
 
 
@@ -354,7 +406,8 @@ def schedule(s,c,data):
 
 def retryable(s,c):
     job=c.get("watchJob")
-    if not job or not gateway.owner(job.get("principal")) or job.get("spaceId") != boundaries.workspace(s) or job.get("sourceCase") != c["id"]:
+    if (s.get("recoveryHold") or not job or "principal" not in job or not gateway.owner(job["principal"])
+            or job.get("spaceId") != boundaries.workspace(s) or job.get("sourceCase") != c["id"]):
         return False
     if job.get("reviewPolicy") != review_policy(s, c):
         return False
@@ -379,12 +432,10 @@ async def run_job(s,key,c,clock):
     job=c["watchJob"]
     boundaries.check(s,c,job)
     from hushcrew.access import model_policy
-    require(job.get("sourceCase") == c["id"] and retryable(s, c) and not job["held"], boundaries.DENIED)
+    require(gateway.owner(gateway.current()) and retryable(s, c) and not job["held"], boundaries.DENIED)
     if (not case_access.allows(c, s["provider"]) or
             (s["provider"] != "guided" and not model_policy.permits(s, "cases"))):
-        job["held"] = True
-        c["automation"] = "Paused"
-        log(s, "Review held by model access", f"SEC-{c['number']:03}")
+        hold(s, c, "Check case protection and model access before resuming.")
         vault.save(s, key)
         return
     if not planning.within_budget(s, c):
@@ -411,8 +462,12 @@ async def run_job(s,key,c,clock):
         # Never print provider output or include it in the health channel.
         app.recover_interrupted(s)
         job["next"]=time.time()+60*2**(job["attempts"]-1)
-        job["held"]=job["attempts"]>=3
-        log(s,"Review held for operator" if job["held"] else "Review retry scheduled",f"SEC-{c['number']:03}")
+        if not gateway.owner(gateway.current()) or not retryable(s, c):
+            hold(s, c, "Evidence, assignment or authorization changed. Check the case before resuming.")
+        elif job["attempts"] >= 3:
+            hold(s, c, "Retry limit reached. Review the case before resuming.")
+        else:
+            log(s, "Review retry scheduled", f"SEC-{c['number']:03}")
     finally:
         app.runtime.live.clear()
     vault.save(s,key)
@@ -430,11 +485,21 @@ async def dispatch(s,key,clock):
     """Commit assignment and queue removal together before reviews consume budget."""
     from hushcrew.web import app
     require(not s.get("recoveryHold"), recovery.HELD)
+    require(running(s) and gateway.owner(gateway.current()), boundaries.DENIED)
     boundaries.validate(s)
     queue=config(s).get("queue",[])
     existing={c.get("alertKey") for c in s["cases"]}
+    before = len(queue)
     queue[:]=[e for e in queue if e["row"][1] not in existing]
-    changed = False
+    changed = len(queue) != before
+    if queue:
+        policy = queue_policy(s)
+        for row in queue:
+            # Restoring an earlier policy cannot silently release an observed hold.
+            if not row.get("pendingConsent") and row.get("queuePolicy") != policy:
+                row["pendingConsent"] = True
+                row.pop("principal", None)
+                changed = True
     for case in s["cases"]:
         job = case.get("watchJob")
         if (job and not job.get("held") and case.get("automation") in ("Assigned", "Paused")
@@ -457,7 +522,7 @@ async def dispatch(s,key,clock):
         item = entry
         kind,token,event,title,note,priority=item["row"]
         data=dict(group="Alert review",title=title,notes=note,priority=priority,auto=False,
-                  protection=item.get("protection", "Standard"),
+                  protection=item["protection"],
                   source=alerts.SOURCES.get(kind,"PagerDuty")+" · "+event,owner=s["profile"]["name"])
         await app.route_case(s,key,data,feed=kind,token=token)
         c=s["cases"][0]
@@ -500,10 +565,14 @@ async def run_cycle(key, generation, drain, s):
     from hushcrew.web import app
     rows,issues=await asyncio.to_thread(alerts.scan,s)
     limited=failed=False
-    if pager_ready(s):
+
+    def can_collect():
+        return live_grant(s, generation) and vault.is_current(s, key)
+
+    if pager_ready(s) and can_collect():
         try:
             async with asyncio.timeout(30):
-                more,limited=await fetch_pager(config(s)["pager"])
+                more,limited=await fetch_pager(config(s)["pager"], authorized=can_collect)
                 rows+=more
         except Exception:
             failed=True
@@ -514,11 +583,12 @@ async def run_cycle(key, generation, drain, s):
         if fresh["rev"]!=s["rev"]:
             raise Busy("Workspace updated during collection.")
         memory.prepare(s)
+        interrupted = ("reviewReservation" in s or any(run["status"] == "Running" for run in s["runs"]))
         app.recover_interrupted(s)
         before=len(config(s).get("queue",[]))
         overflow=add_queue(s,rows)
         queue=config(s)["queue"]
-        if len(queue)!=before:
+        if interrupted or len(queue)!=before:
             vault.save(s,key)
         clock=time.time()
         due=attention(s,clock)
@@ -531,10 +601,7 @@ async def run_cycle(key, generation, drain, s):
         metrics=dict(**queue_metrics(s,clock),invalid=len(issues),pagerError=failed,capacity=limited or overflow,
                      overdue=len(overdue),sourcesReady=enabled(s),held=len(held_cases(s)))
         heartbeat("Reviewing",**metrics)
-        old=len(queue)
         worked=await dispatch(s,key,clock)
-        if not worked and old!=len(queue):
-            vault.save(s,key)
     # Yield the writer lease between jobs, and abandon the batch if an operator intervenes.
     if drain:
         start=time.monotonic()
@@ -591,7 +658,7 @@ async def serve(key,generation):
             except Exception:
                 delay=min(300,max(30,delay*2))
                 heartbeat("Error")
-            previous=None
+            previous = principal = None
             for _ in range((delay or WINDOW)//3):
                 await asyncio.sleep(3)
                 db=vault.database()
@@ -599,12 +666,14 @@ async def serve(key,generation):
                     revision=db.execute("SELECT version FROM vault WHERE id=1").fetchone()[0]
                 finally:
                     db.close()
-                if previous==revision:
+                if previous == revision and gateway.owner(principal):
                     continue
-                previous=revision
-                if config(vault.load(key)).get("generation")!=generation:
+                current = vault.load(key)
+                if not live_grant(current, generation):
                     heartbeat("Stopped")
                     return
+                previous = current["rev"]
+                principal = config(current).get("principal")
 
 
 def launch(key,generation,mode):
@@ -660,7 +729,7 @@ def supervise(key,generation):
 def startup(s,key,data):
     require(type(data.get("enabled")) is bool and signin.supported(),"Check the Windows desktop installation.")
     if data["enabled"]:
-        require(running(s) and enabled(s),"Start monitoring first.")
+        require(not gateway.enabled() and running(s) and enabled(s), "Start local monitoring first.")
         signin.install(key,config(s)["generation"])
         log(s,"Windows sign-in enabled","Starts after this user signs in")
     else:
@@ -673,6 +742,8 @@ def control(s,key,data):
     require(type(data.get("enabled")) is bool,"Choose start or stop.")
     if not data["enabled"]:
         cfg.pop("generation",None)
+        cfg.pop("principal", None)
+        alerts.suspend_work(s)
         vault.save(s,key)
         try:
             signin.remove()
@@ -680,6 +751,7 @@ def control(s,key,data):
             raise Problem("Stopped. Check the Windows sign-in setting and remove the Hushcrew startup shortcut.") from None
         log(s,"Background reviews stopped","No new checks will start.")
         return
+    require(gateway.owner(gateway.current()) and not s.get("recoveryHold"), boundaries.DENIED)
     require(enabled(s),"Connect an alert source or enable continuous review first.")
     with mutex("supervisor"),mutex("worker"):
         generation=uid()
@@ -692,6 +764,7 @@ def control(s,key,data):
             spawn(key,generation)
         except OSError:
             cfg.pop("generation",None)
+            cfg.pop("principal", None)
             vault.save(s,key)
             raise Problem("Could not start the background process.") from None
 
@@ -754,9 +827,12 @@ async def main():
                 vault.save(state,key)
                 return 0
             if args.enable:
+                # A service passphrase cannot renew a signed owner grant from a previous session.
+                require(not gateway.enabled() and not state.get("recoveryHold"), boundaries.DENIED)
                 require(enabled(state),"Connect a source first.")
-                with mutex("worker"):
+                with mutex("supervisor"), mutex("worker"):
                     cfg["generation"]=uid()
+                    cfg["principal"]=None
                     log(state,"Background service authorized","Service manager may resume reviews")
                     vault.save(state,key)
                 return 0

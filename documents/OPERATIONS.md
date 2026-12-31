@@ -46,6 +46,14 @@ Targets start at queue receipt for worker jobs or case creation for manual folde
 
 Each background review can consume three model requests per attempt under existing monthly caps. Failed stages retry after approximately one and two minutes. Completed review stages are retained. After three attempts the case is held for an operator. Retry failures leave team scores and assignments unchanged. Grades cannot trigger automatic replacement in the Phase A source. Stop older workers before switching versions. Check budget, model and connection, then open the held case and resume. Delivery to a model provider can repeat if a process dies before saving its response.
 
+### Reauthorize pending work
+
+Disconnecting a source pauses its waiting records and incomplete feed reviews. Stopping monitoring explicitly does the same for all feeds. An ordinary process restart under the same valid grant can resume work. Reconnecting a source or starting a new worker does not release a hold.
+
+1. Verify the current owner, original source and model, case policy and remaining allowance. A changed role policy, skill, limit or workspace profile can require fresh approval. Model-backed reviews also need renewed approval after the UTC budget month changes. An older queue without a saved policy stays paused.
+2. In **Settings → Workspace access**, compare the matching count with the source register. The confirmation lists eligible records by source type. It omits incident text and identifiers. If any matching record is uncertain, leave the batch paused. Approving releases only matching records. Reconcile the rest separately.
+3. Open each assigned case on hold. Check the saved stages, evidence, budget and restrictions before resuming the team review. It still requires owner grades, follow-ups and a decision. A held review cannot be marked **Verified**.
+
 ## Recovery on a desktop
 
 A supervisor holds the same workspace key in memory. If the child process exits with an error, it tries again after 2, 4 and 8 seconds. After five stable minutes the retry count resets on the next failure. A clean exit or an explicit stop ends supervision. A hung process, a supervisor crash or a sleeping laptop can still leave a gap. Watch the heartbeat independently and reconcile the source during recovery.
@@ -68,7 +76,7 @@ In the textfile metrics, `hushcrew_deliverypending` counts waiting updates and `
 The source package includes [a systemd example](../distribution/hushcrew-watch.service). This is an administrator-deployed alternative to starting a desktop worker. Use a single host, one dedicated OS account and a local filesystem. Do not share SQLite files across machines. No system service is installed automatically.
 
 1. Provide a dedicated hushcrew account, a read-only source checkout at /opt/hushcrew and an environment at /opt/hushcrew/.venv with the pinned engine dependencies. Create a private, owner-only workspace at /var/lib/hushcrew. Run the local setup under the same account and HUSHCREW_DIR. Configure sources and finish onboarding. Keep the desktop worker stopped.
-2. As that account with the same workspace path, run the command below from the source directory and enter the passphrase at the prompt to authorize supervised restarts.
+2. For local sign-in, run the command below from the source directory as that account with the same workspace path. Enter the passphrase at the prompt to authorize supervised restarts. With a signed identity proxy, use the signed owner’s web controls instead. The service passphrase cannot renew a proxy grant.
 
 ```sh
 HUSHCREW_DIR=/var/lib/hushcrew .venv/bin/python watch.py --enable
@@ -112,7 +120,7 @@ Agents prepare records. The owner acknowledges alerts, verifies facts, grades wo
 
 1. Stop monitoring and any service on the original host. Quit the app. Choose a clean OS account or an empty workspace on a trusted device. Keep the original workspace intact.
 2. Create the folder `%USERPROFILE%\.hushcrew` on Windows or `~/.hushcrew` on macOS or Linux. If using `HUSHCREW_DIR`, use that empty directory instead. A legacy .wardline workspace may take precedence. Check the path in Settings first.
-3. Put a copy of the selected file there, named exactly `restore.hcrew`. Open the app. Choose **Restore workspace** after entering the original passphrase twice. If the ordinary unlock screen appears, stop and check the account and directory. The restore flow refuses to overwrite a workspace.
+3. Put a regular copy of the selected file there, named exactly `restore.hcrew`. Avoid symbolic or hard links. Open the app. Choose **Restore workspace** after entering the original passphrase twice. If the ordinary unlock screen appears, stop and check the account and directory. The restore flow refuses to overwrite a workspace or import while a supervisor, worker or writer holds a lock.
 4. Verify the latest case numbers, team, notes and queue count. Move the import file back to protected storage after checking the restored data. Record how long recovery took and which alerts arrived after the copy.
 5. The restored workspace starts in Guided mode. In **Settings → Recovery**, compare each case, evidence revision, protection level and sharing setting with the current permission register. Apply any later restrictions from the case. If records are missing, leave the workspace paused. Confirm the review only after matching the current register. Approval records the reviewing owner and time. It cannot recreate old codes, accounts or worker grants.
 6. Reconcile [monthly usage](#review-checkpoints-and-budget) before selecting a cloud provider. Reconnect the authorized source and model separately. Review the pending records and use **Settings → Workspace access → Approve matching queued records** only when appropriate. Reconcile missed events against the source before resuming monitoring on exactly one host. Verify one staged event and the heartbeat. [Workspace access](Workspace-Access.md) explains the one-way upgrade.
@@ -143,4 +151,4 @@ Use **Settings → Monthly budget → Reconcile usage** after a restore and when
 
 When a review is held, inspect the case, permissions, evidence and usage. Reconnect an approved source if required. The owner can explicitly resume from the case under current permissions. A saved peer opinion is used only when it matches the current brief and evidence. An interrupted provider request may have consumed budget even when the result was never saved. No job can mark the case verified.
 
-Run `python tests/rehearse.py` to check the disposable 60-case queue, 10 duplicate inputs, two tasks per case, independent reviews and offline restore. The fixture checks the saved digests after restore and requires the owner’s decisions to remain pending. It uses Guided mode. Live provider recovery, external delivery and sustained production load require separate validation.
+Run `python tests/rehearse.py` to check the disposable 60-case queue, 10 duplicate inputs, two tasks per case, independent reviews and offline restore. The fixture checks the saved digests after restore and requires the owner’s decisions to remain pending. It uses Guided mode. Run `python -m unittest discover -s tests -p "test_worker_recovery.py"` to exercise interrupted writes, repeated approval attempts, UTC rollover, signed owner rotation and mid-request revocation with test providers. Live provider recovery, external delivery and sustained production load require separate validation.

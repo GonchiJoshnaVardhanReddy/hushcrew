@@ -5,7 +5,8 @@ const safe=value=>String(value??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt
 const icon=(name,size=18)=>`<svg height="${size}" width="${size}" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${symbols[name].map(([tag,attrs])=>`<${tag} ${Object.entries(attrs).map(([k,v])=>`${k}="${v}"`).join(' ')}/>`).join("")}</svg>`;
 const logo=()=>`<div class="brand"><img src="/assets/hushcrew.png" alt="" width="44" height="44"><div>hushcrew<small>by RahaSec</small></div></div>`;
 const bot=(role="chief",cls="")=>sprite(role,"avatar "+cls);
-const btn=(action,label,glyph="",cls="secondary",id="")=>`<button type="button" class="${cls}" data-act="${action}" data-id="${safe(id)}">${safe(label)}</button>`;
+const btn=(action,label,glyph="",cls="secondary",id="")=>state.recoveryHold&&!recoveryControls.has(action)?"":
+  `<button type="button" class="${cls}" data-act="${action}" data-id="${safe(id)}">${safe(label)}</button>`;
 const send=(text,glyph="ArrowRight")=>`<button class="primary" type="submit">${safe(text)}</button>`;
 const input=(name,label,placeholder="",value="",max=100,extra="")=>`<label>${safe(label)}<input name="${name}" maxlength="${max}" placeholder="${safe(placeholder)}" value="${safe(value)}" ${extra} required></label>`;
 const area=(name,label,placeholder="",value="",max=600,rows=3,required=true)=>`<label>${safe(label)}<textarea name="${name}" maxlength="${max}" rows="${rows}" placeholder="${safe(placeholder)}" ${required?"required":""}>${safe(value)}</textarea></label>`;
@@ -26,6 +27,7 @@ const closed=c=>["Verified","Risk accepted"].includes(c.state);
 const currentCase=()=>state.cases.find(c=>c.id===activeID);
 const nameOf=role=>state.roles[role][0];
 const caseNumber=c=>"SEC-"+String(c.number).padStart(3,"0");
+const workspaceLabel=()=>state.boundary?state.boundary.branch+" / "+state.boundary.department:"Local workspace";
 const needsReview=c=>c.state==="Review" || (!closed(c) && c.opinions.some(item=>!item.grade));
 const countReview=()=>state.cases.filter(needsReview).length;
 const heading=(title,text,actions="")=>`<div class="heading"><div><h1>${safe(title)}</h1><p>${safe(text)}</p></div>${actions}</div>`;
@@ -43,17 +45,43 @@ async function post(action, values={}) {
   try {return await sendCommand(action,values);}
   finally {stopWatch();}
 }
+function hideOwnerView(){
+  state={locked:true,exists:true};reset();render();
+  tell("Owner access could not be verified. Check your connection and sign in again.");
+}
+let checkingSession=false;
+async function checkSession(){
+  if(busy||checkingSession||state.locked)return;
+  if(state.member){syncEmployee();return;}
+  // /api/live checks the owner cookie and signed identity without extending the session.
+  const previous=state;
+  checkingSession=true;
+  try{
+    const reply=await fetch("/api/live",{cache:"no-store",signal:AbortSignal.timeout(12000)});
+    if(!reply.ok||!Object.hasOwn(await reply.json(),"stage"))throw Error();
+  }catch{
+    if(!busy&&state===previous)hideOwnerView();
+  }finally{checkingSession=false;}
+}
 async function sendCommand(action,values) {
   const body=JSON.stringify({...values,rev:state.rev});
   const request=extra=>fetch("/api/"+action,{method:"POST",body,headers:{"Content-Type":"application/json","X-Hushcrew":"1",...extra}});
-  let response=await request({"X-Hushcrew-Preview":"1"}),result=await response.json();
+  const read=async response=>{
+    if(!state.locked&&[401,403].includes(response.status)){
+      hideOwnerView();throw Error("Owner access ended. Sign in again.");
+    }
+    return response.json();
+  };
+  let response=await request({"X-Hushcrew-Preview":"1"}),result=await read(response);
   if(result.approval){
     if(!window.confirm(result.summary))throw Error("Cancelled. No change was made.");
     response=await request({"X-Hushcrew-Approval":result.approval});
-    result=await response.json();
+    result=await read(response);
   }
   if (!response.ok) {
-    const fresh=await (await fetch("/api/state")).json();
+    const refresh=await fetch("/api/state");
+    if(!refresh.ok){hideOwnerView();throw Error("Reload to check workspace access.");}
+    const fresh=await refresh.json();
     state=fresh;
     if (state.locked || String(result.error).includes("Workspace changed")) {reset(); render();}
     throw new Error(result.error);
@@ -113,6 +141,8 @@ function go(next="desk",id=""){
     if(row){row.focus({preventScroll:true});row.scrollIntoView({block:"nearest",inline:"nearest"});return;}
   }
   window.scrollTo(0,0);
+  const title=$(".content h1");
+  if(title?.focus){title.tabIndex=-1;title.focus({preventScroll:true});}
 }
 function launch(content) {return introLayout(content,true);}
 function login() {
@@ -135,6 +165,7 @@ function login() {
 const modelTasks={cases:"Case reviews and to-dos",chat:"Chief chat",learning:"Lesson suggestions",setup:"Setup question"};
 const modelModes=[["selected","Selected provider"],["local","Local Ollama only"],["off","No model"]];
 function modelEnabled(task){
+  if(state.recoveryHold||state.budgetReview&&["api","plan"].includes(state.provider))return false;
   const mode=state.modelAccess?.[task]||"selected";
   return mode!=="off"&&(state.provider==="ollama"||mode==="selected"&&["api","plan"].includes(state.provider));
 }
@@ -183,6 +214,10 @@ function connections() {
     ${!state.profile.name&&state.modelAccess?btn("editAccess","Set model access before setup","","bare"):""}`;
 }
 function providerFields(){
+  if(state.budgetReview&&["api","plan"].includes(selected)){
+    return `<p role="status">Cloud connections are paused. Check this month’s usage before connecting.</p>
+      ${btn("openSetting","Review monthly budget","","secondary","budget")}`;
+  }
   if(selected==="guided") return `<form data-form="provider">${send("Use guided mode")}</form>`;
   if(selected==="plan"&&!state.plan) return `<button data-oai-siwc-button class="primary full" data-act="oauth">Continue with ChatGPT ${icon("ArrowUpRight")}</button>`;
   return `<form data-form="provider">
@@ -200,24 +235,28 @@ function briefFields(p){
 }
 function setup(){return welcome();}
 const nav=[["desk","Inbox"],["cases","All cases"],["chiefchat","Chief chat"],["team","Team"],["runs","Agent runs"],["activity","Activity"],["learning","Learning"],["integrations","Integrations"],["market","Marketplace"],["servers","MCP servers"],["settings","Settings"]];
+const availablePages=()=>state.recoveryHold?nav.filter(([id])=>!["desk","chiefchat","integrations","servers"].includes(id)):nav;
 const addCase=()=>btn("new","New case","Plus","primary");
 const addAgent=()=>btn("hire","Hire specialist","UserPlus","secondary");
 function shell(content) {
   const p=state.profile, current=page==="case"?"cases":page;
+  const groups={[state.recoveryHold?"cases":"desk"]:"Workspace",runs:"Records",[state.recoveryHold?"market":"integrations"]:"Manage"};
   return `<div class="shell" data-view="${safe(page)}"><aside class="side" id="navigation">
     <div class="wordmark">hushcrew<span>.</span><small>by RahaSec</small></div>
-    <nav aria-label="Workspace">${nav.map(([id,label],i)=>`${i===0||i===4||i===7?`<small class="section-title">${["Workspace","Records","Manage"][i===0?0:i===4?1:2]}</small>`:""}<button class="nav ${current===id?"here":""}" ${current===id?'aria-current="page"':""} data-act="nav" data-id="${id}">${label}${id==="desk"&&countReview()?`<em>${countReview()}</em>`:""}</button>`).join("")}</nav>
+    <nav aria-label="Workspace">${availablePages().map(([id,label])=>`${groups[id]?`<small class="section-title">${groups[id]}</small>`:""}<button class="nav ${current===id?"here":""}" ${current===id?'aria-current="page"':""} data-act="nav" data-id="${id}">${label}${id==="desk"&&countReview()?`<em>${countReview()}</em>`:""}</button>`).join("")}</nav>
     <div class="spacer"></div>
-    <button class="model-tag" data-act="change"><b>${providerLabel[state.provider]}</b><small>${safe(state.model||"Local templates")}</small></button>
+    <button class="model-tag" data-act="change" ${state.recoveryHold?"disabled":""}><b>${providerLabel[state.provider]}</b><small>${safe(state.model||"Local templates")}</small></button>
     <div class="user"><span class="initial">${safe(p.name.trim().slice(0,1).toUpperCase())}</span><div><b>${safe(p.name)}</b><small>${safe(p.job)}</small></div><button data-act="lock" aria-label="Lock workspace">Lock</button></div>
     </aside><button class="scrim" aria-label="Close menu" data-act="menu"></button>
     <div class="body"><header><button class="hamburger" data-act="menu" aria-controls="navigation" aria-expanded="false">Menu</button>
       <div class="crumb">${safe(p.company)}</div>
       <span class="trail">/ &nbsp; ${safe(nav.find(([id])=>id===current)?.[1])}</span>
       <div class="spacer"></div><button data-act="jump" class="jump" aria-label="Quick search" aria-keyshortcuts="Control+k Meta+k">${icon("Search",16)}<span>Quick search</span><kbd>⌘ / Ctrl K</kbd></button>${state.provider==="plan"?`<small>ChatGPT · ${usageLink}</small>`:""}
-      ${themeControl()}<button class="bare" data-act="walk" data-id="0">Guide</button>
+      ${themeControl()}${btn("walk","Guide","","bare","0")}
       <button class="bare run-budget" data-act="limits" title="Monthly request budget"><progress value="${state.usage.runs}" max="${Math.max(state.limit,1)}" aria-label="Requests used"></progress>${state.usage.runs} / ${state.limit} runs</button></header>
-      <div class="content">${guidePanel()}${content}</div></div></div>`;
+      <div class="content">${state.recoveryHold?`<section class="card hold-notice wing" aria-label="Recovery status">
+        <div><b>Recovery · Work paused</b><small>${safe(workspaceLabel())} · Sharing, connections and reviews are off.</small></div>
+        ${btn("openSetting",page==="settings"?"Show restored cases":"Return to access review","","secondary","restored-access")}</section>`:guidePanel()}${content}</div></div></div>`;
 }
 function events(n){
   // Resolve references only in the unlocked owner's view. Audit records keep their original IDs.
@@ -306,8 +345,9 @@ function caseView(){
   const c=currentCase(),a=agent(c.agent);
   const pending=c.work.length&&!c.work.at(-1).grade;
   const signoffs=(c.signoffs||[]).slice().reverse();
-  return `<div class="case-path">${btn("nav","Inbox","","bare","desk")} / ${btn("nav","All cases","","bare","cases")} / ${caseNumber(c)}</div>
+  return `<div class="case-path">${state.recoveryHold?"":btn("nav","Inbox","","bare","desk")+" / "}${btn("nav","All cases","","bare","cases")} / ${caseNumber(c)}</div>
     ${heading(c.title,caseNumber(c)+" · "+c.group+" · "+c.priority+" priority",chip(c.state))}
+    ${state.recoveryHold?`<section class="card hold-notice"><b>Owner · ${safe(c.owner)} · Evidence v${(c.evidenceVersion||0)+1}</b>${caseControls(c)}</section>`:reviewHoldCard(c)}
     <div class="columns"><div class="stack">
     <section class="card"><div class="bar"><h2>Evidence</h2>${!closed(c)&&!pending?btn("amend","Add note","Plus","bare"):""}</div>
       <div class="pad"><small>${safe(c.source)}</small><p class="pre">${safe(c.notes)}</p></div></section>
@@ -318,8 +358,8 @@ function caseView(){
     ${signoffs.length?`<section class="card"><div class="bar"><h2>Human decisions</h2></div>${signoffs.map(x=>`<article class="record"><b>${safe(x.outcome)} · ${safe(x.by)}</b><p>${safe(x.detail)} · ${safe(x.evidence)}</p><small>Recorded by ${safe(x.recordedBy)} · ${when(x.at)}${Number.isInteger(x.evidenceVersion)?" · Evidence v"+(x.evidenceVersion+1):""}${x.checkedClaims?.length?" · "+x.checkedClaims.length+" findings checked":""}</small></article>`).join("")}</section>`:""}</div>
     <div class="stack"><section class="card"><div class="bar"><h2>Case owner</h2></div><div class="pad">
     <b>${safe(c.owner)}</b><small>Assigned to ${safe(a.name)} · ${nameOf(a.role)}</small>
-    <div class="actions">${closed(c)?btn("reopen","Reopen","RotateCcw"):pending?'<small>Review the brief to continue.</small>':btn("resolve","Record decision","BadgeCheck")}</div>
-    ${state.protectionVersion?caseControls(c):""}</div></section>
+    <div class="actions">${state.recoveryHold?"":closed(c)?btn("reopen","Reopen","RotateCcw"):pending?'<small>Review the brief to continue.</small>':btn("resolve","Record decision","BadgeCheck")}</div>
+    ${state.protectionVersion&&!state.recoveryHold?caseControls(c):""}</div></section>
     ${c.feed&&c.feed!=="sample"&&!closed(c)?`<div class="card pad">${c.acknowledged?"Acknowledged by "+safe(c.acknowledged.by):btn("acknowledge","Acknowledge alert","","secondary",c.id)}</div>`:""}
     ${verificationCard(c)}
     ${planCard(c)}
@@ -336,16 +376,14 @@ function servers(){
 }
 function accessCard(){
   if(!state.boundary)return "";
-  const {branch,department}=state.boundary, count=state.operations.awaitingConsent;
-  return `<section class="card"><div class="bar"><h2>Workspace access</h2>
+  return `<section class="card" id="workspace-access"><div class="bar"><h2 tabindex="-1">Workspace access</h2>
     ${!state.identityProxy&&shareableCases().length?btn("newReview","Share evidence"):""}</div>
-    <div class="pad"><b>${safe(branch)} / ${safe(department)}</b>
-    <p>${state.identityProxy?"Signed workspace · Owner access. Evidence codes are disabled.":"Private workspace · Owner access. A review code opens only the selected case’s evidence on this local server."}</p>
+    <div class="pad"><b>${safe(workspaceLabel())}</b>
+    <p>${state.recoveryHold?"Owner access · Restored records stay local while you check permissions.":state.identityProxy?"Signed workspace · Owner access. Evidence codes are disabled.":"Private workspace · Owner access. A review code opens only the selected case’s evidence on this local server."}</p>
     ${shareableCases().length?btn("sharingDialog","Restrict sharing"):""}
     ${state.cases.filter(c=>c.sharing==="Owner").map(c=>`<small>${caseNumber(c)} · Employee sharing disabled</small>`).join("")}
     ${state.quarantined?`<p>${state.quarantined} unlinked notes were set aside during upgrade.</p>`:""}
-    ${count?`<p>${count} queued records need new permission. Reconnect the original source and model first.</p>
-      ${btn("authorizeQueue","Approve matching queued records")}`:""}
+    ${queueConsent()}
     ${state.reviewAccess.map(r=>`<div class="bar"><div><b>${safe(r.name)}</b>
       <small>${caseNumber(state.cases.find(c=>c.id===r.case))} · Expires ${when(r.expires*1000)}</small></div>
       ${btn("revokeReview","Revoke","","secondary",r.id)}</div>`).join("")}
@@ -358,38 +396,35 @@ function settings(){
   <div class="find-settings"><label><span>Find a setting</span><input type="search" id="settings-search" placeholder="Search settings" autocomplete="off"></label>
     <div class="actions">${["Access","Model","Budget","Recovery"].map(x=>btn("findSetting",x,"","bare",x)).join("")}</div>
     <output id="settings-found" aria-live="polite"></output></div>
-  <div class="stack settings-grid">${accessCard()}${modelAccessCard()}${state.protectionVersion?protectionPanel():""}${settingsTools()}<section class="card"><div class="bar"><h2>Model connection</h2>${btn("change","Change","RefreshCw")}</div>
+  <div class="stack settings-grid">${state.recoveryHold?recoveryReview():""}${accessCard()}${modelAccessCard()}${state.protectionVersion?protectionPanel():""}${state.recoveryHold?"":settingsTools()}<section class="card"><div class="bar"><h2>Model connection</h2>${btn("change","Change","RefreshCw")}</div>
   <div class="pad"><b>${providerLabel[state.provider]} · ${safe(state.model||"Local templates")}</b>
   ${state.plan?`<p>ChatGPT · ${safe(state.account)} · ${usageLink}</p>${btn("disconnect","Disconnect ChatGPT","","bare","plan")}`:""}
   ${state.hasKey?btn("disconnect","Remove saved API key","","bare","api"):""}</div></section>
   <section class="card"><div class="bar"><h2>Security brief</h2>${btn("edit","Edit","Pencil")}</div><div class="pad">
   <strong>${safe(p.name)} · ${safe(p.job)} · ${safe(p.company)}</strong><p>${safe(p.business)}</p><h3>Current priority</h3><p>${safe(p.focus)}</p><h3>${safe(p.question)}</h3><p>${safe(p.detail)}</p></div></section>
-  <section class="card"><div class="bar"><h2>Recovery</h2>${btn("backup","Create recovery copy")}</div>
+  <section class="card" id="recovery"><div class="bar"><h2 tabindex="-1">Recovery</h2>${btn("backup","Create recovery copy")}</div>
   <div class="pad">Monitoring keeps seven daily encrypted copies. Manual copies remain until removed. Store one off this device.
-  ${state.recoveryMatrix?`<form data-form="reconcileRecovery">
-    <h3>Review restored access</h3>
-    <p role="alert">Work is paused. Check each case against the current permission register. Open a case to tighten protection or restrict sharing. Leave this review pending if anything is uncertain.</p>
-    <p>${state.recoveryMatrix.cases} cases · ${state.recoveryMatrix.queued} records awaiting separate queue approval · Minimum protection ${safe(state.defaultProtection)}</p>
-    ${state.cases.map(c=>`<div class="bar">${btn("case",caseNumber(c),"ArrowUpRight","bare",c.id)}
-      <span>Evidence ${(c.evidenceVersion||0)+1} · ${safe(c.protection)} · ${c.sharing==="Owner"?"Owner only":"Delegation allowed"}</span></div>`).join("")}
-    <label class="check"><input type="checkbox" name="confirmed" required>I checked current permissions and applied later restrictions.</label>
-    <small>Accounts, sharing codes and worker permissions stay disabled. Cloud connections also require a budget review.</small>
-    ${send("Confirm access review","Check")}</form>`:""}
-  ${state.recoveryDecision?`<p>Owner checked access for ${state.recoveryDecision.cases} restored cases on ${when(state.recoveryDecision.at)}.</p>`:""}
+  ${state.recoveryDecision?`<p role="status">Owner checked access for ${state.recoveryDecision.cases} restored cases on ${when(state.recoveryDecision.at)}.</p>
+    <small>Register ${safe(state.recoveryDecision.stamp.slice(0,16))} · Queued work and cloud usage have separate approvals.</small>
+    <div class="actions">${state.budgetReview?btn("openSetting","Review monthly budget","","secondary","budget"):""}${state.operations.awaitingConsent?btn("openSetting","Review queued records","","secondary","workspace-access"):""}</div>`:""}
   ${state.memoryRestoredAt?`<h3>Memory after restore</h3>
     <p>Restored ${when(state.memoryRestoredAt)}. Check for later changes before approving notes, restoring procedures in Learning or reinstalling local skills.</p>
     ${state.agents.filter(a=>a.lessons.some(n=>n.needsReview)).map(a=>`<div class="bar">
       <span>${safe(a.name)} · ${a.lessons.filter(n=>n.needsReview).length} paused</span>
       ${btn("memory","Review notes","","secondary",a.id)}</div>`).join("")||"<small>No restored notes waiting for review.</small>"}`:""}</div></section>
-  <section class="card"><div class="bar"><h2>Monthly budget</h2>${btn("limits","Edit limits","SlidersHorizontal")}</div>
+  <section class="card" id="budget"><div class="bar"><h2 tabindex="-1">Monthly budget</h2>${btn("limits","Edit limits","SlidersHorizontal")}</div>
   <div class="pad"><progress class="budget" aria-label="Monthly requests used" value="${state.usage.runs}" max="${Math.max(1,state.limit)}"></progress><b>${state.usage.runs} of ${state.limit} model requests · ${state.usage.tokens.toLocaleString()} tokens reported</b>
   <p>API allowance · ${state.usage.allocatedCents||0} US cents reserved this month · ${state.allocation?.enabled?state.allocation.cents+" cent limit":"off"}</p>
   <p>Team job · up to ${state.allocation?.jobLimit??9} model requests including worker retries. Local embedding batches · ${state.usage.embeddingAttempts||0} attempted, ${state.usage.embeddingResults||0} scored.</p>
   <p>API estimates · ${state.usage.estimatedCents??"Unknown"}${state.usage.estimatedCents!=null?" US cents":""}${state.usage.unestimated?" · "+state.usage.unestimated+" attempts without an estimate":""}</p>
   <p>Owner-reported API charges · ${state.usage.actualCents==null?"Unknown":state.usage.actualCents+" US cents as of "+when(state.usage.reconciledAt)} · ${state.usage.unknownCharges||0} attempts awaiting reconciliation.</p>
-  ${state.budgetReview?"<p role='alert'>Cloud connections are paused after recovery. Reconcile this month’s totals against trusted records first.</p>":""}
+  ${state.budgetReview?"<p>Cloud connections are paused after recovery. Reconcile this month’s totals against trusted records first.</p>":""}
   ${btn("reconcileBudget","Reconcile usage","Check")}
   <p>Limits count requests, including interrupted attempts. They reset on the first day of each month (UTC). Provider charges vary.</p></div></section></div>`;
+}
+function focusSetting(id){
+  const title=document.getElementById(id)?.querySelector("h2");
+  if(title){title.focus({preventScroll:true});title.scrollIntoView({block:"start"});}
 }
 function filterSettings(field){
   const q=field.value.trim().toLowerCase(),terms=q.split(/\s+/);
@@ -422,6 +457,7 @@ function render(){
   else if(state.member) root.innerHTML=employeeWorkspace(state.member);
   else if(!state.profile.name) root.innerHTML=setup();
   else {
+    if(state.recoveryHold&&page!=="case"&&!availablePages().some(([id])=>id===page))page="settings";
     const view={desk,integrations,chiefchat:chiefPage,market,learning,runs:runsPage,cases:casesPage,case:caseView,team:teamPage,servers,settings,activity:()=>heading("Activity","Local history of assignments, reviews and connection changes.")+`<section class="card">${events(state.log.length)}</section>`};
     root.innerHTML=shell(view[page]());
   }
@@ -493,8 +529,10 @@ async function click(action,id,origin) {
         ${select("hours","Access duration",[["1","1 hour"],["4","4 hours"],["24","24 hours"]],"1")}
         <p>Anyone with the code and access to this server can read the title, source, workflow, priority and full evidence. Check for sensitive details first. The label does not verify identity.</p>
         ${send("Create review code")}</form>`);break;
-    case "revokeReview": case "authorizeQueue":
-      await post(action,{id});render();tell(action==="revokeReview"?"Access revoked for future reads.":"Matching records approved.");break;
+    case "revokeReview":
+      await post(action,{id});render();tell("Access revoked for future reads.");break;
+    case "openSetting":
+      go("settings");focusSetting(id);break;
     case "findSetting":{
       const field=$("#settings-search");
       field.value=field.value===id?"":id;field.focus();filterSettings(field);break;
@@ -586,6 +624,7 @@ async function click(action,id,origin) {
       <label>Local date and time<input name="at" type="datetime-local" required></label>${send("Schedule review")}</form>`);break;
     case "cancelSchedule":await post("scheduleReview",{id:c.id,cancel:true});render();break;
     case "teamReview":
+      if(c.watchJob?.held||c.automation==="Paused"){resumeReview(c);break;}
       try{await post("teamReview",{id:c.id});}finally{render();}
       break;
     case "peer":await post("peer",{id:c.id});render();break;
@@ -608,7 +647,7 @@ async function click(action,id,origin) {
       <div id="lesson-field"></div>
       <small>Each grade is final. Grading keeps the current agent assigned.</small>${send("Record review","Check")}</form>`); break;
     case "resolve": dialog("Record a human decision",`<form data-form="resolve">
-      ${state.verification?.[c.id]?.blockers.length?
+      ${c.watchJob?.held||state.verification?.[c.id]?.blockers.length?
         select("outcome","Decision",["Needs work","Inconclusive","Risk accepted"])+"<small>Complete the verification checklist before choosing Verified.</small>":
         select("outcome","Decision",["Needs work","Inconclusive","Verified","Risk accepted"])}
       ${input("signer","Human reviewer","Person who made this decision")}
@@ -630,7 +669,7 @@ async function click(action,id,origin) {
       <div class="pair">${Object.keys(state.roles).map(role=>input(role,nameOf(role)+" · "+(state.usage.roles[role]||0)+" used","",state.caps[role],6,'type="number" min="0" max="100000"')).join("")}</div>${send("Save limits","Check")}</form>`);break;
     case "reconcileBudget":{
       const used=state.usage;
-      dialog("Reconcile usage",`<form data-form="reconcileBudget">
+      dialog("Reconcile usage",`<form data-form="reconcileBudget" data-rev="${safe(state.rev)}">
         <p>Use verified totals for ${safe(state.budgetPeriod)} UTC. Include retries and requests since the last backup. Keep every reservation, including interrupted attempts.</p>
         ${input("actual","API charges to date (US cents)","From provider records","",9,'type="number" min="0" max="100000000"')}
         ${input("reserved","Internal cents reserved to date","",used.allocatedCents||0,9,'type="number" min="'+(used.allocatedCents||0)+'" max="100000000"')}
@@ -679,9 +718,20 @@ async function click(action,id,origin) {
 
 async function submit(form) {
   const data=Object.fromEntries(new FormData(form)), action=form.dataset.form;
+  if(form.dataset.rev&&form.dataset.rev!==String(state.rev)){
+    panel.close();render();
+    throw Error("Workspace changed. Check the current permissions and limits before approving.");
+  }
   if(await employeeSubmit(form,action,data))return;
   if(await harborSubmit(form,action,data))return;
   switch(action){
+    case "authorizeQueue":
+      await post("authorizeQueue");render();focusSetting("workspace-access");
+      tell("Matching records approved. "+state.operations.awaitingConsent+" still awaiting approval.");break;
+    case "resumeReview":
+      try{await post("teamReview",{id:form.dataset.id});}
+      finally{panel.close();render();}
+      tell("Handoff ready for human review.");break;
     case "scheduleReview":
       await post(action,{id:form.dataset.id,at:Math.floor(new Date(data.at).getTime()/1000)});panel.close();render();break;
     case "notifications":
@@ -732,10 +782,11 @@ async function submit(form) {
       await post(action,{limit:+data.limit,allocation:{enabled:!!data.enableAllocation,cents:+data.cents,perCall:+data.perCall,jobLimit:+data.jobLimit,estimate:data.estimate===""?null:+data.estimate},caps:Object.fromEntries(Object.keys(state.roles).map(r=>[r,+data[r]]))});
       panel.close();render();break;
     case "reconcileRecovery":
-      await post(action,{stamp:state.recoveryMatrix.stamp,confirmed:!!data.confirmed});render();break;
+      await post(action,{stamp:form.dataset.stamp,confirmed:!!data.confirmed});
+      render();focusSetting("recovery");tell("Access review recorded. Monitoring remains off.");break;
     case "reconcileBudget":
       await post(action,{period:state.budgetPeriod,confirmed:!!data.confirmed,actual:+data.actual,reserved:+data.reserved,roles:Object.fromEntries(Object.keys(state.roles).map(r=>[r,+data[r]]))});
-      panel.close();render();break;
+      panel.close();render();focusSetting("budget");break;
     case "modelOverride":
       await post(action,{id:form.dataset.id,model:data.model==="default"?"":data.model});
       render();agentDialog(form.dataset.id);break;
@@ -816,8 +867,8 @@ run(async()=>{
   }
   setInterval(idleLock,15000);
   setInterval(pollSources,30000);
-  setInterval(syncEmployee,15000);
-  document.addEventListener("visibilitychange",()=>{if(!document.hidden)syncEmployee();});
+  setInterval(checkSession,15000);
+  document.addEventListener("visibilitychange",()=>{if(!document.hidden)checkSession();});
   document.addEventListener("visibilitychange",idleLock);
   history.replaceState(null,"","/");
   if(!state.locked&&!state.member){

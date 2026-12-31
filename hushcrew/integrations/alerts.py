@@ -5,6 +5,7 @@ import json
 import os
 import stat
 
+from hushcrew.access import gateway
 from hushcrew.core.domain import Problem, field, log, now, require, uid
 from hushcrew.core.workspace import workspace_dir
 
@@ -31,11 +32,21 @@ def binding(s):
          if a["active"] and a.get("models",{}).get(s["provider"])])]
 
 
+def connected(s, kind, connection):
+    grants = s["private"].get("watch", {}).get("feedPrincipals", {})
+    return (not s.get("recoveryHold") and s.get("feeds", {}).get(kind) == connection
+            and gateway.owner(grants.get(kind)))
+
+
 def describe(s):
-    return [dict(id=k, name=v, path=str(folder(k)), sample=SAMPLES[k],
-                 enabled=s.get("feeds",{}).get(k)==binding(s),
-                 paused=k in s.get("feeds",{}) and s["feeds"][k]!=binding(s),
-                 count=sum(c.get("feed")==k for c in s["cases"])) for k,v in SOURCES.items()]
+    connection = binding(s)
+    result = []
+    for kind, name in SOURCES.items():
+        enabled = connected(s, kind, connection)
+        result.append(dict(id=kind, name=name, path=str(folder(kind)), sample=SAMPLES[kind],
+                           enabled=enabled, paused=kind in s.get("feeds", {}) and not enabled,
+                           count=sum(c.get("feed") == kind for c in s["cases"])))
+    return result
 
 
 def validate_folder(path):
@@ -44,10 +55,27 @@ def validate_folder(path):
                 "Use the original local alerts folder.")
 
 
+def suspend_work(s, kind=None):
+    """A reconnect cannot revive the source's old grants."""
+    from hushcrew.operations import watch
+    for item in s["private"].get("watch", {}).get("queue", []):
+        if kind is None or item["row"][0] == kind:
+            item["pendingConsent"] = True
+            item.pop("principal", None)
+    for case in s["cases"]:
+        job = case.get("watchJob")
+        if (case.get("feed") and (kind is None or case["feed"] == kind)
+                and job and not job.get("held") and case.get("automation") in ("Assigned", "Paused")):
+            watch.hold(s, case, "Source authorization ended. Review the case before resuming.")
+
+
 def pause(s):
+    suspend_work(s)
     if s.get("studio",{}).pop("continuous",None):
         s["studio"]["auto"]=False
-    pager=s.get("private",{}).get("watch",{}).get("pager")
+    watch = s["private"].get("watch", {})
+    watch.pop("feedPrincipals", None)
+    pager=watch.get("pager")
     if pager: pager["binding"]=None
     for k in s.get("feeds",{}):
         s["feeds"][k]=None
@@ -57,7 +85,9 @@ def connect(s,data):
     k=field(data,"feed")
     require(k in SOURCES and type(data.get("enabled")) is bool, "Choose an alert source.")
     feeds=s.setdefault("feeds",{})
+    grants = s["private"].setdefault("watch", {}).setdefault("feedPrincipals", {})
     if data["enabled"]:
+        require(not s.get("recoveryHold") and gateway.owner(gateway.current()), "Check source authorization.")
         path=folder(k)
         try:
             path.parent.mkdir(mode=0o700,exist_ok=True)
@@ -68,7 +98,10 @@ def connect(s,data):
         except OSError:
             raise Problem("Could not create the local alerts folder. Check folder permissions.")
         feeds[k]=binding(s)
+        grants[k] = gateway.current()
     else:
+        suspend_work(s, k)
+        grants.pop(k, None)
         feeds.pop(k,None)
     log(s,"Alert source connected" if data["enabled"] else "Alert source disconnected",SOURCES[k])
 

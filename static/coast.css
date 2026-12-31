@@ -267,6 +267,31 @@ body button:active:not(:disabled){transform:translateY(1px)}
 .settings-grid .station{grid-column:1/-1}
 .settings-grid .card{overflow-wrap:anywhere}
 .settings-grid .budget{accent-color:var(--green);height:10px;width:100%;margin:4px 0 12px;display:block}
+.body .settings-grid h2,.body .content h1{scroll-margin-top:84px}
+.body .hold-notice{border-inline-start:4px solid var(--warning);padding:16px 20px;margin-bottom:18px}
+.body .hold-notice b,.body .monitor>strong,#restored-access strong{color:var(--warning)}
+.scope-summary{padding:14px;background:var(--wash);border-radius:10px;overflow-wrap:anywhere}
+.scope-summary small{color:var(--soft);margin-top:4px}
+.dialog-body>p+.scope-summary,.dialog-body>.scope-summary+p{margin-top:15px}
+.queue-consent{margin-top:18px;border-top:1px solid var(--line);padding-top:15px}
+.queue-consent form{gap:12px;margin:10px 0}
+.queue-consent ul{margin:0;padding-inline-start:20px}
+.queue-consent>button{margin-top:12px}
+.access-register{padding:0;margin:0;list-style:none}
+.access-register li{display:grid;grid-template-columns:100px minmax(0,2fr) minmax(0,1fr);padding:12px 0;border-top:1px solid var(--line);align-items:center;gap:8px 16px}
+.access-register li:last-child{border-bottom:1px solid var(--line)}
+.held-list{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+.held-list details[open]{flex-basis:100%}
+.held-list summary{cursor:pointer;padding:8px}
+.held-list details button{margin:4px}
+@media(max-width:600px){
+ .access-register li{grid-template-columns:90px minmax(0,1fr);column-gap:12px}
+ .access-register li button{grid-row:span 2;padding-inline:6px}
+ .access-register li div{grid-column:2}
+ .body .hold-notice{padding:14px}
+ .body .hold-notice .actions{gap:8px}
+ .hold-notice button,.queue-consent button,.access-register button,.monitor .secondary{min-height:44px}
+}
 @media(max-width:1050px){.body .settings-grid{grid-template-columns:1fr}}
 @media(max-width:600px){.body .case-tabs .tab{padding:10px 5px;font-size:12px}}
 @media(prefers-reduced-motion:reduce){.directory .teammate:hover{transform:none}}

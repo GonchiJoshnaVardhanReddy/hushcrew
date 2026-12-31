@@ -105,6 +105,8 @@ def status(state, case, runs, view=None):
     view = view or lineage.View(state)
     blockers, checks = [], []
     passages = intelligence.evidence(case)
+    if case.get("automation") == "Paused" and case.get("watchJob", {}).get("held"):
+        blockers.append("Review the hold and resume the team review before verifying this case.")
     if not current(case, draft):
         blockers.append("Prepare a fresh brief for this evidence.")
     elif not pair_ready(state, case, draft, peer):

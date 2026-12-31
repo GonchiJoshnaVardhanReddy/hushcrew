@@ -39,16 +39,48 @@ document.addEventListener("change",e=>{
 function shareableCases(){
   return state.cases.filter(c=>c.protection==="Standard"&&c.sharing!=="Owner");
 }
-function sharingDialog(){
+function sharingDialog(id){
+  const list=shareableCases().filter(c=>!id||c.id===id);
+  if(!list.length)throw Error("Evidence sharing is unavailable for this case.");
   dialog("Evidence sharing",`<form data-form="restrictSharing">
-    ${select("id","Case",shareableCases().map(c=>[c.id,caseNumber(c)+" · "+c.title]))}
+    ${select("id","Case",list.map(c=>[c.id,caseNumber(c)+" · "+c.title]))}
     <p>This permanently disables case codes, exports, employee review and delegation of linked proposals, including cases that used this evidence as guidance. It won’t stop agent work, model requests or notifications.</p>
     <label class="check"><input type="checkbox" required> I understand past copies and decisions remain.</label>
     ${send("Disable evidence sharing")}</form>`);
 }
 
+// Keep local inspection and restriction controls available during recovery.
+// The server independently enforces recovery.LOCAL_REVIEW on each request.
+const recoveryControls=new Set([
+  "nav","case","filter","caseTab","agent","trace","memory","board","shelf","close",
+  "findSetting","openSetting","backup","tighten","sharingDialog","editAccess","localAccess","limits",
+  "reconcileBudget","forget","clearContext","rejectRule","archiveRule","deletePack",
+  "removeSkill","uninstall","removeBook","motion4"
+]);
+function recoveryReview(){
+  const review=state.recoveryMatrix;
+  if(!review)return '<p role="alert">Work is paused. Reload to check the restored permission register.</p>';
+  return `<section class="card station" id="restored-access">
+    <div class="bar"><h2 tabindex="-1">Review restored access</h2><strong>Recovery pending</strong></div>
+    <form class="pad" data-form="reconcileRecovery" data-stamp="${safe(review.stamp)}" data-rev="${safe(state.rev)}">
+      <div><b>${safe(workspaceLabel())} · Minimum protection ${safe(state.defaultProtection)}</b>
+        <p>Check each case against the current permission register. Open a case to tighten protection or restrict sharing. Leave this review pending if anything is uncertain.</p></div>
+      <div class="scope-summary"><b>${review.cases} restored · ${review.queued} queued for separate approval</b>
+        <small>Register ${safe(review.stamp.slice(0,16))} · Changes to permissions update this reference.</small></div>
+      <ul class="access-register">${state.cases.map(c=>`<li>
+        ${btn("case",caseNumber(c),"","secondary",c.id)}
+        <div><b>${safe(c.group)} · Evidence v${(c.evidenceVersion||0)+1}</b>
+          <small>Owner · ${safe(c.owner)}</small></div>
+        <div><b>${safe(c.protection)}</b><small>${c.sharing==="Owner"||c.protection!=="Standard"?"Owner only":"Delegation allowed"}</small></div>
+      </li>`).join("")}</ul>
+      <label class="check"><input type="checkbox" name="confirmed" required>I checked current permissions and applied later restrictions.</label>
+      <small>Confirmation keeps accounts, sharing codes and worker permissions disabled.${state.budgetReview?" Cloud connections also require a budget review.":""}</small>
+      ${send("Confirm access review","Check")}
+    </form></section>`;
+}
+
 function employeeCard(){
-  if(!state.teamAccess)return "";
+  if(!state.teamAccess||state.recoveryHold)return "";
   const {accounts,history}=state.teamAccess;
   const rows=accounts.map(m=>{
     const canAssign=["Local","Linked"].includes(m.directory)&&["Active","Completed","Needs reassignment"].includes(m.status);
@@ -139,19 +171,21 @@ function protectSelect(value,minimum){
 }
 function caseControls(c){
   const share=c.sharing!=="Owner"&&c.protection==="Standard";
+  const release=share&&!state.recoveryHold;
   return `<hr><b>${safe(c.protection)} protection</b>
     ${c.attachment?"<small>Includes a verified MCP preview. Treat its contents as untrusted.</small>":""}
     <div class="actions">${c.protection!=="Sealed"?btn("tighten","Tighten protection","","bare",c.id):""}
-    ${share?btn("export","Export evidence","","bare"):""}
-    ${share&&state.boundary.branch!=="private"?btn("publishCheck","Share checklist","","bare",c.id):""}</div>
-    ${!share?"<small>Owner only · Sharing and export unavailable</small>":""}`;
+    ${share?btn("sharingDialog","Restrict sharing","","bare",c.id):""}
+    ${release?btn("export","Export evidence","","bare"):""}
+    ${release&&state.boundary.branch!=="private"?btn("publishCheck","Share checklist","","bare",c.id):""}</div>
+    ${!share?"<small>Owner only · Sharing and export unavailable</small>":state.recoveryHold?"<small>Delegation allowed in the backup · Sharing and export paused</small>":""}`;
 }
 function protectionPanel(){
   return `<section class="card"><div class="bar"><h2>Case protection</h2></div><div class="pad">
     <form data-form="defaultProtection">${protectSelect(state.defaultProtection,"Standard")}
     <small>Minimum for new cases and alerts. Local and Sealed keep evidence out of cloud models, shared reviews, downloads and Slack. An incompatible model pauses review.</small>
     ${send("Save minimum")}</form>
-    ${state.boundary.branch==="private"?"":`<h3>Branch checklists</h3>
+    ${state.recoveryHold||state.boundary.branch==="private"?"":`<h3>Branch checklists</h3>
     <p>Share a standard workflow check from its case. Codes expire after 15 minutes.</p>
     ${btn("openCheck","Open a checklist")}
     ${state.bulletins.map(item=>`<div class="employee-row"><div><b>${safe(item.destination)}</b>
@@ -178,7 +212,7 @@ async function employeeClick(action,id){
     case "openCheck":
       dialog("Open a checklist",`<form data-form="inspectChecklist">${input("code","Checklist code","HC2…","",140)}${send("View checklist")}</form>`);break;
     case "revokeChecklist":await post(action,{id});render();tell("Checklist revoked.");break;
-    case "sharingDialog":sharingDialog();break;
+    case "sharingDialog":sharingDialog(id);break;
     case "newLink":linkForm();break;
     case "linkAccount":{
       const row=state.teamAccess.accounts.find(m=>m.id===id);
@@ -279,7 +313,7 @@ async function employeeRequest(action,data={}){
     const result=await response.json();
     if(sync&&active!==state.member)return;
     if(!response.ok){
-      if(active&&response.status===401){state={locked:true,exists:true};reset();render();}
+      if(active&&[401,403].includes(response.status)){state={locked:true,exists:true};reset();render();}
       throw Error(result.error);
     }
     if(sync&&JSON.stringify(active)===JSON.stringify(result.state.member))return;

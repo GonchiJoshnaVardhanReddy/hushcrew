@@ -182,7 +182,7 @@ function caseRoom(c){
     ${send(guidedMode()?"Run checklist":"Ask agent","Send")}
   </form>`;
   return `<section class="card"><div class="bar"><h2>Case room</h2></div>
-    ${closed(c)?"":composer}
+    ${closed(c)||state.recoveryHold?"":composer}
     ${c.messages.slice().reverse().map(item=>record(item,"messages")).join("")}</section>`;
 }
 
@@ -203,16 +203,14 @@ function followupList(c){
 
 function verificationCard(c) {
   const report = state.verification?.[c.id];
-  if(!report || closed(c)) return "";
+  if(!report || closed(c) || state.recoveryHold) return "";
   const {blockers, checks} = report;
   const held = c.watchJob?.held;
-  const heldReason = c.watchJob?.holdReason || "This review is paused. Check the queued record before continuing.";
   const blocked = held || blockers.length > 0;
   return `<section class="card review-checks">
     <div class="bar"><h2>Verification</h2><small>Evidence v${(c.evidenceVersion||0)+1}</small></div>
     <div class="pad">
       <p role="status"><strong>${blocked?"Verification blocked":"Human review pending"}</strong></p>
-      ${held?`<p>${safe(heldReason)}</p>`:""}
       ${blockers.length?`<ul>${blockers.map(line=>`<li>${safe(line)}</li>`).join("")}</ul>`:""}
       ${!blocked?`<p>Ready for your decision. ${checks.length?"Compare each finding with its cited evidence before verification.":"Check the original evidence before signing."}</p>`:""}
       ${checks.length?`<details class="trace"><summary>Compare findings with evidence (${checks.length})</summary>
@@ -239,11 +237,11 @@ function workPanel(c) {
   const staleReview=state.verification?.[c.id]?.staleMemory;
   const resumeDraft=last&&!staleReview&&(!last.grade||(last.grade.verdict==="correct"&&c.state==="Ready"&&last.checkpoint));
   const canResume=resumeDraft&&c.opinions.some(o=>o.draft===last.id);
-  const teamButton = !closed(c)&&(!staleReview||ready)&&(!hasHandoff||!resumeDraft)?
+  const teamButton = !state.recoveryHold&&!closed(c)&&(!staleReview||ready)&&(!hasHandoff||!resumeDraft)?
     `<div class="review-launch">
       ${c.watchJob?.scheduled?btn("cancelSchedule","Cancel scheduled review · "+when(c.watchJob.next*1000),"","secondary"):
         state.operations?.enabled&&!c.feed&&!last&&!c.watchJob&&c.decisions.length===1?btn("schedule","Schedule review","","secondary"):""}
-      ${btn("teamReview",canResume?"Finish team handoff":"Run team review","Workflow","primary")}
+      ${btn("teamReview",c.watchJob?.held||c.automation==="Paused"?"Review and resume":canResume?"Finish team handoff":"Run team review","Workflow","primary")}
       <small>Two roles assess the source separately. The chief compares both reviews. ${guidedMode()?"Uses local checklists.":"Up to three model requests. Completed steps are saved."}</small>
     </div>`:"";
   const drafts=c.work.slice().reverse().map(item=>{
@@ -260,7 +258,7 @@ function workPanel(c) {
   });
   return `<section class="card"><div class="bar"><h2>Specialist briefs</h2>${btn("agent",agent(c.agent).name,"Bot","bare",c.agent)}</div>
     ${teamButton}
-    ${ready?`<div class="pad"><small>${guidedMode()?"Local checklist with enabled tools.":`Sends your profile, case, relevant memory and tool results to ${safe(modelFor(agent(c.agent)))}. Uses one model request.`}</small>
+    ${ready&&!state.recoveryHold?`<div class="pad"><small>${guidedMode()?"Local checklist with enabled tools.":`Sends your profile, case, relevant memory and tool results to ${safe(modelFor(agent(c.agent)))}. Uses one model request.`}</small>
       <div class="actions">${btn("draft",last?"Draft again":"Draft review brief","Sparkles","secondary")}</div>
     </div>`:""}${drafts.join("")}</section>`;
 }

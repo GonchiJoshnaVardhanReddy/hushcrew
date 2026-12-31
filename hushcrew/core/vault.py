@@ -134,6 +134,14 @@ def load(key):
         return state
 
 
+def is_current(state, key):
+    """Check a collection snapshot before the next read without decrypting the vault again."""
+    with closing(database()) as db:
+        row = db.execute("SELECT version, substr(payload,1,?) FROM vault WHERE id=1",
+                         (TAG_LENGTH,)).fetchone()
+    return bool(row and state["rev"] == row[0] and hmac.compare_digest(header(state, key), row[1]))
+
+
 def save(state, key):
     from hushcrew.agents import lineage, note_index
     lineage.prune(state)
