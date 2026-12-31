@@ -10,6 +10,7 @@ from unittest.mock import patch
 from fastapi.testclient import TestClient
 
 import owner_client
+from hushcrew.access import approvals
 from hushcrew.agents import verification
 from hushcrew.core import recovery, vault
 from hushcrew.operations import watch
@@ -21,6 +22,8 @@ FIXTURE = "recovery-pair-v1"
 
 def rehearse_pair():
     """Replay both permission histories. Retain only fixed labels and counts."""
+    if not __debug__:
+        raise ValueError("Run with Python assertions enabled.")
     reports = []
     with ExitStack() as stack:
         root = stack.enter_context(TemporaryDirectory())
@@ -73,7 +76,15 @@ def rehearse_pair():
             inspect(grant["code"], 200)
             before = grant["state"]
             copy = Path(post("backup")["path"]).read_bytes()
-            post("revokeReview", id=before["reviewAccess"][0]["id"])
+            # Restricting sharing would also invalidate the code. Prove revocation alone first.
+            grant_id = before["reviewAccess"][0]["id"]
+            post("revokeReview", id=grant_id)
+            inspect(grant["code"], 400)
+            revoked = vault.load(key)
+            assert not revoked["private"]["reviews"]
+            assert [row["detail"] for row in revoked["log"]
+                    if row["action"] == "Read-only case access revoked"] == [grant_id]
+            audit = ["review revoked"]
             post("restrictSharing", id=pending)
             post("modelAccess", policy=dict(before["modelAccess"], cases="off"))
             post("lock")
@@ -100,7 +111,12 @@ def rehearse_pair():
                 old = restored["recoveryMatrix"]["stamp"]
                 post("restrictSharing", id=pending)
                 post("modelAccess", policy=dict(before["modelAccess"], cases="off"))
-                post("reconcileRecovery", 400, stamp=old, confirmed=True)
+                denied = post("reconcileRecovery", 400, stamp=old, confirmed=True)
+                assert denied["error"] == approvals.INVALID
+                held = vault.load(app.session["key"])
+                assert held["recoveryHold"] and not held.get("recoveryDecision")
+                assert not any(row["action"] == "Restored access reviewed" for row in held["log"])
+                audit.append("stale matrix denied")
                 post("lock")
                 latest = post("unlock", create=False, password=password)["state"]
                 assert latest["recoveryHold"]
@@ -126,13 +142,18 @@ def rehearse_pair():
                 queue = watch.config(saved)["queue"]
                 assert not list(watch.approved_entries(saved, queue)) and queue[0]["pendingConsent"]
                 assert not watch.enabled(saved) and not watch.running(saved)
-                assert any(row["action"] == "Restored access reviewed" for row in saved["log"])
+                approved = saved["recoveryDecision"]
+                assert approved["actor"] == saved["boundary"]["owner"]
+                assert all(approved[k] == latest["recoveryMatrix"][k] for k in ("cases", "queued", "stamp"))
+                assert [row["detail"] for row in saved["log"] if row["action"] == "Restored access reviewed"] == [
+                    f"{len(saved['cases'])} cases · {len(queue)} queued · {stamp}"]
+                audit.append("owner confirmed")
                 post("lock")
                 reports.append(dict(branch=branch, cases=len(saved["cases"]), signed=len(finished["signoffs"]),
                                     unresolved=sum(c["state"] != "Verified" for c in saved["cases"]),
                                     held=len(queue), grants=len(checked["reviewAccess"]),
                                     permissions=[[c["protection"], c.get("sharing","Delegatable")] for c in saved["cases"]],
-                                    audit=["review revoked", "stale matrix denied", "owner confirmed"],
+                                    audit=audit,
                                     checkpointChecks=len(verification.stages(finished)),
                                     modelCalls=provider.await_count, deliveries=delivery.await_count))
         provider.assert_not_called()

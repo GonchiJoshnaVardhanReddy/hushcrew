@@ -19,7 +19,18 @@ from hushcrew.core import vault
 from hushcrew.operations import watch
 
 
+def queue_counts(event_ids, cases):
+    """Match the exact app feed identities, including substitutions at constant count."""
+    expected = {sha256(("app\0" + event).encode()).hexdigest() for event in event_ids}
+    observed = [case["alertKey"] for case in cases]
+    if len(observed) != len(expected) or set(observed) != expected:
+        raise AssertionError("The queue replay did not preserve the input events.")
+    return dict(unique=len(observed), duplicates=len(event_ids) - len(expected))
+
+
 async def exercise(count=60):
+    if not __debug__:
+        raise ValueError("Run with Python assertions enabled.")
     password="disposable rehearsal"
     with TemporaryDirectory() as tmp,patch.dict(os.environ,HUSHCREW_DIR=tmp):
         key=vault.unlock(password,True)
@@ -35,15 +46,20 @@ async def exercise(count=60):
             event=i%count
             (alerts.folder("app")/f"{i:04}.json").write_text(json.dumps(dict(
                 alerts.SAMPLES["app"],id=f"trial-{event}",priority=["Low","Normal","High","Urgent"][event%4])))
+        event_ids = [alerts.read_record(path)["id"] for path in sorted(alerts.folder("app").glob("*.json"))]
+        assert event_ids == [f"trial-{i % count}" for i in range(count+10)]
         start=monotonic()
         for n in range(count+1):
             assert await watch.cycle(key,generation,drain=True)
-            if not watch.health()["queued"]:
+            health = watch.health()
+            assert not health["invalid"]
+            if not health["queued"]:
                 break
         assert await watch.cycle(key,generation)
+        assert not watch.health()["invalid"]
         elapsed=monotonic()-start
         s=vault.load(key)
-        assert len(s["cases"])==len({c["alertKey"] for c in s["cases"]})==count
+        counts = queue_counts(event_ids, s["cases"])
         assert all([len(c[k]) for k in ("work", "opinions", "messages", "followups")] == [1, 1, 1, 2]
                    for c in s["cases"])
         assert all(c["opinions"][0]["sourceOnly"] and not c.get("signoffs") for c in s["cases"])
@@ -57,16 +73,17 @@ async def exercise(count=60):
             # Case content survives. Job authorizations must never return with a backup.
             expected = [{k: v for k, v in c.items() if k != "watchJob"} for c in s["cases"]]
             assert state["cases"] == expected
+            assert queue_counts(event_ids, state["cases"]) == counts
             assert all(verification.current(c, item) for c in state["cases"] for item in verification.stages(c))
             assert all(len(r["blockers"]) == 4 for r in verification.owner_checks(state).values())
             assert not watch.running(state) and not watch.enabled(state)
-            print(json.dumps(dict(unique=count,duplicates=10,cycles=n+2,review_seconds=round(elapsed,2),
-                restore_seconds=round(monotonic()-start,2),copy_bytes=copy.stat().st_size)))
+            return dict(**counts,cycles=n+2,review_seconds=round(elapsed,2),
+                restore_seconds=round(monotonic()-start,2),copy_bytes=copy.stat().st_size)
 
 
 if __name__=="__main__":
     from test_recovery_acceptance import rehearse_pair
-    asyncio.run(exercise())
+    print(json.dumps(asyncio.run(exercise())))
     root = Path(__file__).resolve().parents[1]
     report = rehearse_pair()
     report.update(candidate=os.getenv("GITHUB_SHA"), runner=platform.system(),

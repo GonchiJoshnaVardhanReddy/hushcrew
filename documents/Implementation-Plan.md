@@ -172,7 +172,7 @@ Keep monthly role and workspace request caps. Reserve a per-job maximum before c
 
 ### H · Evaluation and pilot
 
-The [recovery rehearsal and offline comparison](Verification-Plan.md#local-rehearsal-and-comparison) run on fictional fixtures. A restored case register needs an owner permission check before work resumes. No independent reviewer or pilot decision has been recorded.
+The [recovery rehearsal and offline comparison](Verification-Plan.md#local-rehearsal-and-comparison) run on fictional fixtures. A restored case register needs an owner permission check before work resumes. The [synthetic record](Verification-Plan.md#reproduce-the-development-record) checks the candidate package and 21 local verification rows. The [paired evaluation](Verification-Plan.md#adjudicated-comparisons) checks temporal separation, label disagreements, uncertainty, staffing effort and cost. No independent reviewer or pilot decision has been recorded.
 
 The evaluation lead runs the [verification plan](Verification-Plan.md). Begin with sanitized cases, then shadow the existing process in one approved branch without changing real outcomes. Compare human-only work, one draft agent and targeted independent review. Keep the original alert source and human on-call process active.
 

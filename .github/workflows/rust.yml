@@ -75,6 +75,19 @@ jobs:
       - name: Replay a queue and restore its review checkpoints
         if: runner.os == 'Linux'
         run: python tests/rehearse.py
+      - name: Record and independently replay the synthetic acceptance checks
+        if: runner.os == 'Linux'
+        run: |
+          mkdir -p out
+          python -m tools.release_evidence --output out/rehearsal.json
+          python -m tools.release_evidence --verify out/rehearsal.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: runner.os == 'Linux'
+        with:
+          name: synthetic-rehearsal-${{ github.sha }}
+          path: out/rehearsal.json
+          if-no-files-found: error
+          retention-days: 14
       - name: Test native integrations
         if: runner.os != 'Linux'
         run: |

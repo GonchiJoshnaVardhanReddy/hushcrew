@@ -1,6 +1,7 @@
 """Offline paired evaluation of adjudicated observations. No vault, network or provider calls."""
 import argparse
 from collections import defaultdict
+from datetime import date
 import json
 from math import ceil, sqrt
 from pathlib import Path
@@ -56,7 +57,8 @@ def summarize(rows):
         misses += urgent and not raised
         escalations += not urgent and raised
         correct += right
-    repeated = sum(all(group) for group in by_incident.values())
+    repeats = [group for group in by_incident.values() if len(group) > 1]
+    repeated = sum(all(group) for group in repeats)
     seconds = [r["staffSeconds"] for r in rows]
     effort = None
     if seconds and None not in seconds:
@@ -71,8 +73,8 @@ def summarize(rows):
     return dict(seriousMiss=rate(misses, serious), falseEscalation=rate(escalations, len(rows)-serious),
                 anyMiss=incident_risk("serious"), anyFalseEscalation=incident_risk("benign"),
                 evidence=rate(sum(r["supported"] for r in rows), sum(r["claims"] for r in rows)),
-                correct=rate(correct, len(rows)), repeatable=rate(repeated, len(by_incident)),
-                repeatable95=interval(repeated, len(by_incident)), staffSeconds=effort,
+                correct=rate(correct, len(rows)), repeatable=rate(repeated, len(repeats)),
+                repeatable95=interval(repeated, len(repeats)), staffSeconds=effort,
                 held=sum(r["result"] == "hold" for r in rows),
                 externalFailures=sum(r["result"] == "failure" for r in rows),
                 missingAnswers=sum(r["missing"] for r in rows), delaySeconds=total("delaySeconds"),
@@ -80,8 +82,135 @@ def summarize(rows):
                 centsPerCorrect=(staff+processing)/correct if correct and None not in (staff, processing) else None)
 
 
+def day(value):
+    check(type(value) is str and len(value) == 10)
+    parsed = date.fromisoformat(value)
+    check(value == parsed.isoformat())
+    return parsed
+
+
+def labels(records, severity):
+    """A conflict needs a third adjudicator. IDs alone cannot prove actual independence."""
+    check(type(records) is list and 2 <= len(records) <= 3)
+    reviewers = set()
+    for row in records:
+        fields(row, "reviewer severity")
+        reviewer = count(row["reviewer"])
+        check(reviewer and reviewer not in reviewers and row["severity"] in ("serious", "benign"))
+        reviewers.add(reviewer)
+    conflict = records[0]["severity"] != records[1]["severity"]
+    check(len(records) == 2 + conflict and records[-1]["severity"] == severity)
+    return reviewers
+
+
+def adjudicated(data):
+    """Validate the held-out split and human labels before reusing the common scorer."""
+    fields(data, "schema branch development repeats minimumCases minEvidencePct maxMissPct cases arms observations policy")
+    check(count(data["schema"]) == 2 and count(data["repeats"], 100) >= 2)
+    check(all(type(data[key]) is list for key in ("development", "cases", "arms", "observations")))
+    policy = data["policy"]
+    fields(policy, "start maxFalsePct maxAnyMissUpperPct minRepeatablePct maxStaffP95Seconds minSavingsPct")
+    cutoff = day(policy["start"])
+    for key in ("maxFalsePct", "maxAnyMissUpperPct", "minRepeatablePct", "minSavingsPct"):
+        count(policy[key], 100)
+    check(count(policy["maxStaffP95Seconds"]) > 0)
+    base = dict(data, schema=1, development=[], cases=[], arms=[], observations=[])
+    base.pop("policy")
+    historical = set()
+    for item in data["development"]:
+        fields(item, "incident date")
+        key = count(item["incident"])
+        check(key not in historical and day(item["date"]) < cutoff)
+        historical.add(key)
+        base["development"].append(key)
+    reviewers, serious = {}, set()
+    for case in data["cases"]:
+        fields(case, "incident severity protection date labels")
+        key = count(case["incident"])
+        check(day(case["date"]) >= cutoff and key not in historical and key not in reviewers)
+        reviewers[key] = labels(case["labels"], case["severity"])
+        if case["severity"] == "serious":
+            serious.add(key)
+        base["cases"].append({k:case[k] for k in ("incident", "severity", "protection")})
+    revisions = {}
+    for arm in data["arms"]:
+        fields(arm, "id workflow provider approved revision")
+        check((arm["workflow"] == "human") == (arm["provider"] == "guided"))
+        check(count(arm["revision"]) > 0)
+        revisions[count(arm["id"])] = arm["revision"]
+        base["arms"].append({k:v for k,v in arm.items() if k != "revision"})
+    human_arms = {a["id"] for a in base["arms"] if a["workflow"] == "human"}
+    escalated, misses = defaultdict(set), defaultdict(set)
+    for observation in data["observations"]:
+        check(type(observation) is dict and "operator" in observation)
+        row = observation.copy()
+        operator = count(row.pop("operator"))
+        check("incident" in row and "arm" in row and "result" in row)
+        incident, arm = count(row["incident"]), count(row["arm"])
+        check(incident in reviewers and operator and operator not in reviewers[incident])
+        if arm in human_arms:
+            # A human-only comparison cannot include a model bill or a model estimate.
+            check(all(row.get(key) in (None, 0) for key in ("inferenceCents", "estimateCents")))
+        if row["result"] == "escalate":
+            escalated[arm].add(incident)
+        elif incident in serious:
+            misses[arm].add(incident)
+        base["observations"].append(row)
+    report = evaluate(base)
+    report.update(schema=2, policy=policy, adjudicated=sum(len(r)==3 for r in reviewers.values()))
+    human = next(r for r in report["results"] if r["workflow"] == "human")
+    baseline = human["all"]
+    workflows = {r["workflow"] for r in report["results"]}
+    options, unknown_cost = [], False
+    for result in report["results"]:
+        result["revision"] = revisions[result["id"]]
+        if result is human:
+            continue
+        scores = result["all"]
+        reasons = []
+        def need(condition, reason):
+            if not condition:
+                reasons.append(reason)
+
+        need({"draft", "team"} <= workflows, "comparison_incomplete")
+        need(report["incidents"] >= data["minimumCases"], "sample")
+        need(0 < len(serious) < report["incidents"], "severity_coverage")
+        need(not any(s[k] for s in (baseline, scores) for k in ("held", "externalFailures", "missingAnswers")),
+             "incomplete_answers")
+        for label in ("serious", "benign"):
+            support = result["bySeverity"][label]["evidence"]["rate"]
+            reference = human["bySeverity"][label]["evidence"]["rate"]
+            need(None not in (support, reference) and support >= max(reference, data["minEvidencePct"]/100),
+                 "evidence_" + label)
+        new_misses = len(escalated[human["id"]] & misses[result["id"]])
+        result["newSeriousMisses"] = new_misses
+        need(not new_misses, "new_serious_miss")
+        bound = scores["anyMiss"]["interval95"]
+        need(bound and bound[1] <= policy["maxAnyMissUpperPct"]/100, "miss_uncertainty")
+        miss = scores["seriousMiss"]["rate"]
+        need(miss is not None and miss <= data["maxMissPct"]/100, "serious_misses")
+        false = scores["falseEscalation"]["rate"]
+        need(false is not None and false <= policy["maxFalsePct"]/100, "false_escalations")
+        need(scores["repeatable"]["rate"] >= policy["minRepeatablePct"]/100, "repeatability")
+        need(baseline["staffSeconds"] and scores["staffSeconds"]
+             and scores["staffSeconds"]["p95"] <= policy["maxStaffP95Seconds"], "staff_time")
+        reference_cost, cost = baseline["centsPerCorrect"], scores["centsPerCorrect"]
+        if None in (reference_cost, cost):
+            unknown_cost |= not reasons
+            reasons.append("unmeasured_cost")
+        else:
+            need(reference_cost > 0 and cost <= reference_cost*(100-policy["minSavingsPct"])/100, "savings")
+        result["holds"] = reasons
+        if not reasons:
+            options.append((cost, result["id"]))
+    report["lowestMeasuredCost"] = min(options)[1] if options and not unknown_cost else None
+    return report
+
+
 def evaluate(data):
     """One pseudonymous branch and one held-out split. Never change the registered model."""
+    if type(data) is dict and data.get("schema") == 2:
+        return adjudicated(data)
     fields(data, "schema branch development repeats minimumCases minEvidencePct maxMissPct cases arms observations")
     check(count(data["schema"]) == 1 and count(data["branch"]) > 0 and count(data["minimumCases"]) > 0)
     repeats = count(data["repeats"], 100)

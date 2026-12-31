@@ -67,6 +67,23 @@ Retain the commit, package and installed application digests with each job. The 
 
 ### Local rehearsal and comparison
 
+#### Reproduce the development record
+
+In a clean Python 3.12 checkout with the application dependencies installed, create an empty `out` folder and run these commands.
+
+```sh
+python -m tools.release_evidence --output out/rehearsal.json
+python -m tools.release_evidence --verify out/rehearsal.json
+```
+
+The first run records named local regressions for the 21 rows A1 through H2, checks the two fictional branches against fixed expectations, replays 60 queue entries and ten repeats, and evaluates a fictional human, draft and team comparison. It refuses to overwrite a previous record. The second run repeats the work and compares every field. A skipped, missing or failed check prevents a pass. An uncommitted checkout has no candidate ID. CI also rejects an unexpected checkout. The Linux native job retains the JSON artifact for 14 days.
+
+The queue rehearsal counts duplicates from the input files, checks for scan errors and compares the full set of event keys before and after restore. Each branch checks its original review code immediately after revocation and before changing sharing rules. The recovery report’s `audit` list summarizes those checks. The rehearsal checks both stored audit entries against the original grant and the confirmed recovery matrix. For the stale matrix it checks the rejection response, the continuing hold and the absence of a recorded confirmation. The report omits codes, case details and permission stamps.
+
+For D1, the synthetic owner marks an unsupported claim and a conflict between source records in separate reviews. Both examples cite a real passage. The test checks that the owner can see the recorded reason after reopening the case and that the unresolved grade prevents verification even when every citation is selected. Assessing whether a passage supports a claim remains a human decision.
+
+Review the candidate and package hashes, compare the source and native job links with the same commit, and retain the actual runner details with the record. The parent commit is a comparison point only. The owner still selects and approves a rollback version. Automatic replay checks consistency. Independent human review, actual costs, signed decisions, a Windows 11 test and pilot authorization remain separate requirements.
+
 Run `python tests/rehearse.py` in a clean development checkout. The first record covers the 60-event queue and ten duplicate inputs. The second is a redacted recovery report for two fictional branches. It includes package and policy checksums, the fixture version, approval events, counts and open gates. GitHub Actions supplies the candidate commit and run ID. The Linux native job retains this report in its log. The [repeat test](../tests/test_recovery_acceptance.py) checks the same outcomes twice. The browser check reopens a separate recovery copy through `start.py --web` at mobile width. Follow the [operator instructions](OPERATIONS.md) before reconnecting anything.
 
 Run `python -m tools.evaluate_pilot observations.json` on independently adjudicated, de-identified results for one branch at a time. The [fictional example](../tests/test_pilot_evaluation.py) defines the exact input fields. Use integer pseudonyms for branch, incident and arm. Keep the mapping from arms to approved model, prompt and policy versions separately. Never include names, evidence, prompts or credentials. Declare development incidents, repeat count, minimum sample size, minimum evidence support and maximum serious miss percentage before evaluating held-out incidents.
@@ -74,6 +91,17 @@ Run `python -m tools.evaluate_pilot observations.json` on independently adjudica
 Supply one human observation and the same number of repeated observations per approved model arm on each incident. Mark each observed outcome as `escalate`, `clear`, `hold` or `failure`. A serious case needs escalation. An unhandled serious case counts as missed. The report separates holds and external failures. Use null for unknown costs or time. Only complete measured staff and processing costs enter unit cost. Each rate includes its denominator. Wilson intervals for any miss, any false escalation and repeatability count distinct incidents.
 
 The tool rejects observations for unapproved or incompatible providers and suppresses the cost comparison if a qualifying arm lacks measured cost. An inexpensive option still needs an owner decision. A comparison cannot authorize deployment. Independent label review, assessment of regression risks and the sample size decision stay with the evaluation lead. Keep the dated approval, migration and recovery evidence, current permission matrix, runner links, rollback target and any exceptions alongside the report.
+
+#### Adjudicated comparisons
+
+Schema 1 remains available for exploratory summaries. Use schema 2 for a dated comparison with a declared policy. The `independent_fixture()` example in [the evaluation tests](../tests/test_pilot_evaluation.py) has invented measurements and illustrative bounds. Use a separate input per branch. Declare the policy before observing the held-out results.
+
+* Place each development incident strictly before `policy.start` and each evaluation incident on or after that day. Use ISO calendar dates and distinct incident IDs.
+* Record two labels per case. A disagreement requires a third adjudicator. The final severity must match the adjudicated label. Each reviewer and the operator on that incident must have distinct numeric IDs. The report omits those IDs. Pseudonyms alone cannot verify who did the review.
+* Identify each model and prompt combination with a numeric revision. Compare human review with both a draft and independent team review. Supply at least two repeats per model. Record failures, holds and missing answers, including unanswered serious cases.
+* For human-only review, record zero `inferenceCents` and `estimateCents` when known. Use null for an unknown amount. Positive inference charges or estimates invalidate this baseline. An unknown actual charge prevents a cost comparison.
+* Check the human evidence rate and the minimum support floor within each severity. An undefined rate in either group prevents selection. Single observations contribute to correctness only. Repeatability and its interval remain unavailable when nothing was repeated.
+* Set `maxFalsePct`, `maxAnyMissUpperPct`, `minRepeatablePct`, `maxStaffP95Seconds` and `minSavingsPct`. The uncertainty check uses the upper 95% Wilson bound on distinct serious incidents missed at least once. A newly missed serious incident, poorer evidence support than the human baseline or unknown required measurements can prevent selection. Review each arm's `holds` before considering a cost comparison. The tool never changes a provider or authorizes a pilot.
 
 ## 15. Measure value and decide when to stop
 

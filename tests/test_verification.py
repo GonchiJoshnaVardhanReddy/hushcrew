@@ -24,9 +24,9 @@ class Team(unittest.TestCase):
     finish_profile = test_workspace.Workspace.finish_profile
     connect_model = test_workspace.Workspace.connect_model
 
-    def grade(self, kind, verdict="correct"):
+    def grade(self, kind, verdict="correct", reason="Compared source"):
         item = self.state["cases"][0][kind][-1]
-        self.post("review", id=self.cid, kind=kind, item=item["id"], verdict=verdict, reason="Compared source")
+        self.post("review", id=self.cid, kind=kind, item=item["id"], verdict=verdict, reason=reason)
 
     def verify(self, expected=400, **fields):
         self.post("resolve", id=self.cid, outcome="Verified", detail="Owner review", signer="Kim",
@@ -126,6 +126,41 @@ class Team(unittest.TestCase):
         self.post("amend", id=self.cid, owner="Lee", note="More evidence")
         self.verify()
         self.assertFalse(self.state["verification"][self.cid]["checks"])
+
+    def test_owner_blocks_unsupported_citation_and_conflicting_sources(self):
+        # Labels establish passage identity. The fictional owner supplies the judgment.
+        self.connect_model()
+        cases = [
+            ("Register shows a pending request.", "Access was approved [E1]",
+             "No decision recorded [E1]", "work", "error", "Cited passage contains no approval."),
+            ("Register says approved. Owner ledger says denied.", "Register lists approval [E1]",
+             "Owner ledger lists denial [E1]", "opinions", "escalate", "Conflicting source decisions."),
+        ]
+        for notes, brief, peer, disputed, verdict, reason in cases:
+            with self.subTest(disputed=disputed):
+                outputs = [(brief, 1), (peer, 1), ("Request owner confirmation [E1]", 1)]
+                with patch("hushcrew.integrations.providers.complete", side_effect=outputs):
+                    self.cid = self.post("create", group="Access review", title="Fictional register",
+                                         priority="Normal", owner="Sam", notes=notes, source="Sample",
+                                         auto=True)["case"]
+                for kind in ("work", "opinions", "messages"):
+                    if kind == disputed:
+                        self.grade(kind, verdict, reason)
+                    else:
+                        self.grade(kind)
+                report = self.state["verification"][self.cid]
+                self.assertEqual(report["passages"], {"E1": notes})
+                self.assertEqual([row["text"] for row in report["checks"]], [text for text, _ in outputs])
+                stage = "brief" if disputed == "work" else "independent review"
+                self.assertIn(f"Address the issue in the {stage} and rerun the review.", report["blockers"])
+                self.verify(checkedClaims=[row["id"] for row in report["checks"]])
+                self.post("lock")
+                self.post("unlock", password="test passphrase")
+                case = domain.pick(self.state["cases"], self.cid)
+                self.assertEqual(case[disputed][-1]["grade"]["reason"], reason)
+                self.assertEqual(self.state["verification"][self.cid]["blockers"], report["blockers"])
+                self.assertFalse(case.get("signoffs"))
+                self.assertNotEqual(case["state"], "Verified")
 
     def test_restart_after_owner_grade_resumes_only_chief_and_checks_pair(self):
         self.connect_model()
